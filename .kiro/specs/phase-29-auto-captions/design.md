@@ -1,6 +1,6 @@
 # Design: Phase 29 — On-Device Auto Captions
 
-> Status: **Proposed**. Target tag: **v0.2.1**.
+> Status: **Implemented**. Target tag: **v0.2.1**.
 
 ## Goal
 
