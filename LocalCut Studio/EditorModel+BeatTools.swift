@@ -177,35 +177,11 @@ extension EditorModel {
         }
 
         performUndoable("Cut at Beats") {
-            var pieces: [Clip] = []
-            var segmentTimelineStart = clip.timelineStart
-            var segmentOutputOffset = CMTime.zero
-
-            for cut in cutTimes {
-                let outputOffset = CMTimeMaximum(.zero, CMTimeMinimum(cut - clip.timelineStart, clip.outputDuration))
-                let outputDuration = outputOffset - segmentOutputOffset
-                // Skip zero-duration pieces (e.g. duplicate beat times).
-                guard outputDuration > .zero else {
-                    continue
-                }
-                pieces.append(piece(from: clip,
-                                    timelineStart: segmentTimelineStart,
-                                    outputOffset: segmentOutputOffset,
-                                    outputDuration: outputDuration,
-                                    preservesIDAndTransition: pieces.isEmpty))
-                segmentOutputOffset = outputOffset
-                segmentTimelineStart = cut
-            }
-
-            let tailOutputDuration = clip.outputDuration - segmentOutputOffset
-            if tailOutputDuration > .zero {
-                pieces.append(piece(from: clip,
-                                    timelineStart: segmentTimelineStart,
-                                    outputOffset: segmentOutputOffset,
-                                    outputDuration: tailOutputDuration,
-                                    preservesIDAndTransition: pieces.isEmpty))
-            }
-
+            let pieces = clip.cut(
+                atOutputOffsets: cutTimes.map { $0 - clip.timelineStart },
+                crossfades: TransitionLayout.crossfades(
+                    of: clip, among: context.track.clips,
+                    cuts: TransitionLayout.cuts(videoTracks: project.videoTracks.map(\.clips))))
             guard pieces.count > 1 else {
                 statusMessage = "No valid cut points found."
                 return
@@ -434,54 +410,6 @@ extension EditorModel {
             }
         }
         return nil
-    }
-
-    private func piece(from clip: Clip,
-                       timelineStart: CMTime,
-                       outputOffset: CMTime,
-                       outputDuration: CMTime,
-                       preservesIDAndTransition: Bool) -> Clip {
-        let sourceOffset = clip.sourceOffset(forOutputOffset: outputOffset)
-        let sourceEndOffset = clip.sourceOffset(forOutputOffset: outputOffset + outputDuration)
-        let sourceStart = clip.sourceStart + sourceOffset
-        let duration = CMTimeMaximum(sourceEndOffset - sourceOffset, .zero)
-        let speedCurve = slicedKeyframeTrack(clip.speedCurve, from: sourceOffset, duration: duration)
-        let transformKeyframes = clip.transformKeyframes
-            .splitPreservingBezier(at: sourceOffset).right
-            .splitPreservingBezier(at: duration).left
-        let effects = clip.effects.mapSourceLocalKeyframeTracks {
-            slicedKeyframeTrack($0, from: sourceOffset, duration: duration)
-        }
-
-        if preservesIDAndTransition {
-            var first = clip
-            first.timelineStart = timelineStart
-            first.sourceStart = sourceStart
-            first.duration = duration
-            first.speedCurve = speedCurve
-            first.transformKeyframes = transformKeyframes
-            first.effects = effects
-            return first
-        }
-        return Clip(mediaID: clip.mediaID,
-                    sourceStart: sourceStart,
-                    duration: duration,
-                    timelineStart: timelineStart,
-                    opacity: clip.opacity,
-                    geometry: clip.geometry,
-                    effects: effects,
-                    volumeEnvelope: clip.volumeEnvelope,
-                    transformKeyframes: transformKeyframes,
-                    speedCurve: speedCurve,
-                    preservePitch: clip.preservePitch,
-                    pitchAlgorithm: clip.pitchAlgorithm)
-    }
-
-    private func slicedKeyframeTrack(_ track: Keyframed<Float>, from sourceOffset: CMTime, duration: CMTime)
-        -> Keyframed<Float> {
-        track
-            .splitPreservingBezier(at: sourceOffset).right
-            .splitPreservingBezier(at: duration).left
     }
 
     private func nearestBeat(to time: CMTime, targets: [CMTime], window: Double) -> CMTime? {

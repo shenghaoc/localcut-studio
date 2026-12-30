@@ -600,7 +600,7 @@ public struct ClipGeometry: Hashable, Codable, Sendable {
 }
 
 public struct Clip: Identifiable, Hashable, Sendable {
-    public let id: UUID
+    public private(set) var id: UUID
     public var mediaID: UUID
     public var sourceStart: CMTime
     public var duration: CMTime
@@ -642,6 +642,13 @@ public struct Clip: Identifiable, Hashable, Sendable {
 
     public mutating func clampTimeRemap() {
         speedCurve = TimeRemapping.clampedCurve(speedCurve)
+    }
+
+    /// A copy of the clip that can sit next to the original on a track.
+    public func withNewIdentity() -> Clip {
+        var copy = self
+        copy.id = UUID()
+        return copy
     }
 
     public func sourceOffset(forOutputOffset outputOffset: CMTime) -> CMTime {

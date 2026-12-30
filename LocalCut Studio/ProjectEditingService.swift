@@ -87,45 +87,15 @@ final class ProjectEditingService {
 
         guard playhead > clip.timelineStart, playhead < clip.timelineEnd else { return }
 
+        let pieces = clip.cut(
+            atOutputOffsets: [playhead - clip.timelineStart],
+            crossfades: TransitionLayout.crossfades(of: clip, among: track.clips, cuts: cuts))
+        guard pieces.count == 2 else { return }
+
         model.performUndoable("Split Clip") {
-            let outputOffset = playhead - clip.timelineStart
-            let sourceOffset = clip.sourceOffset(forOutputOffset: outputOffset)
-
-            // Clip animation tracks are source-relative. Split each curve at the
-            // cut so both halves preserve the original value and Bezier shape.
-            let (leftSpeed, rightSpeed) = Self.splitKeyframeTrack(clip.speedCurve, at: sourceOffset)
-            let (leftTransform, rightTransform) = clip.transformKeyframes
-                .splitPreservingBezier(at: sourceOffset)
-
-            var left = clip
-            left.duration = sourceOffset
-            left.speedCurve = leftSpeed
-            left.transformKeyframes = leftTransform
-            left.effects = clip.effects.mapSourceLocalKeyframeTracks {
-                Self.splitKeyframeTrack($0, at: sourceOffset).left
-            }
-
-            // Carry the authored envelope to the right half so a split doesn't
-            // silently drop volume automation. The render-time fade clamp already
-            // trims fades that no longer fit either side's duration.
-            let rightEffects = clip.effects.mapSourceLocalKeyframeTracks {
-                Self.splitKeyframeTrack($0, at: sourceOffset).right
-            }
-            let right = Clip(mediaID: clip.mediaID,
-                             sourceStart: clip.sourceStart + sourceOffset,
-                             duration: clip.duration - sourceOffset,
-                             timelineStart: playhead,
-                             opacity: clip.opacity,
-                             effects: rightEffects,
-                             volumeEnvelope: clip.volumeEnvelope,
-                             transformKeyframes: rightTransform,
-                             speedCurve: rightSpeed,
-                             preservePitch: clip.preservePitch,
-                             pitchAlgorithm: clip.pitchAlgorithm)
-
-            track.clips.replaceSubrange(index...index, with: [left, right])
-            model.project.assignAutoCaptions(of: clip.id, to: [left, right])
-            model.selectedClipID = left.id
+            track.clips.replaceSubrange(index...index, with: pieces)
+            model.project.assignAutoCaptions(of: clip.id, to: pieces)
+            model.selectedClipID = pieces[0].id
             model.selectedOverlayID = nil
             model.statusMessage = "Split clip."
             model.scheduleRebuild()
@@ -369,15 +339,6 @@ final class ProjectEditingService {
 
     // MARK: - Keyframe rebasing for source edits
 
-    /// Splits a clip-source-relative keyframe track at `cut`, returning halves
-    /// that each preserve the original ramp via an evaluated boundary keyframe at
-    /// the cut. A constant (un-keyframed) track is returned unchanged on both
-    /// sides — there is no ramp to preserve.
-    private static func splitKeyframeTrack(_ track: Keyframed<Float>, at cut: CMTime)
-        -> (left: Keyframed<Float>, right: Keyframed<Float>) {
-        track.splitPreservingBezier(at: cut)
-    }
-
     /// Re-bases a clip-source-relative keyframe track when the source origin moves
     /// by `sourceDelta` (positive = trimmed in from the head, negative = extended
     /// earlier). Keyframes that fall before the new origin are dropped.
@@ -469,34 +430,5 @@ final class ProjectEditingService {
             }
         }
         return bestStart
-    }
-}
-
-extension Array where Element == Effect {
-    /// Maps every clip-source-local scalar animation track owned by an effect.
-    /// Colour-grade and LUT effects have no keyframed scalar track.
-    func mapSourceLocalKeyframeTracks(
-        _ transform: (Keyframed<Float>) -> Keyframed<Float>
-    ) -> [Effect] {
-        map { effect in
-            switch effect {
-            case .skinSmooth(var smooth):
-                smooth.strength = transform(smooth.strength)
-                return .skinSmooth(smooth)
-            case .grain(var grain):
-                // Editing can insert an overshooting Bezier boundary. Preserve
-                // that cubic here; each look node bounds its value when rendered.
-                grain.amount = transform(grain.amount)
-                return .grain(grain)
-            case .halation(var halation):
-                halation.strength = transform(halation.strength)
-                return .halation(halation)
-            case .vignette(var vignette):
-                vignette.amount = transform(vignette.amount)
-                return .vignette(vignette)
-            case .colourGrade, .lut:
-                return effect
-            }
-        }
     }
 }

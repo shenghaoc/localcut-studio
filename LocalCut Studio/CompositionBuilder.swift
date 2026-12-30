@@ -869,8 +869,6 @@ enum CompositionBuilder: Sendable {
                                             baseline: Float) {
         guard !envelope.isEmpty else { return }
 
-        let clipDuration = clip.outputDuration
-        let (fadeIn, fadeOut) = envelope.clampedFades(clipDuration: clipDuration)
         // Clip-relative offset of this piece in output time. Volume envelopes
         // are timeline gestures, so they follow the retimed clip length instead
         // of the raw source span.
@@ -880,29 +878,12 @@ enum CompositionBuilder: Sendable {
         // Envelope ramps to write, in clip-relative coordinates with their final
         // (baseline-multiplied) endpoint volumes. Fades degrade to no-op when a
         // transition crossfade already covers the same boundary.
-        var envelopeRamps: [(range: CMTimeRange, fromVolume: Float, toVolume: Float)] = []
-        if fadeIn > .zero, isFirstPieceOfClip, leadOverlap == .zero {
-            envelopeRamps.append((
-                range: CMTimeRange(start: .zero, duration: fadeIn),
-                fromVolume: 0,
-                toVolume: baseline))
-        }
-        if fadeOut > .zero, isLastPieceOfClip, trailOverlap == .zero {
-            envelopeRamps.append((
-                range: CMTimeRange(start: clipDuration - fadeOut, duration: fadeOut),
-                fromVolume: baseline,
-                toVolume: 0))
-        }
-        for ramp in envelope.ramps {
-            let clipFullRange = CMTimeRange(start: .zero, duration: clipDuration)
-            guard let clamped = VolumeEnvelope.clampedRange(ramp.range, to: clipFullRange) else { continue }
-            let (from, to) = subRampVolumes(
-                fullRange: ramp.range,
-                fullFrom: ramp.fromVolume * baseline,
-                fullTo: ramp.toVolume * baseline,
-                subRange: clamped)
-            envelopeRamps.append((range: clamped, fromVolume: from, toVolume: to))
-        }
+        let envelopeRamps = envelope.segments(
+            clipDuration: clip.outputDuration,
+            crossfades: TransitionLayout.Crossfades(
+                head: !isFirstPieceOfClip || leadOverlap > .zero,
+                tail: !isLastPieceOfClip || trailOverlap > .zero)
+        ).map { (range: $0.range, fromVolume: $0.fromVolume * baseline, toVolume: $0.toVolume * baseline) }
 
         for er in envelopeRamps {
             // Intersect with this piece's clip-relative range so we only emit

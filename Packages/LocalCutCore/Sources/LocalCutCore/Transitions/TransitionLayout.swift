@@ -180,6 +180,29 @@ public enum TransitionLayout: Sendable {
         return merged
     }
 
+    /// The ends of an audio clip where a crossfade plays instead of the clip's own
+    /// fade. That is where the clip overlaps its neighbour on the rendered track,
+    /// which a transition on a video track causes as well.
+    public struct Crossfades: Equatable, Sendable {
+        public var head: Bool
+        public var tail: Bool
+        public init(head: Bool = false, tail: Bool = false) {
+            self.head = head
+            self.tail = tail
+        }
+    }
+
+    /// The crossfades of `clip` on an audio track that holds `clips`.
+    public static func crossfades(of clip: Clip, among clips: [Clip], cuts: [Cut]) -> Crossfades {
+        let placed = clips.flatMap { pieces(for: $0, overlap: .zero, cuts: cuts) }
+            .sorted { $0.effectiveStart < $1.effectiveStart }
+        guard let first = placed.firstIndex(where: { $0.clipID == clip.id }),
+              let last = placed.lastIndex(where: { $0.clipID == clip.id }) else { return Crossfades() }
+        return Crossfades(
+            head: first > 0 && placed[first - 1].effectiveEnd > placed[first].effectiveStart,
+            tail: last < placed.count - 1 && placed[last].effectiveEnd > placed[last + 1].effectiveStart)
+    }
+
     /// Total leftward ripple applied to authored time `authored`.
     public static func shift(at authored: CMTime, cuts: [Cut]) -> CMTime {
         var shift = CMTime.zero
