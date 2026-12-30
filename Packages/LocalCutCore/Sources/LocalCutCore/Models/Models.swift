@@ -1092,24 +1092,28 @@ public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
     public var words: [WordTiming]?
     public var style: CaptionStyle?
     public var styleKeyframes: CaptionStyleKeyframes?
+    /// Set on a transcribed line.
+    public var autoCaptionOrigin: AutoCaptionOrigin?
 
     public init(id: UUID = UUID(),
                 range: CMTimeRange,
                 text: String,
                 words: [WordTiming]? = nil,
                 style: CaptionStyle? = nil,
-                styleKeyframes: CaptionStyleKeyframes? = nil) {
+                styleKeyframes: CaptionStyleKeyframes? = nil,
+                autoCaptionOrigin: AutoCaptionOrigin? = nil) {
         self.id = id
         self.range = range
         self.text = text
         self.words = words
         self.style = style
         self.styleKeyframes = styleKeyframes
+        self.autoCaptionOrigin = autoCaptionOrigin
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, startValue, startScale, durationValue, durationScale, text,
-             words, style, styleKeyframes
+             words, style, styleKeyframes, autoCaptionOrigin
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1126,6 +1130,7 @@ public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
         words = try c.decodeIfPresent([WordTiming].self, forKey: .words)
         style = try c.decodeIfPresent(CaptionStyle.self, forKey: .style)
         styleKeyframes = try c.decodeIfPresent(CaptionStyleKeyframes.self, forKey: .styleKeyframes)
+        autoCaptionOrigin = try c.decodeIfPresent(AutoCaptionOrigin.self, forKey: .autoCaptionOrigin)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1141,6 +1146,7 @@ public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
         try c.encodeIfPresent(words, forKey: .words)
         try c.encodeIfPresent(style, forKey: .style)
         try c.encodeIfPresent(styleKeyframes, forKey: .styleKeyframes)
+        try c.encodeIfPresent(autoCaptionOrigin, forKey: .autoCaptionOrigin)
     }
 
     public var endTime: CMTime {

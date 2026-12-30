@@ -280,7 +280,8 @@ extension EditorModel {
                     text: line.text,
                     words: words,
                     style: line.style,
-                    styleKeyframes: line.styleKeyframes)
+                    styleKeyframes: line.styleKeyframes,
+                    autoCaptionOrigin: line.autoCaptionOrigin)
             }
             captionTrack.replaceLines(rippled)
         }
