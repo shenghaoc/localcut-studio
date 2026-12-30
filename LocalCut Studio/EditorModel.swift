@@ -383,6 +383,9 @@ final class EditorModel {
     @ObservationIgnored var closeSaveInProgress = false
     /// Media references whose files couldn't be resolved on open; awaiting relink.
     var unresolvedMedia: [MediaRef] = []
+    /// Event logs the open project names but whose files could not be read.
+    /// Saved back unchanged so the reference outlives a temporary problem.
+    @ObservationIgnored var unresolvedEventLogs: [EventLogRef] = []
     /// SHA-256 of every bundled asset as of the last successful bundle read or
     /// write. Used by the next bundle save's fast path to skip re-copying media
     /// whose source hasn't changed since the previous save.

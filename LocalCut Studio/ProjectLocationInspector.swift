@@ -51,11 +51,6 @@ nonisolated enum ProjectLocationInspector {
         ProjectDocument.currentBundleFormat
     ]
 
-    /// Bound every metadata read before decoding so a renamed media file cannot
-    /// allocate an arbitrarily large buffer. Full inspection runs off the main
-    /// actor; the open panel uses `isOpenPanelCandidate(_:)` below.
-    static let maximumMetadataSize = 10 * 1024 * 1024
-
     /// Classifies `url` as a LocalCut project location, or returns `nil` when
     /// the path is not a supported single-file project or validated bundle.
     static func inspect(_ url: URL) -> ProjectOpenDescriptor? {
@@ -71,21 +66,20 @@ nonisolated enum ProjectLocationInspector {
     }
 
     /// Cheap open-panel boundary: validate only filesystem shape, extension,
-    /// and the same metadata-size ceiling used by the detached full inspector.
-    /// JSON decoding is intentionally deferred to `inspect(_:)` during Open.
+    /// and that the metadata starts like a JSON object. JSON decoding is intentionally deferred to `inspect(_:)` during Open.
     static func isOpenPanelCandidate(_ url: URL) -> Bool {
         var isDirectory = ObjCBool(false)
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             return false
         }
         if isDirectory.boolValue {
-            return hasBoundedRegularMetadata(
+            return looksLikeProjectMetadata(
                 at: url.appendingPathComponent(ProjectBundleLayout.projectJSON))
         }
         guard url.pathExtension.lowercased() == ProjectDocument.fileExtension else {
             return false
         }
-        return hasBoundedRegularMetadata(at: url)
+        return looksLikeProjectMetadata(at: url)
     }
 
     /// Identifies a URL that can be displayed in Open Recent without touching
@@ -134,7 +128,7 @@ nonisolated enum ProjectLocationInspector {
         guard url.pathExtension.lowercased() == ProjectDocument.fileExtension else {
             return nil
         }
-        guard let data = readBoundedMetadata(at: url),
+        guard let data = readMetadata(at: url),
               (try? ProjectDocument(data: data)) != nil else {
             return nil
         }
@@ -144,7 +138,7 @@ nonisolated enum ProjectLocationInspector {
     private static func inspectBundleDirectory(_ url: URL) -> ProjectOpenDescriptor? {
         let projectJSON = url.appendingPathComponent(ProjectBundleLayout.projectJSON)
         guard FileManager.default.isReadableFile(atPath: projectJSON.path),
-              let data = readBoundedMetadata(at: projectJSON),
+              let data = readMetadata(at: projectJSON),
               let document = try? ProjectDocument(data: data),
               let format = document.bundleFormat,
               supportedBundleFormats.contains(format) else {
@@ -153,18 +147,25 @@ nonisolated enum ProjectLocationInspector {
         return ProjectOpenDescriptor(url: url, storageKind: .bundle)
     }
 
-    private static func readBoundedMetadata(at url: URL) -> Data? {
-        guard hasBoundedRegularMetadata(at: url) else { return nil }
+    private static func readMetadata(at url: URL) -> Data? {
+        guard looksLikeProjectMetadata(at: url) else { return nil }
         return try? Data(contentsOf: url, options: .mappedIfSafe)
     }
 
-    private static func hasBoundedRegularMetadata(at url: URL) -> Bool {
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+    /// Whether `url` is a regular file whose first visible byte opens a JSON
+    /// object. That turns away a renamed movie without reading it. Size says
+    /// nothing: a long project is large, and whatever Save writes must open.
+    /// Nothing but white space says nothing either; the decoder decides then.
+    private static func looksLikeProjectMetadata(at url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
               values.isRegularFile == true,
-              let fileSize = values.fileSize,
-              fileSize <= maximumMetadataSize else {
+              let handle = try? FileHandle(forReadingFrom: url) else {
             return false
         }
-        return true
+        defer { try? handle.close() }
+        guard let prefix = try? handle.read(upToCount: 4096), !prefix.isEmpty else { return false }
+        let whitespace: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0D]
+        guard let visible = prefix.first(where: { !whitespace.contains($0) }) else { return true }
+        return visible == UInt8(ascii: "{")
     }
 }

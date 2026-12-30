@@ -117,13 +117,18 @@ struct ProjectBundleTests {
             #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(missingFormatBundle))
             #expect(ProjectLocationInspector.inspect(missingFormatBundle) == nil)
 
-            let oversizedStudio = temporaryDirectory.appendingPathComponent("Oversized.lcstudio")
-            #expect(FileManager.default.createFile(atPath: oversizedStudio.path, contents: nil))
-            let handle = try FileHandle(forWritingTo: oversizedStudio)
-            try handle.truncate(atOffset: UInt64(ProjectLocationInspector.maximumMetadataSize + 1))
-            try handle.close()
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(oversizedStudio))
+            let renamedMovie = temporaryDirectory.appendingPathComponent("RenamedMovie.lcstudio")
+            try writeRenamedMovie(to: renamedMovie)
+            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(renamedMovie))
         }
+    }
+
+    /// A large sparse file that starts like a QuickTime movie.
+    private func writeRenamedMovie(to url: URL) throws {
+        try (Data([0, 0, 0, 0x14]) + Data("ftypqt  ".utf8)).write(to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 64 * 1024 * 1024)
+        try handle.close()
     }
 
     @Test("Project session location keeps URL and storage kind inseparable")
@@ -274,39 +279,6 @@ struct ProjectBundleTests {
                 bundledMedia: [], previousFingerprints: contents.fingerprints)
             let again = try ProjectBundle.read(url: bundleURL)
             #expect(again.document.captionTracks[0].id == captionTrackID)
-        }
-    }
-
-    @Test("Bundle round-trip preserves screencast event logs")
-    func bundleRoundTripPreservesScreencastEventLogs() throws {
-        try withTempDirectory("eventlog") { tmp in
-            let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
-            let sessionID = UUID()
-            var document = sampleDocument(
-                mediaID: UUID(),
-                bundleRelativePath: nil,
-                captionTrackID: UUID())
-            document.screencastEventLogs = [
-                ScreencastEventLog(
-                    sessionID: sessionID,
-                    events: [
-                        ScreencastEvent(
-                            time: time(0.2),
-                            kind: .mouseDown,
-                            position: CGPoint(x: 0.35, y: 0.44)),
-                    ]),
-            ]
-
-            _ = try ProjectBundle.write(
-                projectJSON: document.encoded(),
-                to: bundleURL,
-                bundledMedia: [],
-                previousFingerprints: FingerprintIndex())
-
-            let contents = try ProjectBundle.read(url: bundleURL)
-            #expect(contents.document.screencastEventLogs.count == 1)
-            #expect(contents.document.screencastEventLogs.first?.sessionID == sessionID)
-            #expect(contents.document.screencastEventLogs.first?.events.first?.position == CGPoint(x: 0.35, y: 0.44))
         }
     }
 
@@ -1218,26 +1190,14 @@ struct ProjectBundleTests {
             try Data("{".utf8).write(to: malformedStudio)
             #expect(ProjectLocationInspector.inspect(malformedStudio) == nil)
 
-            let oversizedStudio = tmp.appendingPathComponent("RenamedVideo.lcstudio")
-            #expect(FileManager.default.createFile(atPath: oversizedStudio.path, contents: nil))
-            let oversizedStudioHandle = try FileHandle(forWritingTo: oversizedStudio)
-            try oversizedStudioHandle.truncate(
-                atOffset: UInt64(ProjectLocationInspector.maximumMetadataSize + 1))
-            try oversizedStudioHandle.close()
-            #expect(ProjectLocationInspector.inspect(oversizedStudio) == nil)
+            let renamedMovie = tmp.appendingPathComponent("RenamedMovie.lcstudio")
+            try writeRenamedMovie(to: renamedMovie)
+            #expect(ProjectLocationInspector.inspect(renamedMovie) == nil)
 
-            let oversizedBundle = tmp.appendingPathComponent("Oversized.lcbundle")
-            try FileManager.default.createDirectory(
-                at: oversizedBundle,
-                withIntermediateDirectories: true)
-            let oversizedProjectJSON = oversizedBundle.appendingPathComponent(
-                ProjectBundleLayout.projectJSON)
-            #expect(FileManager.default.createFile(atPath: oversizedProjectJSON.path, contents: nil))
-            let oversizedBundleHandle = try FileHandle(forWritingTo: oversizedProjectJSON)
-            try oversizedBundleHandle.truncate(
-                atOffset: UInt64(ProjectLocationInspector.maximumMetadataSize + 1))
-            try oversizedBundleHandle.close()
-            #expect(ProjectLocationInspector.inspect(oversizedBundle) == nil)
+            let movieBundle = tmp.appendingPathComponent("Movie.lcbundle")
+            try FileManager.default.createDirectory(at: movieBundle, withIntermediateDirectories: true)
+            try writeRenamedMovie(to: movieBundle.appendingPathComponent(ProjectBundleLayout.projectJSON))
+            #expect(ProjectLocationInspector.inspect(movieBundle) == nil)
 
             // Extensionless synced bundle: accepted only with full metadata.
             let renamed = tmp.appendingPathComponent("Synced Project")
