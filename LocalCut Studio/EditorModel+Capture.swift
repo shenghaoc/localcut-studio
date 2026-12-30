@@ -280,6 +280,13 @@ extension EditorModel {
                     self.recordingBackpressureCount += 1
                     self.statusMessage = "Recording can't keep up — dropping data from \(source.displayName). Free disk space or lower the frame rate."
                 }
+            }, onSourceFailed: { [weak self] source, reason in
+                // The writer is dead, but the other sources may still be good, so
+                // leave it to the user whether to stop.
+                Task { @MainActor in
+                    guard let self, self.isRecording else { return }
+                    self.statusMessage = "\(source.displayName) stopped recording: \(reason)"
+                }
             }, onMicrophoneLevel: { [weak self] level in
                 Task { @MainActor in
                     guard let self, self.isRecording || self.isPaused else { return }

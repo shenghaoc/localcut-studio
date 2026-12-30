@@ -194,7 +194,7 @@ struct ContinuousCaptureWriterTests {
             fragmentInterval: CMTime(seconds: 2, preferredTimescale: 600),
             sessionStartHostTimeUs: 0,
             manifest: manifest)
-        let sourceEnded = try await writer.finish()
+        let sourceEnded = try await writer.finish(at: CMTime(value: 1, timescale: 30))
         #expect(sourceEnded.sampleCount == 0)
         #expect(sourceEnded.durationUs == 0)
     }
@@ -237,7 +237,7 @@ struct ContinuousCaptureWriterTests {
         }
         // finish() should throw because startWriting failed
         do {
-            _ = try await writer.finish()
+            _ = try await writer.finish(at: CMTime(value: 1, timescale: 30))
             Issue.record("Expected writerStartFailed")
         } catch CaptureEngineError.writerStartFailed(let message) {
             #expect(!message.isEmpty)
@@ -253,11 +253,11 @@ struct ContinuousCaptureWriterTests {
             manifest.close()
             Self.removeTempDirectory(containing: outputURL)
         }
-        let firstResult = try await writer.finish()
+        let firstResult = try await writer.finish(at: CMTime(value: 1, timescale: 30))
         #expect(firstResult.sampleCount == 0)
         // Second finish on an already-finished writer should not throw for a
         // clean (never-started) writer — it returns zero counts.
-        let secondResult = try await writer.finish()
+        let secondResult = try await writer.finish(at: CMTime(value: 1, timescale: 30))
         #expect(secondResult.sampleCount == 0)
         #expect(secondResult.durationUs == firstResult.durationUs)
     }
@@ -274,7 +274,7 @@ struct ContinuousCaptureWriterTests {
         } else {
             Issue.record("Could not create sample buffer")
         }
-        let record = try await writer.finish()
+        let record = try await writer.finish(at: CMTime(value: 1, timescale: 30))
         #expect(record.sampleCount == 1)
         let parent = outputURL.deletingLastPathComponent()
         let contents = try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil)

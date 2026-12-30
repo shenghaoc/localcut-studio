@@ -38,17 +38,21 @@ public nonisolated final class CaptureManifestFileWriter: @unchecked Sendable {
 }
 
 /// `@unchecked Sendable`: writer state (`didStartWriting`, `isFinished`,
-/// timing, sample counts) is protected by `lock`; `AVAssetWriter` and
-/// `AVAssetWriterInput` are non-`Sendable` framework objects.
+/// timing, sample counts) is protected by `lock`; `AVAssetWriter` and its
+/// sample receiver are non-`Sendable` framework objects used only under it.
 public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
     let source: CaptureSourceDescriptor
     private let outputURL: URL
     private let writer: AVAssetWriter
-    private let input: AVAssetWriterInput
+    private let receiver: AVAssetWriterInput.SampleBufferReceiver
+    /// The encoder's target bitrate, used to estimate replay chunk sizes.
+    private let bitrate: Int?
     private let mediaType: AVMediaType
     private let sessionStartHostTimeUs: Int64
     private let manifest: CaptureManifestFileWriter
     private let onSustainedBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)?
+    /// Called once when the writer fails and the source stops recording.
+    private let onFailure: (@Sendable (CaptureSourceDescriptor, String) -> Void)?
     /// Called when a new sample boundary is available for the replay buffer.
     private let onEncodedChunk: (@Sendable (EncodedChunk) -> Void)?
     private let lock = OSAllocatedUnfairLock(initialState: ())
@@ -59,13 +63,15 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
 
     private var didStartWriting = false
     private var isFinished = false
+    private var didFinishInput = false
     private var firstPresentationTime: CMTime?
-    private var lastPresentationTime: CMTime?
+    private var lastSampleEnd: CMTime?
+    private var sampleClock: CMClock?
     private var sampleCount = 0
     private var droppedSamples = 0
     private var didRecordBackpressure = false
     private var didNotifyBackpressure = false
-    private var writeStartupError: String?
+    private var writeError: String?
     private var manifestAppendError: String?
 
     public init(source: CaptureSourceDescriptor,
@@ -76,23 +82,32 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
          sessionStartHostTimeUs: Int64,
          manifest: CaptureManifestFileWriter,
          onSustainedBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)? = nil,
+         onFailure: (@Sendable (CaptureSourceDescriptor, String) -> Void)? = nil,
          onEncodedChunk: (@Sendable (EncodedChunk) -> Void)? = nil) throws {
         self.source = source
         self.outputURL = outputURL
         self.writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
         self.writer.movieFragmentInterval = fragmentInterval
         self.mediaType = mediaType
-        self.input = AVAssetWriterInput(mediaType: mediaType, outputSettings: outputSettings)
-        self.input.expectsMediaDataInRealTime = true
+        let compression = outputSettings[AVVideoCompressionPropertiesKey] as? [String: Any]
+        self.bitrate = (compression?[AVVideoAverageBitRateKey] ?? outputSettings[AVEncoderBitRateKey]) as? Int
         self.sessionStartHostTimeUs = sessionStartHostTimeUs
         self.manifest = manifest
         self.onSustainedBackpressure = onSustainedBackpressure
+        self.onFailure = onFailure
         self.onEncodedChunk = onEncodedChunk
 
+        let input = AVAssetWriterInput(mediaType: mediaType, outputSettings: outputSettings)
         guard writer.canAdd(input) else {
             throw CaptureEngineError.writerRejectedInput(source.displayName)
         }
-        writer.add(input)
+        self.receiver = writer.inputReceiver(for: input)
+    }
+
+    /// Sets the clock that this source's samples are stamped with. Without one,
+    /// samples are taken to be on the host clock.
+    func setSampleClock(_ clock: CMClock?) {
+        lock.withLockUnchecked { _ in sampleClock = clock }
     }
 
     public func append(_ sampleBuffer: CMSampleBuffer) {
@@ -108,13 +123,10 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
         guard pts.isValid, !pts.isIndefinite else { return }
 
         if !didStartWriting {
-            guard writer.startWriting() else {
-                let reason = writer.error?.localizedDescription ?? "writer.startWriting failed"
-                writeStartupError = reason
-                recordBackpressure(reason: reason)
-                // A failed AVAssetWriter cannot recover; stop attempting on
-                // every subsequent frame.
-                isFinished = true
+            do {
+                try writer.start()
+            } catch {
+                fail(error)
                 return
             }
             writer.startSession(atSourceTime: pts)
@@ -122,22 +134,34 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
             didStartWriting = true
         }
 
-        guard input.isReadyForMoreMediaData else {
-            droppedSamples += 1
-            recordBackpressure(reason: "writer input was not ready")
-            notifySustainedBackpressureIfNeeded()
+        do {
+            // A live source cannot wait, so a full input drops the sample. The
+            // capture queues are synchronous, which rules out the suspending
+            // `append`.
+            nonisolated(unsafe) let sample = sampleBuffer
+            guard try receiver.appendImmediately(CMReadySampleBuffer(unsafeBuffer: sample)) else {
+                droppedSamples += 1
+                recordBackpressure(reason: "writer input was not ready")
+                notifySustainedBackpressureIfNeeded()
+                return
+            }
+        } catch {
+            fail(error)
             return
         }
+        sampleCount += 1
+        lastSampleEnd = pts + sampleDuration(for: sampleBuffer)
+        emitReplayChunk(for: sampleBuffer, presentationTime: pts)
+    }
 
-        if input.append(sampleBuffer) {
-            sampleCount += 1
-            lastPresentationTime = pts
-            emitReplayChunk(for: sampleBuffer, presentationTime: pts)
-        } else {
-            droppedSamples += 1
-            recordBackpressure(reason: writer.error?.localizedDescription ?? "append failed")
-            notifySustainedBackpressureIfNeeded()
-        }
+    /// Records a writer error. A failed `AVAssetWriter` cannot recover, so the
+    /// source stops here and the user hears about it now, not at stop time.
+    private func fail(_ error: Error) {
+        let reason = (writer.error ?? error).localizedDescription
+        writeError = reason
+        isFinished = true
+        recordBackpressure(reason: reason)
+        onFailure?(source, reason)
     }
 
     private func notifySustainedBackpressureIfNeeded() {
@@ -164,46 +188,64 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
         }
     }
 
-    public func finish() async throws -> CaptureSourceEndedRecord {
-        try await withCheckedThrowingContinuation { continuation in
-            enum FinishAction {
-                case cancelAndThrow(Error)
-                case `return`(CaptureSourceEndedRecord)
-                case finishWriting(CaptureSourceEndedRecord)
-            }
-            let action = lock.withLock { _ -> FinishAction in
-                // Block any concurrent late buffers before finalizing the input.
-                isFinished = true
-
+    /// Finishes the file as of `stopTime`, a time on the host clock.
+    ///
+    /// ScreenCaptureKit sends no new frames while the screen does not change, so
+    /// a screen source holds its last frame up to the stop. Cameras and audio
+    /// deliver continuously and end at their last sample if that came first.
+    public func finish(at stopTime: CMTime) async throws -> CaptureSourceEndedRecord {
+        let record = try lock.withLockUnchecked { _ -> CaptureSourceEndedRecord? in
+            // Block any concurrent late buffers before finalizing the input.
+            isFinished = true
+            if let writeError {
                 guard didStartWriting else {
-                    if let message = writeStartupError {
-                        return .cancelAndThrow(CaptureEngineError.writerStartFailed(message))
-                    }
-                    return .return(endedRecord(durationUs: 0))
+                    throw CaptureEngineError.writerStartFailed(writeError)
                 }
-
-                input.markAsFinished()
-                return .finishWriting(endedRecord(durationUs: durationUs()))
+                throw CaptureEngineError.writerFinishFailed("\(source.displayName): \(writeError)")
             }
-
-            switch action {
-            case .cancelAndThrow(let error):
-                writer.cancelWriting()
-                continuation.resume(throwing: error)
-            case .return(let record):
-                continuation.resume(returning: record)
-            case .finishWriting(let record):
-                writer.finishWriting {
-                    if let error = self.writer.error {
-                        continuation.resume(throwing: CaptureEngineError.writerFinishFailed(error.localizedDescription))
-                    } else if let manifestAppendError = self.manifestAppendError {
-                        continuation.resume(throwing: CaptureEngineError.manifestWriteFailed(manifestAppendError))
-                    } else {
-                        continuation.resume(returning: record)
-                    }
-                }
+            guard didStartWriting else { return nil }
+            guard !didFinishInput, writer.status == .writing else {
+                throw CaptureEngineError.writerFinishFailed(failureDescription)
             }
+            didFinishInput = true
+            let end = endTime(stoppingAt: stopTime)
+            receiver.finish()
+            if let end {
+                writer.endSession(atSourceTime: end)
+            }
+            return endedRecord(durationUs: durationUs(endingAt: end))
         }
+        guard let record else { return endedRecord(durationUs: 0) }
+
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            throw CaptureEngineError.writerFinishFailed(failureDescription)
+        }
+        if let manifestAppendError {
+            throw CaptureEngineError.manifestWriteFailed(manifestAppendError)
+        }
+        return record
+    }
+
+    private var failureDescription: String {
+        let reason = writer.error?.localizedDescription ?? "the file did not complete"
+        return "\(source.displayName): \(reason)"
+    }
+
+    /// Where the recording ends on the source's own clock, or nil if no sample
+    /// was written.
+    private func endTime(stoppingAt stopTime: CMTime) -> CMTime? {
+        guard let firstPresentationTime, let lastSampleEnd else { return nil }
+        let stop = sampleClock.map {
+            CMSyncConvertTime(stopTime, from: CMClockGetHostTimeClock(), to: $0)
+        } ?? stopTime
+        // A stop before the first sample means that the clocks do not relate.
+        guard stop.isNumeric, stop > firstPresentationTime else { return lastSampleEnd }
+        let holdsLastFrame = switch source.kind {
+        case .display, .window, .application: true
+        default: false
+        }
+        return holdsLastFrame ? stop : min(stop, lastSampleEnd)
     }
 
     private func endedRecord(durationUs: Int64) -> CaptureSourceEndedRecord {
@@ -215,9 +257,9 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
             sampleCount: sampleCount)
     }
 
-    private func durationUs() -> Int64 {
-        guard let firstPresentationTime, let lastPresentationTime else { return 0 }
-        return CaptureManifest.microseconds(from: lastPresentationTime - firstPresentationTime)
+    private func durationUs(endingAt end: CMTime?) -> Int64 {
+        guard let firstPresentationTime, let end else { return 0 }
+        return CaptureManifest.microseconds(from: end - firstPresentationTime)
     }
 
     private func timelineStartUs() -> Int64 {
@@ -292,25 +334,14 @@ public nonisolated final class ContinuousCaptureWriter: @unchecked Sendable {
         if mediaType == .video,
            let frameRate = source.frameRate,
            frameRate > 0,
-           let bitrate = videoBitrateFromInputSettings() {
+           let bitrate {
             return max(1, Int(Double(bitrate) / 8.0 / frameRate))
         }
         if mediaType == .audio,
            duration.seconds.isFinite,
-           let bitrate = audioBitrateFromInputSettings() {
+           let bitrate {
             return max(1, Int(Double(bitrate) / 8.0 * max(0, duration.seconds)))
         }
         return max(1, KeyframeDetector.byteSize(sampleBuffer))
-    }
-
-    private func videoBitrateFromInputSettings() -> Int? {
-        guard let properties = input.outputSettings?[AVVideoCompressionPropertiesKey] as? [String: Any] else {
-            return nil
-        }
-        return properties[AVVideoAverageBitRateKey] as? Int
-    }
-
-    private func audioBitrateFromInputSettings() -> Int? {
-        input.outputSettings?[AVEncoderBitRateKey] as? Int
     }
 }

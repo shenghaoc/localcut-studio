@@ -12,6 +12,8 @@
 
 - **R2.1** VideoToolbox encoder sessions are gated by `Capabilities.tier(for: .simultaneousCaptureStreams(count:))` plus the Phase 41 per-source resolution / fps preflight; exceeding the stream count yields an explicit error before record starts. Exceeding the pixel-rate budget yields a visible warning on a known chip, and an error on an unknown one.
 - **R2.2** Each source writes its own track; tracks are never premixed.
+- **R2.3** Screens record at their pixel size, so a Retina display is not halved.
+- **R2.4** A stop ends every track at the stop time; a still screen holds its last frame until then. A writer that did not complete is reported, never counted as recorded.
 - **R2.3** Frame timestamps share a common `CMClock` (`CMClockGetHostTimeClock()`); mutual alignment within one audio quantum (≈ 21 µs at 48 kHz).
 - **R2.4** Session start captures a `sessionStartHostTime` snapshot of that clock; on landing, clips appear on the timeline at `(capturedPTS − sessionStartHostTime)` so the result starts at zero on the project timeline. Inter-track alignment is preserved exactly because every writer subtracts the same offset.
 - **R2.5** Writer inputs use bounded buffering. Sustained writer backpressure records a manifest event and surfaces a warning / graceful stop rather than growing memory without bound.
@@ -34,9 +36,9 @@
 
 ## R5 — Capability
 
-- **R5.1** The hardware encoder probe limits simultaneous encoder sessions and the maximum per-source resolution + fps.
+- **R5.1** `Capabilities` limits simultaneous encoder sessions and the combined resolution × fps of all sources.
 - **R5.2** ScreenCaptureKit system-audio availability is feature-detected per macOS version + chip family.
-- **R5.3** Recording is gated to the accelerated tier in v1; baseline-tier hardware sees a clear "not supported on this Mac" message. Multi-source sessions requiring 3+ simultaneous video encoders require a pro-tier verdict.
+- **R5.3** Recording is gated to the accelerated tier in v1; baseline-tier hardware sees a clear "not supported on this Mac" message. Sessions with 3+ simultaneous video sources require a pro-tier verdict.
 - **R5.4** Recorder live stats publish through the existing diagnostics/status surfaces: source count, dropped/backpressured frames, current duration, disk remaining estimate, and recovery state.
 
 ## R6 — Verification
