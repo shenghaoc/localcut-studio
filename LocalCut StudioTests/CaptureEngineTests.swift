@@ -521,7 +521,7 @@ struct CaptureCapabilityGateTests {
         let name: String
         let chipGeneration: Int
         let memoryBytes: UInt64
-        let encoderCount: Int
+        let hasEncoder: Bool
         let streamCount: Int
         let expectedTier: CapabilityTier
         let reasonSubstring: String?
@@ -534,7 +534,7 @@ struct CaptureCapabilityGateTests {
             name: "baseline: zero streams rejected",
             chipGeneration: 1,
             memoryBytes: 8 * 1024 * 1024 * 1024,
-            encoderCount: 0,
+            hasEncoder: false,
             streamCount: 0,
             expectedTier: .baseline,
             reasonSubstring: nil),
@@ -542,31 +542,31 @@ struct CaptureCapabilityGateTests {
             name: "baseline: single stream rejected without a hardware encoder",
             chipGeneration: 1,
             memoryBytes: 16 * 1024 * 1024 * 1024,
-            encoderCount: 0,
+            hasEncoder: false,
             streamCount: 1,
             expectedTier: .baseline,
             reasonSubstring: "encoder"),
         CapabilityGateCase(
-            name: "accelerated: single stream on M1 with 1 encoder",
+            name: "accelerated: single stream on M1",
             chipGeneration: 1,
             memoryBytes: 8 * 1024 * 1024 * 1024,
-            encoderCount: 1,
+            hasEncoder: true,
             streamCount: 1,
             expectedTier: .accelerated,
             reasonSubstring: "encoder"),
         CapabilityGateCase(
-            name: "accelerated: two streams on M2 with 2 encoders",
+            name: "accelerated: two streams on M2",
             chipGeneration: 2,
             memoryBytes: 16 * 1024 * 1024 * 1024,
-            encoderCount: 2,
+            hasEncoder: true,
             streamCount: 2,
             expectedTier: .accelerated,
             reasonSubstring: nil),
         CapabilityGateCase(
-            name: "pro: three streams with 3 encoders and >= 16 GiB",
+            name: "pro: three streams with >= 16 GiB",
             chipGeneration: 3,
             memoryBytes: 32 * 1024 * 1024 * 1024,
-            encoderCount: 3,
+            hasEncoder: true,
             streamCount: 3,
             expectedTier: .pro,
             reasonSubstring: "encoder"),
@@ -574,33 +574,17 @@ struct CaptureCapabilityGateTests {
             name: "accelerated: three streams with < 16 GiB falls back",
             chipGeneration: 3,
             memoryBytes: 12 * 1024 * 1024 * 1024,
-            encoderCount: 3,
+            hasEncoder: true,
             streamCount: 3,
             expectedTier: .accelerated,
             reasonSubstring: nil),
         CapabilityGateCase(
-            name: "baseline: request exceeds encoder count",
+            name: "baseline: request exceeds the encoder sessions",
             chipGeneration: 2,
             memoryBytes: 16 * 1024 * 1024 * 1024,
-            encoderCount: 1,
-            streamCount: 4,
+            hasEncoder: true,
+            streamCount: 5,
             expectedTier: .baseline,
-            reasonSubstring: nil),
-        CapabilityGateCase(
-            name: "accelerated: allows 1080p30 pixel budget",
-            chipGeneration: 2,
-            memoryBytes: 16 * 1024 * 1024 * 1024,
-            encoderCount: 2,
-            streamCount: 1,
-            expectedTier: .accelerated,
-            reasonSubstring: nil),
-        CapabilityGateCase(
-            name: "pro: allows 4K60 pixel budget",
-            chipGeneration: 3,
-            memoryBytes: 48 * 1024 * 1024 * 1024,
-            encoderCount: 4,
-            streamCount: 3,
-            expectedTier: .pro,
             reasonSubstring: nil),
     ]
 
@@ -609,7 +593,7 @@ struct CaptureCapabilityGateTests {
         let caps = Capabilities(
             chipGeneration: _testCase.chipGeneration,
             unifiedMemoryBytes: _testCase.memoryBytes,
-            videoEncoderCount: _testCase.encoderCount)
+            hasHardwareVideoEncoder: _testCase.hasEncoder)
         let verdict = caps.tier(for: .simultaneousCaptureStreams(count: _testCase.streamCount))
         #expect(verdict.tier == _testCase.expectedTier)
         if let substring = _testCase.reasonSubstring {

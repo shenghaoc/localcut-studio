@@ -58,7 +58,7 @@ final class EditorModel {
     /// Shared encoder budget for all hardware encoder consumers
     /// (export, capture, Program Mode). Created once per editor lifetime.
     let encoderBudget = EncoderBudget(
-        maxConcurrent: Capabilities.current.videoEncoderCount > 0 ? 4 : 1)
+        maxConcurrent: Capabilities.current.maxVideoEncodeSessions)
 
     /// The active Program Mode session. Shared across all ProgramPanel
     /// instances to enforce the one-session invariant.

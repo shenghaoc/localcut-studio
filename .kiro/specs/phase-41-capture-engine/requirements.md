@@ -10,7 +10,7 @@
 
 ## R2 — Encoding
 
-- **R2.1** VideoToolbox encoder sessions are gated by `Capabilities.tier(for: .simultaneousCaptureStreams(count:))` plus the Phase 41 per-source resolution / fps preflight; exceeding either budget yields an explicit error before record starts.
+- **R2.1** VideoToolbox encoder sessions are gated by `Capabilities.tier(for: .simultaneousCaptureStreams(count:))` plus the Phase 41 per-source resolution / fps preflight; exceeding the stream count yields an explicit error before record starts. Exceeding the pixel-rate budget yields a visible warning on a known chip, and an error on an unknown one.
 - **R2.2** Each source writes its own track; tracks are never premixed.
 - **R2.3** Frame timestamps share a common `CMClock` (`CMClockGetHostTimeClock()`); mutual alignment within one audio quantum (≈ 21 µs at 48 kHz).
 - **R2.4** Session start captures a `sessionStartHostTime` snapshot of that clock; on landing, clips appear on the timeline at `(capturedPTS − sessionStartHostTime)` so the result starts at zero on the project timeline. Inter-track alignment is preserved exactly because every writer subtracts the same offset.

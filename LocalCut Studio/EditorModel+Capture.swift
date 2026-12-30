@@ -265,7 +265,7 @@ extension EditorModel {
         replayBufferManager = replayManager
 
         do {
-            try await captureCoordinator.start(request, encoderBudget: encoderBudget, onStreamStopped: { [weak self] error in
+            let encoderWarning = try await captureCoordinator.start(request, encoderBudget: encoderBudget, onStreamStopped: { [weak self] error in
                 // The screen stream ended unexpectedly mid-recording; stop and
                 // finalize so the toolbar doesn't keep showing an active capture.
                 Task { @MainActor in
@@ -325,7 +325,8 @@ extension EditorModel {
             let latencySuffix = recordingLiveMonitorLatencyMs > 0
                 ? String(format: " Monitor latency %.1f ms.", recordingLiveMonitorLatencyMs)
                 : ""
-            statusMessage = panelExclusionWarning ?? "Recording…\(latencySuffix)"
+            let warnings = [panelExclusionWarning, encoderWarning].compactMap(\.self)
+            statusMessage = warnings.isEmpty ? "Recording…\(latencySuffix)" : warnings.joined(separator: " ")
         } catch {
             teardownReplayBuffer(replayManager)
             floatingPanelController.close()
