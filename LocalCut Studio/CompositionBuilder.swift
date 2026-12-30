@@ -56,9 +56,9 @@ enum CompositionBuilder: Sendable {
         /// Phase 43: keyframed transform for zoom-n-pan animation.
         let transformKeyframes: Keyframed<Transform2D>
 
-        var layer: CompositorLayer {
+        func layer(in placement: CanvasPlacement) -> CompositorLayer {
             CompositorLayer(clipID: clipID, trackID: compTrackID, zOrder: zOrder,
-                            transform: transform, opacity: opacity, mask: mask,
+                            transform: transform.concatenating(placement.transform), opacity: opacity, mask: mask,
                             effects: effects, showSkinMask: showSkinMask,
                             clipSourceStart: clipSourceStart, sourceRange: sourceRange,
                             timeRange: timeRange, transformKeyframes: transformKeyframes)
@@ -100,10 +100,14 @@ enum CompositionBuilder: Sendable {
         let opacity: Float
         let zOrder: Int
 
-        var layer: ColourCompositorLayer {
+        /// The compositor fills a canvas already in output pixels, so the
+        /// authored transform is applied between a scale down and back up.
+        func layer(in placement: CanvasPlacement) -> ColourCompositorLayer {
             ColourCompositorLayer(
                 hex: hex,
-                transform: transform,
+                transform: placement.transform.inverted()
+                    .concatenating(transform)
+                    .concatenating(placement.transform),
                 opacity: opacity,
                 timeRange: timeRange,
                 zOrder: zOrder)
@@ -133,7 +137,11 @@ enum CompositionBuilder: Sendable {
     //
     // VisibleSegment, PlannedUnit, and planUnits() are defined in LocalCutCore.
 
+    /// `outputSize` is the size of the frames to produce. By default that is
+    /// the project's canvas; for another size, `CanvasPlacement` defines where
+    /// the canvas goes.
     static func build(project: Project, showSkinMask: Bool = false,
+                      outputSize: CGSize? = nil,
                       overlaySourceRegistryID: UUID? = nil,
                       includeLoudnessGainInAudioMix: Bool = true) async throws -> BuiltComposition? {
         let composition = AVMutableComposition()
@@ -474,7 +482,8 @@ enum CompositionBuilder: Sendable {
             keystrokeOverlays: project.keystrokeOverlayClips,
             paddedBackground: project.paddedBackground,
             totalDuration: totalDuration,
-            renderSize: renderSize,
+            placement: CanvasPlacement(canvas: renderSize, output: outputSize ?? renderSize),
+            outputSize: outputSize ?? renderSize,
             frameRate: project.frameRate,
             fillerTrackID: fillerTrackID,
             fillerVisualRanges: fillerVisualRanges,
@@ -988,7 +997,8 @@ enum CompositionBuilder: Sendable {
         keystrokeOverlays: [KeystrokeOverlayClip] = [],
         paddedBackground: PaddedBackgroundPreset? = nil,
         totalDuration: CMTime,
-        renderSize: CGSize,
+        placement: CanvasPlacement,
+        outputSize: CGSize,
         frameRate: Double,
         fillerTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid,
         fillerVisualRanges: [CMTimeRange] = [],
@@ -1069,18 +1079,19 @@ enum CompositionBuilder: Sendable {
                     switch planned {
                     case .layer(let trackID):
                         guard let seg = byTrack[trackID] else { continue }
-                        units.append(.layer(seg.layer))
+                        units.append(.layer(seg.layer(in: placement)))
                     case .transition(let outID, let inID, let type, let wipeAngle):
                         guard let outSeg = byTrack[outID], let inSeg = byTrack[inID],
                               let overlap = inSeg.transitionRange else { continue }
-                        units.append(.transition(outgoing: outSeg.layer, incoming: inSeg.layer,
+                        units.append(.transition(outgoing: outSeg.layer(in: placement),
+                                                 incoming: inSeg.layer(in: placement),
                                                  type: type, wipeAngle: wipeAngle, overlap: overlap))
                     }
                 }
             }
 
             for segment in layoutColourSegments where segment.contains(midpoint) {
-                units.append(.colour(segment.layer))
+                units.append(.colour(segment.layer(in: placement)))
             }
 
             // Visual-only intervals have no clip segment, but
@@ -1099,7 +1110,7 @@ enum CompositionBuilder: Sendable {
                     clipID: UUID(),  // filler; no real clip
                     trackID: fillerTrackID,
                     zOrder: Int.min,
-                    transform: .identity,
+                    transform: placement.transform,
                     opacity: 1,
                     mask: .none,
                     effects: [],
@@ -1138,6 +1149,7 @@ enum CompositionBuilder: Sendable {
                 callouts: calloutsForInterval,
                 paddedBackground: paddedBackground,
                 paddedInsetMargin: paddedBackground?.insetMargin ?? 0,
+                placement: placement,
                 frameRate: frameRate,
                 workingColourSpace: workingColourSpace))
         }
@@ -1146,7 +1158,7 @@ enum CompositionBuilder: Sendable {
         // before CompositionBuilder.build() is called — do not clear them here.
 
         var config = try await AVVideoComposition.Configuration(for: composition)
-        config.renderSize = renderSize
+        config.renderSize = outputSize
         config.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, frameRate)))
         config.customVideoCompositorClass = EffectCompositor.self
         config.instructions = instructions
