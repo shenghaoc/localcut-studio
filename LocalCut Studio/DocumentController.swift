@@ -64,6 +64,7 @@ final class DocumentController {
         model.silenceDetectionTask?.cancel()
         model.silenceDetectionTask = nil
         model.silenceProposals = []
+        model.resetAutoCaptions()
         model.unresolvedMedia = []
         model.undoManager.removeAllActions()
         model.coalescedCommitTask?.cancel()
