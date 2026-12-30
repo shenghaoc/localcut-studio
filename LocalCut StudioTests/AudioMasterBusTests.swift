@@ -691,7 +691,7 @@ struct AudioBusRegressionTests {
         #expect(abs(rampRange.duration.seconds - 0.3) < 1e-3)
     }
 
-    @Test("EditorModel: splitting a clip preserves the right-half volume envelope (codex P2)")
+    @Test("EditorModel: splitting a clip gives each half its own part of the volume envelope")
     func splitClipPreservesVolumeEnvelope() {
         let model = EditorModel()
         // Place a 4s clip on the audio track with a non-empty envelope.
@@ -711,11 +711,17 @@ struct AudioBusRegressionTests {
 
         let clips = model.project.audioTracks[0].clips
         #expect(clips.count == 2)
-        // Both halves must keep the envelope; the render-time clamp handles the
-        // shorter duration. The previous bug dropped the right half's envelope.
+        guard clips.count == 2 else { return }
+        // The fades belong to the clip's outer edges, not to the cut.
         #expect(clips[0].volumeEnvelope.fadeIn == cm(0.2))
-        #expect(clips[1].volumeEnvelope.fadeIn == cm(0.2))
-        #expect(clips[1].volumeEnvelope.ramps.count == 1)
+        #expect(clips[0].volumeEnvelope.fadeOut == .zero)
+        #expect(clips[1].volumeEnvelope.fadeIn == .zero)
+        #expect(clips[1].volumeEnvelope.fadeOut == cm(0.5))
+        // The ramp ends at the cut. Its last level is held until the fade-out.
+        #expect(clips[0].volumeEnvelope.ramps == clip.volumeEnvelope.ramps)
+        #expect(clips[1].volumeEnvelope.ramps == [VolumeEnvelope.Ramp(
+            range: CMTimeRange(start: .zero, duration: cm(1.5)),
+            fromVolume: 0.7, toVolume: 0.7)])
     }
 }
 
