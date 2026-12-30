@@ -28,6 +28,20 @@ struct CompositorLayer {
     /// Phase 43: keyframed transform for zoom-n-pan animation.
     let transformKeyframes: Keyframed<Transform2D>
 
+    /// Whether the picture changes over time even when the source frame doesn't.
+    nonisolated var isAnimated: Bool {
+        transformKeyframes.isAnimated || effects.contains { effect in
+            switch effect {
+            // The noise moves with every output frame.
+            case .grain: true
+            case .skinSmooth(let skin): skin.strength.isAnimated
+            case .halation(let halation): halation.strength.isAnimated
+            case .vignette(let vignette): vignette.amount.isAnimated
+            case .colourGrade, .lut: false
+            }
+        }
+    }
+
     nonisolated func sourceTime(at compositionTime: CMTime) -> CMTime {
         let rel = CMTimeMaximum(.zero, compositionTime - timeRange.start)
         let tDur = timeRange.duration.seconds
@@ -188,16 +202,20 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
         self.placement = placement
         self.frameRate = frameRate
         self.workingColourSpace = workingColourSpace
-        // A transition tweens its layers across the interval. Captions also tween
-        // (per-frame animation transform), so any caption forces tweening too.
-        // Overlays also tween (per-frame position/scale/opacity). Callouts too.
+        // AVFoundation repeats a rendered frame while the source frame stays the
+        // same, unless the instruction tweens. So everything that moves by
+        // itself has to be named here.
         containsTweening = !captions.isEmpty
             || !overlays.isEmpty
             || !keystrokeOverlays.isEmpty
             || !callouts.isEmpty
-            || units.contains {
-            if case .transition = $0 { return true }; return false
-        }
+            || units.contains { unit in
+                switch unit {
+                case .layer(let layer): layer.isAnimated
+                case .colour: false
+                case .transition: true
+                }
+            }
         let trackIDs = units.flatMap(\.trackIDs)
         requiredSourceTrackIDs = trackIDs.isEmpty ? [] : trackIDs.map { NSNumber(value: $0) as NSValue }
     }

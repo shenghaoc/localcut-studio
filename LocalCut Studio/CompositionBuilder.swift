@@ -1117,9 +1117,12 @@ enum CompositionBuilder: Sendable {
         // Overlay frame sources are registered by EditorModel.registerOverlaySources()
         // before CompositionBuilder.build() is called — do not clear them here.
 
-        var config = try await AVVideoComposition.Configuration(for: composition)
+        // Not `Configuration(for:)`: that takes the frame timing from the first
+        // source track, which overrides the project's frame rate and leaves
+        // animation frozen between the source's frames.
+        var config = AVVideoComposition.Configuration()
         config.renderSize = outputSize
-        config.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, frameRate)))
+        config.frameDuration = timebase(for: max(1, frameRate)).frameDuration
         config.customVideoCompositorClass = EffectCompositor.self
         config.instructions = instructions
         // Declare the working-space tags on the AVVideoComposition itself so the
