@@ -9,22 +9,11 @@ extension Capabilities {
     public static var current: Capabilities { AppleCapabilityProbe.current }
 
     public static func probe() -> Capabilities {
-        let chip = probeAppleChipFamily()
-        let memory = sysctlUInt64("hw.memsize") ?? 0
-        let encoders = probeHardwareEncoderCount()
-        let os = OSVersion(ProcessInfo.processInfo.operatingSystemVersion)
-        return Capabilities(
-            chip: chip,
-            unifiedMemoryBytes: memory,
-            videoEncoderCount: encoders,
-            osVersion: os)
-    }
-
-    private static func probeAppleChipFamily() -> ChipFamily {
-        let isAppleSilicon = sysctlInt("hw.optional.arm64") == 1
-        guard isAppleSilicon else { return .intel }
         let board = sysctlString("hw.model") ?? ""
-        return .appleSilicon(generation: appleSiliconGeneration(forBoard: board))
+        return Capabilities(
+            chipGeneration: appleSiliconGeneration(forBoard: board),
+            unifiedMemoryBytes: sysctlUInt64("hw.memsize") ?? 0,
+            videoEncoderCount: probeHardwareEncoderCount())
     }
 
     /// Counts hardware-accelerated encoders reported by VideoToolbox.
@@ -54,13 +43,6 @@ private func sysctlString(_ name: String) -> String? {
         buffer.removeSubrange(nul...)
     }
     return String(decoding: buffer, as: UTF8.self)
-}
-
-private func sysctlInt(_ name: String) -> Int? {
-    var value: Int32 = 0
-    var size = MemoryLayout<Int32>.size
-    guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
-    return Int(value)
 }
 
 private func sysctlUInt64(_ name: String) -> UInt64? {

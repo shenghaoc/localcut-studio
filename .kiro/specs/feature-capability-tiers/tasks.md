@@ -30,13 +30,12 @@
 - [x] **T3.2** `CapabilityVerdict { tier, reason }`.
 - [x] **T3.3** `Capabilities.tier(for:)` resolver with per-feature gates and
       non-empty reason strings.
-- [x] **T3.4** Frame interpolation gates on `osVersion >= 15.4` AS WELL AS
-      chip tier; an older OS reports `.baseline` regardless of chip.
+- [x] **T3.4** Frame interpolation gates on chip generation and memory.
 
 ## Verification
 
 - [x] **T4.1** Unit tests covering tier ordering, snapshot stability,
-      non-empty reasons, the Intel and old-OS frame-interpolation paths, and
+      non-empty reasons, the unrecognised-chip paths, and
       the encoder-exceeded capture path. Synthetic `Capabilities` constructor
       used to exercise the resolver without depending on the test host.
 - [x] **T4.2** `xcodebuild` (Debug, macOS) green; no test count regression.

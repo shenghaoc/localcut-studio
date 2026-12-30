@@ -9,16 +9,11 @@ func capabilitiesCurrentStable() {
     #expect(first == second)
 }
 
-@Test("Apple capability snapshot reports a defined chip and OS")
+@Test("Apple capability snapshot reports the host's memory and chip")
 func capabilitiesCurrentSane() {
     let capabilities = Capabilities.current
-    switch capabilities.chip {
-    case .intel:
-        break
-    case .appleSilicon(let generation):
-        #expect(generation >= 0)
-    }
-    #expect(capabilities.osVersion.major > 0)
+    #expect(capabilities.chipGeneration >= 0)
+    #expect(capabilities.unifiedMemoryBytes > 0)
 }
 
 @Test("Apple capability snapshot returns a reason for every feature")

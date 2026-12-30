@@ -24,8 +24,7 @@ public enum CapabilityFeature: Sendable, Hashable {
     case frameInterpolation
     case simultaneousCaptureStreams(count: Int)
     case metalEffectChain
-    /// Phase 45: Program Mode requires accelerated tier (hardware encoder +
-    /// Apple Silicon or equivalent).
+    /// Phase 45: Program Mode requires accelerated tier (hardware encoder).
     case programMode
 }
 
@@ -48,64 +47,22 @@ public struct CapabilityVerdict: Sendable, Hashable {
 /// type + `Sendable`, so every actor reads the same numbers without `await`.
 public struct Capabilities: Sendable, Hashable {
 
-    public enum ChipFamily: Sendable, Hashable {
-        case intel
-        /// `generation: 0` means Apple Silicon was detected but the board
-        /// string didn't match any known M-series generation — the resolver
-        /// treats it as baseline rather than guessing high.
-        case appleSilicon(generation: Int)
-
-        public var isAppleSilicon: Bool {
-            if case .appleSilicon = self { return true } else { return false }
-        }
-
-        public var generation: Int? {
-            if case .appleSilicon(let g) = self { return g } else { return nil }
-        }
-    }
-
-    /// Major / minor / patch triple, stored directly rather than as
-    /// `OperatingSystemVersion` so the snapshot stays trivially `Hashable`
-    /// without leaning on a retroactive Foundation conformance.
-    public struct OSVersion: Sendable, Hashable, Comparable {
-        public let major: Int
-        public let minor: Int
-        public let patch: Int
-
-        public init(major: Int, minor: Int, patch: Int = 0) {
-            self.major = major
-            self.minor = minor
-            self.patch = patch
-        }
-
-        public init(_ os: OperatingSystemVersion) {
-            self.major = os.majorVersion
-            self.minor = os.minorVersion
-            self.patch = os.patchVersion
-        }
-
-        public static func < (lhs: OSVersion, rhs: OSVersion) -> Bool {
-            (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
-        }
-    }
-
-    public let chip: ChipFamily
+    /// M-series generation, or 0 when the board string matches no known one.
+    /// The resolver treats 0 as baseline rather than guessing high.
+    public let chipGeneration: Int
     public let unifiedMemoryBytes: UInt64
     public let videoEncoderCount: Int
-    public let osVersion: OSVersion
 
     public var unifiedMemoryGiB: Double {
         Double(unifiedMemoryBytes) / (1024 * 1024 * 1024)
     }
 
-    public init(chip: ChipFamily,
+    public init(chipGeneration: Int,
                 unifiedMemoryBytes: UInt64,
-                videoEncoderCount: Int,
-                osVersion: OSVersion) {
-        self.chip = chip
+                videoEncoderCount: Int) {
+        self.chipGeneration = chipGeneration
         self.unifiedMemoryBytes = unifiedMemoryBytes
         self.videoEncoderCount = videoEncoderCount
-        self.osVersion = osVersion
     }
 }
 
@@ -160,19 +117,8 @@ extension Capabilities {
     }
 
     private func resolveFrameInterpolation() -> CapabilityVerdict {
-        // OS gate first — `VTFrameProcessor` is macOS 15.4+. Apple Silicon on
-        // an older OS still resolves to baseline.
-        if chip == .intel {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "VTFrameProcessor not available — Intel Mac")
-        }
-        if osVersion < Capabilities.OSVersion(major: 15, minor: 4) {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "VTFrameProcessor requires macOS 15.4+ (current: \(osVersionString))")
-        }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -209,11 +155,6 @@ extension Capabilities {
                 tier: .baseline,
                 reason: "No capture streams requested")
         }
-        if chip == .intel {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "No hardware video encoder — Intel Mac")
-        }
         if videoEncoderCount <= 0 {
             return CapabilityVerdict(
                 tier: .baseline,
@@ -236,15 +177,8 @@ extension Capabilities {
     }
 
     private func resolveMetalEffectChain() -> CapabilityVerdict {
-        if chip == .intel {
-            // Intel Macs have a Metal-capable GPU but no unified memory; the
-            // effect chain runs but loses zero-copy IOSurface ↔ texture, so we
-            // call it baseline.
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "Metal effect chain runs on discrete GPU — no unified memory")
-        }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -261,19 +195,15 @@ extension Capabilities {
     }
 
     private func resolveProgramMode() -> CapabilityVerdict {
-        // Program Mode requires hardware encoders and Apple Silicon (or
-        // equivalent) for real-time multi-source capture + compositing.
-        if chip == .intel {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "Program Mode requires Apple Silicon — Intel Mac")
-        }
+        // Program Mode needs hardware encoders for real-time multi-source
+        // capture and compositing.
         if videoEncoderCount <= 0 {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "No hardware video encoders reported by VideoToolbox")
         }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -289,9 +219,5 @@ extension Capabilities {
             tier: .accelerated,
             reason: "Apple Silicon M\(generation); "
                 + "\(videoEncoderCount) hardware encoder(s)")
-    }
-
-    private var osVersionString: String {
-        "\(osVersion.major).\(osVersion.minor).\(osVersion.patch)"
     }
 }
