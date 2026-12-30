@@ -463,7 +463,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
                 .cropped(to: CGRect(origin: .zero, size: renderSize)))
         }
 
-        guard let destination = request.renderContext.newPixelBuffer() else {
+        guard let destination = try? request.renderContext.makeMutablePixelBuffer() else {
             finishPendingRequest(requestID) {
                 request.finish(with: AVError(.invalidVideoComposition))
             }
@@ -475,11 +475,12 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         let destinationRect = CGRect(origin: .zero, size: renderSize)
         let outputColorSpace = space.cgColorSpace
-        ciContext.render(composited, to: destination, bounds: destinationRect, colorSpace: outputColorSpace)
-
-        // Tag the output buffer so the export pipeline writes a colour-tagged
-        // movie instead of silently flattening to sRGB (R2.2).
-        Self.applyColourAttachments(space, to: destination)
+        destination.withUnsafeBuffer { buffer in
+            ciContext.render(composited, to: buffer, bounds: destinationRect, colorSpace: outputColorSpace)
+            // Tag the output buffer so the export pipeline writes a colour-tagged
+            // movie instead of silently flattening to sRGB (R2.2).
+            Self.applyColourAttachments(space, to: buffer)
+        }
 
         // Feed the scopes sampler on a 30 Hz cap; the sampler shortcuts to a
         // no-op when its panel is hidden, so this is free in the common case.
@@ -489,8 +490,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             ScopeSampler.shared.publish(sample)
         }
 
+        let finished = CVReadOnlyPixelBuffer(destination)
         finishPendingRequest(requestID) {
-            request.finish(withComposedVideoFrame: destination)
+            request.finish(withComposedPixelBuffer: finished)
         }
     }
 
@@ -635,9 +637,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         request: AVAsynchronousVideoCompositionRequest,
         frameRate: Double = 24) -> CIImage? {
 
-        guard let sourceBuffer = request.sourceFrame(byTrackID: layer.trackID) else { return nil }
+        guard let sourceBuffer = request.sourceReadOnlyPixelBuffer(byTrackID: layer.trackID) else { return nil }
 
-        var image = CIImage(cvPixelBuffer: sourceBuffer)
+        var image = sourceBuffer.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
 
         // Per-clip effect keyframes are authored in source-local time so retimed
         // segments still evaluate the effect at the frame's real media timestamp.
