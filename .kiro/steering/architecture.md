@@ -3,7 +3,7 @@
 ## Overview
 
 LocalCut Studio is a SwiftUI app over an AVFoundation editing core. On the
-current macOS 26 baseline, its custom file-based document controller owns one
+current macOS 27 baseline, its custom file-based document controller owns one
 live editor session rather than a `DocumentGroup` document scene. The data
 model is the source of truth; whenever it changes, the engine rebuilds an
 immutable `AVComposition` + `AVVideoComposition` that drives **both** preview
@@ -55,7 +55,7 @@ reverse.
 
 ## Document and window lifecycle
 
-`DocumentController` remains the document owner at the macOS 26 deployment
+`DocumentController` remains the document owner at the macOS 27 deployment
 target. It uses the user-selected local filesystem URL for asynchronous
 load/relink/rebuild, atomic `.lcstudio` and `.lcbundle` writes, package
 staging/fingerprints, and security-scoped resource lifetime. `EditorModel`
@@ -64,7 +64,7 @@ manager, capture state, and render queue. Open/save routing records an
 explicit `ProjectSessionLocation` that keeps the local filesystem URL paired
 with its `ProjectStorageKind` rather than re-sniffing paths.
 
-`DocumentGroup` is technically feasible on macOS 26, but `ReferenceFileDocument`
+`DocumentGroup` is technically feasible, but `ReferenceFileDocument`
 does not directly reuse the filesystem-URL-based asynchronous package pipeline,
 so adopting it would require a second persistence implementation. See
 [`feature-native-document-lifecycle`](../specs/feature-native-document-lifecycle/design.md).
