@@ -5,7 +5,7 @@ import LocalCutCore
 @testable import LocalCutPlatform
 @testable import LocalCut_Studio
 
-// Tests for feature-audio-master-bus (P16 infrastructure).
+// Tests for the audio master bus.
 //
 // Scope: parameter mutation routes through undo (R6.1), the offline graph
 // renders without `setVoiceProcessingEnabled` (R6.3), a synthesised non-silent

@@ -89,8 +89,8 @@ struct DiagnosticsView: View {
     // MARK: - Capabilities
 
     /// Surfaces the capability resolver's verdicts — computed once at launch but
-    /// previously read by nothing. The Diagnostics panel is the agreed home
-    /// (feature-capability-tiers R3.3): the per-feature reason rides in `.help`
+    /// previously read by nothing. The Diagnostics panel is their
+    /// home: the per-feature reason rides in `.help`
     /// so a creator can tell *why* a feature is degraded.
     @ViewBuilder
     private var capabilitiesSection: some View {

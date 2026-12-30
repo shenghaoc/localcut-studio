@@ -5,8 +5,8 @@ import LocalCutCore
 import LocalCutPlatform
 
 /// Maps the audio gain sliders between linear amplitude (what the model stores)
-/// and decibels (what the slider travels in), so equal travel is equal dB — the
-/// log mapping feature-audio-master-bus's design specified. A linear 0…2 slider
+/// and decibels (what the slider travels in), so equal travel is equal dB.
+/// A linear 0…2 slider
 /// cramped all useful control around unity and spent its lower half on
 /// inaudible levels; a −60…+6 dB fader gives fine control where mixing happens.
 nonisolated enum AudioGainMapping {

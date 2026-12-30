@@ -39,7 +39,7 @@ func noClampingWhenInRange() {
     #expect(grade.tintOffset == -50)
 }
 
-// MARK: - LUT slot helpers (feature-colour-grading R1.2)
+// MARK: - LUT slot helpers
 
 struct LUTTestScenario: Sendable, CustomTestStringConvertible {
     let testDescription: String
