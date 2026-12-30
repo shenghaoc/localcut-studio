@@ -3,25 +3,17 @@
 > Status: **Complete**. Target tag: **v0.1.3**. Offline beat analysis on a
 > background actor, SHA-keyed `.beat` caches that ship in the project bundle,
 > projected ruler markers, beat snapping, undoable cut/align commands, and a
-> global offset — all reachable from the inspector and the Edit menu. The pure
-> detection engine lives in `LocalCutCore`; only the AVFoundation decode stays in
-> the app target. The CI bring-up defects (`bugfix-phase-34-beat-ci`) are folded
-> in below.
+> global offset — all reachable from the inspector and the Edit menu. Detection
+> uses the Music Understanding framework.
 
 ## Engine
 
-- [x] **T1.1** `BeatAnalyzer` actor — `AVAssetReader` decode at 22.05 kHz mono,
-  feeding `BeatDetectionCore`'s vDSP STFT spectral flux.
-  - Full vDSP STFT with `vDSP_fft_zrip` on 1024-sample Hann-windowed frames
-    (50 % overlap), half-wave-rectified spectral flux.
-- [x] **T1.2** Adaptive onset peak picker (running median + delta).
-- [x] **T1.3** Tempo estimator via onset-envelope autocorrelation + DP beat
-  track-back.
-  - Autocorrelation tempo estimate (with sub-harmonic/octave correction, see
-    **B3**) + `dpBeatTrack` that snaps grid beats to nearby onset peaks.
+- [x] **T1.1** `BeatAnalyzer` — `MusicUnderstandingSession` rhythm and loudness
+  analysis of an asset loaded with precise timing.
+- [x] **T1.2** No beats for digital silence, and none at or past the end of the file.
 - [x] **T1.4** `BeatAnalysis` codable type + binary cache writer / reader under
   `Caches/beats/`.
-- [x] **T1.5** SHA-256 keying for cache filenames; cache version header (v2).
+- [x] **T1.5** SHA-256 keying for cache filenames; cache version header, raised when the detector changes.
 
 ## Timeline integration
 
@@ -61,16 +53,12 @@
 - [x] **T3.3** A failed analysis (DRM, corrupt, no audio) surfaces in
   `statusMessage` and never blocks editing (R4.3).
 
-## Engine boundary (honours `feature-localcutcore-package` / PR #37)
+## Engine boundary
 
-- [x] **T5.1** Pure detection logic — `BeatDetectionCore` (vDSP STFT, peak
-  picking, autocorrelation tempo + octave correction, DP track-back, CMTime
-  quantisation), the `BeatAnalysis` model, `ProjectedBeatMarker`, `BeatAnalysisError`,
-  and the `BeatAnalysisCache` binary format — lives in
-  `Packages/LocalCutCore/Sources/LocalCutCore/Beats/`. No SwiftUI, no AVFoundation.
-- [x] **T5.2** Only the AVFoundation decode (`BeatAnalyzer.decodeMonoSamples`)
-  stays in the app target (`LocalCut Studio/BeatTools.swift`), which feeds samples
-  into `BeatDetectionCore`.
+- [x] **T5.1** The `BeatAnalysis` model, `ProjectedBeatMarker`, `BeatAnalysisError`
+  and the `BeatAnalysisCache` binary format live in
+  `Packages/LocalCutCore/Sources/LocalCutCore/Beats/`.
+- [x] **T5.2** `BeatAnalyzer` stays in the app target (`LocalCut Studio/BeatTools.swift`).
 
 ## Projected-beat cache correctness
 
@@ -99,18 +87,12 @@ Resolved from automated review of the implementation:
   `EditorModel.snapTargets` wrapper — so the toggle actually snaps during drags.
 - [x] **T7.2** `loadAvailableBeatCaches` balances each file's security-scoped
   access with a `defer`, so the error/`continue` path can't leak it.
-- [x] **T7.3** The duration-derived sample reservation is capped (≤ 1 h) so a
-  corrupt/hostile asset duration can't trap on `Int` overflow or balloon
-  allocation before any sample is validated.
 - [x] **T7.4** `BeatAnalysisCache.read` treats a corrupt payload as a cache miss
   (re-analyse + overwrite) instead of a hard failure.
 - [x] **T7.5** `selectedBeatSource` prefers the selected clip over a stale
   media-bin selection; "Align to Beat" refuses (no move) when the nearest beat
   slot is occupied and sanitises transitions on neighbours it pulls apart; Align
   enablement uses the same excluded target set the command does.
-- [x] **T7.6** `dpBeatTrack`'s primary peak search uses a monotonic window index
-  over the sorted peaks — O(N+M) instead of O(N·M), output-identical — so long
-  (hour-plus) sources don't stall the analysis actor.
 - [x] **T7.7** `beatCutTimes` enforces a one-frame minimum between *consecutive*
   cuts so densely spaced beats can't create sub-frame clips (test
   `cutAtBeatsEnforcesMinFrameGap`).
@@ -118,10 +100,6 @@ Resolved from automated review of the implementation:
   rather than `load(as:)`, avoiding an alignment fault on a sliced/unaligned `Data`.
 - [x] **T7.9** Beat markers render as a single stroked `Path` rather than one
   draw call per marker.
-- [n/a] **T7.10** `vDSP_ctoz` stride stays `2`: `ctoz` reads `__C` as a real
-  `Float` array of `2N` elements, so the stride is in Floats (Apple's documented
-  idiom) — `1` would read half the window and corrupt the spectrum. The real-WAV
-  `deterministicFileAnalysis` (recovers 120 BPM) confirms the FFT is correct.
 - [x] **T7.11** A skipped zero-duration cut candidate does not advance
   `segmentTimelineStart`, preserving timeline/source alignment for the active
   segment.
@@ -130,10 +108,9 @@ Resolved from automated review of the implementation:
 
 ## Verification
 
-- [x] **T4.1** Unit tests on fixture envelopes for peaks, tempo, and quantisation
-  — in `LocalCutCore` (`swift test`).
-- [x] **T4.2** Determinism: synthetic-sample determinism (`LocalCutCore`) +
-  WAV-file-backed decode determinism (app target).
+- [x] **T4.1** Analyzer tests on WAV fixtures: tempo and beat positions at three
+  tempos, silence, a file without audio.
+- [x] **T4.2** Determinism: the same file gives the same beats twice.
 - [x] **T4.3** Reopen smoke: `reopenReloadsBeatCachesAndMarkers` writes a real
   WAV, analyses it, persists the `.beat` blob into a bundle, then a fresh
   `EditorModel` pointed at that bundle reloads it through the real
@@ -146,25 +123,3 @@ Resolved from automated review of the implementation:
   green; no test-count regression.
 - [x] **T4.6** App regression verifies out-of-bounds/boundary-only beats leave
   the clip unchanged and do not create an undo step.
-
-## Defects fixed during bring-up (folded from `bugfix-phase-34-beat-ci`)
-
-The hosted `Test (macOS 26 / Xcode)` parallel-worker run surfaced three defects
-the local run missed; a fourth (stale caches) followed from the estimator change.
-See the design note "Defects fixed during bring-up" for the full analysis.
-
-- [x] **B1** `onsetEnvelope` calls `vDSP_fft_zrip` (real in-place FFT) instead of
-  `vDSP_fft_zip`, matching the `halfN` packed split-complex buffer — fixes a heap
-  overrun that crashed the whole xctest worker.
-- [x] **B2** `dpBeatTrack` anchors its grid on `firstPeakTime` instead of the
-  backward-projected phase, dropping a spurious leading beat in leading silence.
-- [x] **B3** `estimateTempoBPM` adds a sub-harmonic (octave) correction: after the
-  bare autocorrelation peak, if a lag near `bestLag/2` or `bestLag/3` retains ≥
-  `octaveEnergyFraction` (0.5) of the peak's raw onset energy, step down to that
-  faster fundamental. Deterministic `[lower, upper]` candidate order (no `Set`).
-- [x] **B4** `BeatAnalysisCache.version` bumped 1 → 2 so v1 blobs holding the old
-  half-tempo result are rejected and re-analysed after upgrade.
-- [x] **V1–V6** CI green on the PR head; `deterministicFileAnalysis` within 5 BPM
-  of 120; `dpBeatTrackSnapsToPeaks` lands beats on the four peaks; `tempoEstimate`
-  unchanged at exactly 120; a genuine 60 BPM envelope is not doubled; no
-  test-count regression.
