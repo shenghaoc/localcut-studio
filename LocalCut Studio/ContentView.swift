@@ -13,6 +13,7 @@ enum LocalCutStudioAppState {
     static let model = EditorModel()
     static let editorRegistry = ActiveEditorRegistry()
     static let appIntentRouter = LocalCutAppIntentRouter(editorRegistry: editorRegistry)
+    static let undoRouter = UndoCommandRouter(model: model)
 }
 
 @main
@@ -84,7 +85,7 @@ struct LocalCutStudioApp: App {
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified)
         .commands {
-            DocumentCommands(model: model)
+            DocumentCommands(model: model, undoRouter: LocalCutStudioAppState.undoRouter)
             ViewCommands(model: model)
             RecorderCommands(model: model)
         }
@@ -174,6 +175,7 @@ struct ViewCommands: Commands {
 /// action target as well as its enablement state.
 struct DocumentCommands: Commands {
     let model: EditorModel
+    let undoRouter: UndoCommandRouter
     @FocusedValue(\.localCutInterchangeExport) private var interchangeExport
     @FocusedValue(\.localCutTimelineDuration) private var timelineDuration
 
@@ -224,12 +226,12 @@ struct DocumentCommands: Commands {
                 .disabled((timelineDuration ?? 0) <= 0 || interchangeExport == nil)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(model.undoTitle) { model.undo() }
+            Button(undoRouter.undoTitle) { undoRouter.undo() }
                 .keyboardShortcut("z", modifiers: .command)
-                .disabled(!model.canUndo)
-            Button(model.redoTitle) { model.redo() }
+                .disabled(!undoRouter.canUndo)
+            Button(undoRouter.redoTitle) { undoRouter.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!model.canRedo)
+                .disabled(!undoRouter.canRedo)
         }
         // Edit-menu entries mirror the toolbar buttons so keyboard-driven
         // workflows + the menu bar both reach the same actions. A top-level

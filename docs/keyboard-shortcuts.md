@@ -12,7 +12,7 @@
 | Next marker | ⌘⇧] |
 | New / Open | ⌘N / ⌘O |
 | Save / Save As | ⌘S / ⌘⇧S |
-| Undo / Redo | ⌘Z / ⌘⇧Z |
+| Undo / Redo (text being edited first, then the timeline) | ⌘Z / ⌘⇧Z |
 | Show Diagnostics | ⌘⌥D |
 
 > This table is the reference of record. Add a row whenever a shortcut is introduced (required by the PR checklist). `M` / `⇧M` and marker navigation route through the timeline key handler / Edit menu; the marker-navigation chords are modified so they don't fire while typing in a text field.

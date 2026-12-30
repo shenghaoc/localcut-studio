@@ -99,6 +99,14 @@ Save has none either. Panel validation never performs the decode on the main act
 - Queued renders do not hold up quitting. The queue persists its jobs and
   recovers them at the next launch.
 
+### Undo routing
+
+`UndoCommandRouter` backs the Edit menu. The focused text view owns Undo and Redo
+while its undo manager has any history; otherwise the timeline does. The commands
+do not pass to the timeline as soon as the text runs out of undo steps: fields
+bound to the project record their edits there too, and the next Cmd-Z would bring
+back the text that was just undone.
+
 ### Window state and commands
 
 - Inspector visibility uses `@SceneStorage("editor.inspectorVisible")` with a

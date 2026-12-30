@@ -40,6 +40,7 @@
   like closing the window.
 - **R2.8** A write that finishes after another project was opened must not change
   that project's session.
+- **R2.9** Undo and Redo act on the text being edited before the timeline.
 
 ## R3 — App Intent editor readiness
 
