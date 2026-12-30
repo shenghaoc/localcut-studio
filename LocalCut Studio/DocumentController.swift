@@ -7,6 +7,51 @@ import LocalCutPlatform
 
 @MainActor
 final class DocumentController {
+    /// Runs after a save has captured the project and before it writes the file.
+    /// Tests use it to hold a save open.
+    var didCaptureSave: (@MainActor () async -> Void)?
+
+    /// The most recently requested project write, while it is unfinished.
+    private var pendingWrite: Task<Void, Never>?
+    private(set) var writeCount = 0
+
+    var hasPendingWrite: Bool { pendingWrite != nil }
+
+    /// Runs project writes one at a time, in the order they were requested, so
+    /// an older snapshot can never land on top of a newer one.
+    func enqueueWrite(_ write: @escaping @MainActor () async -> Void) async {
+        let previous = pendingWrite
+        writeCount += 1
+        let task = Task {
+            await previous?.value
+            await write()
+        }
+        pendingWrite = task
+        await task.value
+        if pendingWrite == task { pendingWrite = nil }
+    }
+
+    func waitForPendingWrites() async {
+        while let task = pendingWrite {
+            await task.value
+            if pendingWrite == task { pendingWrite = nil }
+        }
+    }
+
+    /// Runs `read` while no save is running, and again if one was requested
+    /// meanwhile: it may have written the same file. Also leaves the project that
+    /// is being replaced with nothing left to save.
+    private func readBetweenWrites<Value: Sendable>(
+        _ read: @escaping @Sendable () -> Result<Value, any Error>
+    ) async throws -> Value {
+        while true {
+            await waitForPendingWrites()
+            let count = writeCount
+            let result = await Task.detached(priority: .userInitiated, operation: read).value
+            if writeCount == count { return try result.get() }
+        }
+    }
+
     func newDocument(model: EditorModel) {
         // `releaseSession` already clears media, tracks, overlays, selections,
         // beat/silence state, access tokens, and preview. Only re-apply the
@@ -109,9 +154,7 @@ final class DocumentController {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        let descriptor = await Task.detached(priority: .userInitiated) {
-            ProjectLocationInspector.inspect(url)
-        }.value
+        let descriptor = try? await readBetweenWrites { .success(ProjectLocationInspector.inspect(url)) }
         guard let descriptor else {
             model.statusMessage = String(localized: "Open failed: not a LocalCut project (.lcstudio or .lcbundle).")
             return false
@@ -120,16 +163,17 @@ final class DocumentController {
             switch descriptor.storageKind {
             case .bundle:
                 let bundleURL = descriptor.url
-                let (raw, mismatches) = try await Task.detached {
-                    let data = try ProjectBundle.readData(url: bundleURL)
-                    let parsedFingerprints = data.fingerprintsJSON
-                        .flatMap { try? FingerprintIndex(data: $0) }
-                        ?? FingerprintIndex()
-                    let mismatched = ProjectBundle.mismatches(in: bundleURL,
-                                                              against: parsedFingerprints)
-                    return (data, mismatched)
-                }.value
+                let (raw, mismatches) = try await readBetweenWrites {
+                    Result {
+                        let data = try ProjectBundle.readData(url: bundleURL)
+                        let fingerprints = data.fingerprintsJSON
+                            .flatMap { try? FingerprintIndex(data: $0) } ?? FingerprintIndex()
+                        return (data, ProjectBundle.mismatches(in: bundleURL, against: fingerprints))
+                    }
+                }
                 let contents = try ProjectBundle.decode(raw)
+                // A recording can have started while the files were read.
+                guard !model.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: contents.document, from: descriptor.url, bundleURL: descriptor.url,
                            storageKind: .bundle,
                            bundleAccessDidStart: initialAccess,
@@ -139,8 +183,10 @@ final class DocumentController {
                 didTransferAccess = initialAccess
             case .singleFile:
                 let fileURL = descriptor.url
-                let data = try await Task.detached { try Data(contentsOf: fileURL) }.value
-                let document = try ProjectDocument(data: data)
+                let document = try await readBetweenWrites {
+                    Result { try ProjectDocument(data: Data(contentsOf: fileURL)) }
+                }
+                guard !model.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: document, from: fileURL, bundleURL: nil,
                            storageKind: .singleFile,
                            bundleFingerprints: FingerprintIndex(),

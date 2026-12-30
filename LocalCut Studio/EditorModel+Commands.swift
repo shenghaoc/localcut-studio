@@ -226,6 +226,8 @@ extension EditorModel {
             }
             return .actionCancelled
         }
+        // A recording can have started while the question or a save was open.
+        guard !blockDocumentCommandWhileRecording() else { return .actionCancelled }
         resetDocument()
         return .completed
     }
@@ -617,7 +619,7 @@ extension EditorModel {
     /// Document lifecycle commands (New/Open) must not run mid-recording: the
     /// session reset would tear down media access while capture writers keep
     /// running, and a later Stop could land the take into the wrong project.
-    private func blockDocumentCommandWhileRecording() -> Bool {
+    func blockDocumentCommandWhileRecording() -> Bool {
         guard hasActiveRecordingLifecycle else { return false }
         statusMessage = recordingLifecycleBlockMessage(action: "switching projects")
         return true
