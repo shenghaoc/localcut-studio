@@ -51,9 +51,9 @@ Shortcuts cold-launch UX.
 2. Save as `.lcbundle`.
 3. Save as legacy `.lcstudio`.
 4. Reopen both forms.
-5. Close with Save / Don’t Save / Cancel.
+5. Close with Save / Don’t Save / Cancel, then the same for Quit (Cmd-Q).
 6. Failed save leaves the window open and dirty.
-7. Recording blocks New, Open, and Close (real privacy permissions).
+7. Recording blocks New, Open, Close, and Quit (real privacy permissions).
 8. Queued render retains output access through execution and retry.
 9. External bundle modification warning; missing-media relinking.
 10. For an Apple Development-signed build, cold-launch each App Intent through
