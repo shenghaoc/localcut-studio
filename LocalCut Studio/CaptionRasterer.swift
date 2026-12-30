@@ -243,14 +243,137 @@ nonisolated enum CaptionDrawing {
         return result
     }
 
-    /// Maps a word timing's active index onto the same-index rendered token in
-    /// `text`, avoiding substring matches inside neighbouring tokens.
+    /// Finds the rendered range of the word at `index`.
+    ///
+    /// Whitespace tokens are used when they match the words one to one. Chinese
+    /// and mixed lines have too few spaces for that, so there each word's text is
+    /// matched in order. A line whose text was edited afterwards falls back to
+    /// the same-index token, or to the words that are still in it.
     nonisolated static func wordRange(for words: [WordTiming], index: Int,
                                       in text: String) -> NSRange? {
         guard index >= 0, index < words.count else { return nil }
-        let ranges = tokenRanges(in: text)
-        guard index < ranges.count else { return nil }
-        return ranges[index]
+        let texts = words.map { $0.word.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let tokens = tokenRanges(in: text)
+        let tokensMatchWords = tokens.count == texts.count
+            && zip(tokens, texts).allSatisfy { (text as NSString).substring(with: $0).contains($1) }
+        if !tokensMatchWords, let aligned = alignedRanges(of: texts, in: text) {
+            return aligned[index]
+        }
+        if tokens.count >= texts.count { return tokens[index] }
+        return survivingRanges(of: texts, in: text)[index]
+    }
+
+    /// Ranges of `words` when, in order, they cover every letter and digit of
+    /// `text`; nil otherwise. Adjoining punctuation joins the word it touches.
+    private static func alignedRanges(of words: [String], in text: String) -> [NSRange]? {
+        var ranges: [NSRange] = []
+        var cursor = text.startIndex
+        for word in words {
+            guard !word.isEmpty,
+                  let match = text.range(of: word, range: cursor..<text.endIndex),
+                  !text[cursor..<match.lowerBound].contains(where: isWordCharacter) else { return nil }
+            let gap = text[cursor..<match.lowerBound]
+            let start = gap.lastIndex(where: \.isWhitespace).map { text.index(after: $0) } ?? cursor
+            let end = text[match.upperBound...].firstIndex { $0.isWhitespace || isWordCharacter($0) }
+                ?? text.endIndex
+            ranges.append(NSRange(start..<end, in: text))
+            cursor = end
+        }
+        return text[cursor...].contains(where: isWordCharacter) ? nil : ranges
+    }
+
+    /// The range of each word in an edited `text`; nil for a word that is gone.
+    ///
+    /// Finds the order-preserving match that keeps the most words, so a deleted
+    /// word can't take the place of a later one. A corrected word still counts
+    /// when most of its letters are the same.
+    private static func survivingRanges(of words: [String], in text: String) -> [NSRange?] {
+        let units = textUnits(in: text)
+        let wanted = words.map { word in textUnits(in: word).map { String(word[$0]) } }
+        func likeness(_ word: Int, at unit: Int) -> Double {
+            let parts = wanted[word]
+            guard !parts.isEmpty, unit + parts.count <= units.count else { return 0 }
+            let total = parts.indices.reduce(0.0) { $0 + Self.likeness(parts[$1], String(text[units[unit + $1]])) }
+            let mean = total / Double(parts.count)
+            return mean > 0.5 ? mean : 0
+        }
+
+        // best[w][u]: the highest total for the words from `w` and the text from `u`.
+        var best = Array(repeating: Array(repeating: 0.0, count: units.count + 1), count: words.count + 1)
+        for word in words.indices.reversed() {
+            for unit in units.indices.reversed() {
+                best[word][unit] = max(best[word + 1][unit], best[word][unit + 1])
+                let score = likeness(word, at: unit)
+                if score > 0 {
+                    best[word][unit] = max(best[word][unit], score + best[word + 1][unit + wanted[word].count])
+                }
+            }
+        }
+
+        var ranges = [NSRange?](repeating: nil, count: words.count)
+        var word = 0, unit = 0
+        while word < words.count, unit < units.count {
+            let score = likeness(word, at: unit)
+            let count = wanted[word].count
+            if score > 0, best[word][unit] == score + best[word + 1][unit + count] {
+                ranges[word] = NSRange(units[unit].lowerBound..<units[unit + count - 1].upperBound, in: text)
+                word += 1
+                unit += count
+            } else if best[word][unit] == best[word + 1][unit] {
+                word += 1
+            } else {
+                unit += 1
+            }
+        }
+        return ranges
+    }
+
+    /// The parts of `text` that can only match as a whole: single characters in
+    /// scripts without spaces, and words in the others, without the punctuation
+    /// around them.
+    private static func textUnits(in text: String) -> [Range<String.Index>] {
+        var units: [Range<String.Index>] = []
+        var start: String.Index?
+        func closeWord(at end: String.Index) {
+            guard let first = start else { return }
+            start = nil
+            let last = text[first..<end].lastIndex(where: isWordCharacter) ?? first
+            units.append(first..<text.index(after: last))
+        }
+        for index in text.indices {
+            let character = text[index]
+            if character.isIdeographicOrKana {
+                closeWord(at: index)
+                units.append(index..<text.index(after: index))
+            } else if character.isWhitespace {
+                closeWord(at: index)
+            } else if start == nil, isWordCharacter(character) {
+                start = index
+            }
+        }
+        closeWord(at: text.endIndex)
+        return units
+    }
+
+    /// How much of two words is the same, 0...1, by the edits between them.
+    private static func likeness(_ lhs: String, _ rhs: String) -> Double {
+        let lhs = Array(lhs.lowercased()), rhs = Array(rhs.lowercased())
+        guard lhs != rhs else { return 1 }
+        var row = Array(0...rhs.count)
+        for (i, character) in lhs.enumerated() {
+            var diagonal = row[0]
+            row[0] = i + 1
+            for (j, other) in rhs.enumerated() {
+                let cost = min(diagonal + (character == other ? 0 : 1), row[j] + 1, row[j + 1] + 1)
+                diagonal = row[j + 1]
+                row[j + 1] = cost
+            }
+        }
+        return 1 - Double(row[rhs.count]) / Double(max(lhs.count, rhs.count))
+    }
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
     }
 
     private static func tokenRanges(in text: String) -> [NSRange] {
@@ -278,6 +401,14 @@ nonisolated enum CaptionDrawing {
     /// the silent fallback rare in practice.
     private static func makeFont(name: String, size: CGFloat) -> CTFont {
         CTFontCreateWithName(name as CFString, size, nil)
+    }
+}
+
+private nonisolated extension Character {
+    /// Han characters and kana, which are written without spaces between words.
+    var isIdeographicOrKana: Bool {
+        guard let scalar = unicodeScalars.first else { return false }
+        return scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value)
     }
 }
 
