@@ -344,8 +344,6 @@ struct ScreencastCalloutTransformKeyframeTests {
             asset: built.composition,
             presetName: AVAssetExportPresetHighestQuality))
         session.videoComposition = videoComposition
-        session.outputURL = outputURL
-        session.outputFileType = .mov
         try await session.export(to: outputURL, as: .mov)
 
         let exported = AVURLAsset(url: outputURL)

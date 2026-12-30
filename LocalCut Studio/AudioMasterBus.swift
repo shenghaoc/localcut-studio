@@ -143,8 +143,9 @@ final class AudioMasterBus {
             let format = AudioMasterBus.canonicalFormat
             let player = AVAudioPlayerNode()
             liveEngine.attach(player)
-            liveEngine.connect(player, to: liveEngine.mainMixerNode, format: format)
+            // Kept before connecting, so that the teardown detaches it on failure.
             livePlayerNode = player
+            try liveEngine.connectNode(player, to: liveEngine.mainMixerNode, format: format)
 
             let deviceFormat = liveEngine.outputNode.inputFormat(forBus: 0)
             guard deviceFormat.sampleRate > 0, deviceFormat.channelCount > 0 else {
@@ -367,8 +368,13 @@ final class AudioMasterBus {
         livePlayerNode?.pause()
     }
 
-    func resumeLivePreview() {
-        livePlayerNode?.play()
+    func resumeLivePreview(onFailure: (String) -> Void) {
+        do {
+            try livePlayerNode?.playAudio()
+        } catch {
+            lastStartError = error.localizedDescription
+            onFailure(error.localizedDescription)
+        }
     }
 
     /// Applies loudness normalisation gain through the live engine's mixer node
@@ -430,8 +436,8 @@ final class AudioMasterBus {
             let playerID = UUID()
             let player = AVAudioPlayerNode()
             offlineEngine.attach(player)
-            offlineEngine.connect(player, to: offlineEngine.mainMixerNode, format: format)
             offlinePlayers[playerID] = player
+            try offlineEngine.connectNode(player, to: offlineEngine.mainMixerNode, format: format)
 
             try offlineEngine.enableManualRenderingMode(.offline,
                                                         format: format,
@@ -440,7 +446,7 @@ final class AudioMasterBus {
             offlineEngine.prepare()
             try offlineEngine.start()
             // Start every attached player so scheduled buffers actually play out.
-            for player in offlinePlayers.values { player.play() }
+            for player in offlinePlayers.values { try player.playAudio() }
             isOfflineRunning = true
         } catch {
             // Partial-setup teardown leaves the engine ready for a retry.
