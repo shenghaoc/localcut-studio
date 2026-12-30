@@ -253,6 +253,8 @@ final class EditorModel {
     var recordingMicLevel: Float = 0
     var recordingLiveMonitorLatencyMs: Double = 0
     var recoveredCaptureSessions: [CaptureSessionResult] = []
+    /// The recovered sessions that are being added to the timeline.
+    var importingRecoveredSessionIDs: Set<UUID> = []
     /// Security-scoped URL for the recordings folder. Owned by `EditorModel`;
     /// updated on `@MainActor` recording setup/teardown and stopped in `deinit`.
     ///

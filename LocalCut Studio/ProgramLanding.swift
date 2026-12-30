@@ -15,8 +15,13 @@ enum ProgramLanding: Sendable {
     /// - Parameters:
     ///   - result: The session result from `ProgramSession.stop()`.
     ///   - model: The editor model to land into.
+    ///   - measuredDurations: Durations read from the media files, for a
+    ///     recovered session. Sources that are not listed do not land.
+    /// - Returns: The number of media items that landed.
+    @discardableResult
     static func land(result: ProgramSessionResult,
-                     model: EditorModel) {
+                     model: EditorModel,
+                     measuredDurations: [UUID: CMTime]? = nil) -> Int {
         var mediaItems: [MediaItem] = []
         var videoTracks: [Track] = []
         var audioTracks: [Track] = []
@@ -25,9 +30,9 @@ enum ProgramLanding: Sendable {
         for (sourceID, fileURL) in result.isoTrackURLs.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             let source = result.manifest.header?.sources.first(where: { $0.id == sourceID })
             let trackName = source?.displayName ?? sourceID.uuidString.prefix(8).description
-            guard let duration = mediaDuration(for: sourceID, result: result, endedRecords: endedRecords) else {
-                continue
-            }
+            let duration = measuredDurations.map { $0[sourceID] }
+                ?? recordedDuration(for: sourceID, endedRecords: endedRecords)
+            guard let duration else { continue }
             // Use a fresh UUID for the MediaItem so multiple sessions
             // recording from the same source don't collide.
             let item = MediaItem(url: fileURL, id: UUID())
@@ -80,6 +85,7 @@ enum ProgramLanding: Sendable {
             model.project.layoutTracks.append(layoutTrack)
             model.scheduleRebuild()
         }
+        return mediaItems.count
     }
 
     /// Partitions scene-switch records into segments and creates
@@ -130,21 +136,15 @@ enum ProgramLanding: Sendable {
         return clips
     }
 
-    private static func mediaDuration(
+    /// The duration that the writer reported, or nil if the source recorded
+    /// nothing or its writer failed.
+    private static func recordedDuration(
         for sourceID: UUID,
-        result: ProgramSessionResult,
         endedRecords: [UUID: [CaptureSourceEndedRecord]]
     ) -> CMTime? {
-        if let ended = endedRecords[sourceID]?.first {
-            guard ended.durationUs > 0, ended.sampleCount > 0 else {
-                return nil
-            }
-            return CaptureManifest.time(fromMicroseconds: ended.durationUs)
-        }
-        // Recovered Program Mode sessions may have readable fragmented movie
-        // files but no source-ended records. In that case, use the recovered
-        // session duration rather than dropping the source.
-        return result.duration > .zero ? result.duration : nil
+        guard let ended = endedRecords[sourceID]?.first,
+              ended.durationUs > 0, ended.sampleCount > 0 else { return nil }
+        return CaptureManifest.time(fromMicroseconds: ended.durationUs)
     }
 
     private static func timelineStart(

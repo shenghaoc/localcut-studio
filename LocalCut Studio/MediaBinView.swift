@@ -62,6 +62,7 @@ struct MediaBinView: View {
                                         RecoveredRecordingRow(session: session) {
                                             model.importRecoveredCaptureSession(session)
                                         }
+                                        .disabled(model.importingRecoveredSessionIDs.contains(session.id))
                                     }
                                 }
                                 .padding(.bottom, 6)

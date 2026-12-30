@@ -774,14 +774,20 @@ extension EditorModel {
 
     /// Lands a recovered Program Mode session using `ProgramRecovery` to
     /// reconstruct layout clips from the manifest's scene-switch records.
-    @discardableResult
-    private func landProgramRecovery(_ result: CaptureSessionResult) -> Bool {
-        guard let root = resolvedRecordingsFolder(promptIfMissing: false) else {
-            statusMessage = "Cannot recover Program Mode session: recordings folder missing."
+    /// Returns false, and says why, when no media could be recovered.
+    func landProgramRecovery(_ result: CaptureSessionResult) async -> Bool {
+        let generation = sessionGeneration
+        let recovery = await ProgramRecovery.recover(from: result)
+        // Another project opened meanwhile. The session can still be added there.
+        guard sessionGeneration == generation else { return false }
+        guard let recovery else {
+            statusMessage = "The Program Mode recording has no readable manifest."
             return false
         }
-        guard let recovery = ProgramRecovery.recover(from: result, rootURL: root) else {
-            statusMessage = "Program Mode recovery produced no usable data."
+        let issues = recovery.issues.map(\.localizedDescription)
+        guard !recovery.isoTrackURLs.isEmpty else {
+            statusMessage = "Could not recover the Program Mode recording. "
+                + (issues.isEmpty ? "It has no sources." : issues.joined(separator: " "))
             return false
         }
         // Build a ProgramSessionResult for ProgramLanding.land().
@@ -792,23 +798,25 @@ extension EditorModel {
             isoTrackURLs: recovery.isoTrackURLs,
             duration: recovery.duration,
             sceneSwitches: recovery.sessionResult.manifest.resolvedSceneSwitches,
-            writerWarnings: recovery.issues.map { $0.localizedDescription })
-        ProgramLanding.land(result: programResult, model: self)
-        if recovery.issues.isEmpty {
-            statusMessage = "Recovered Program Mode recording."
-        } else {
-            statusMessage = "Recovered Program Mode recording with \(recovery.issues.count) issue(s)."
-        }
+            writerWarnings: issues)
+        let landed = ProgramLanding.land(
+            result: programResult,
+            model: self,
+            measuredDurations: recovery.mediaDurations)
+        let summary = "Recovered \(landed) Program Mode source\(landed == 1 ? "" : "s")."
+        statusMessage = ([summary] + issues).joined(separator: " ")
         return true
     }
 
     func importRecoveredCaptureSession(_ result: CaptureSessionResult) {
+        guard importingRecoveredSessionIDs.insert(result.id).inserted else { return }
         Task { [weak self] in
             guard let self else { return }
+            defer { importingRecoveredSessionIDs.remove(result.id) }
             // Keep the recovery row until landing actually succeeds, so a
             // temporarily unreadable source can be retried instead of vanishing.
             if ProgramRecovery.hasProgramData(manifest: result.manifest) {
-                if landProgramRecovery(result) {
+                if await landProgramRecovery(result) {
                     recoveredCaptureSessions.removeAll { $0.id == result.id }
                 }
             } else if await landCaptureSession(result) {
@@ -853,6 +861,7 @@ extension EditorModel {
             return false
         }
 
+        let generation = sessionGeneration
         var loaded: [LoadedCapturedSource] = []
         var loadErrors: [String] = []
         for source in recoveredSources {
@@ -901,6 +910,14 @@ extension EditorModel {
                     loadErrors.append("\(chunk.url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
+        }
+
+        // Another project opened while the files were read.
+        guard sessionGeneration == generation else {
+            for entry in loaded where entry.didAccess {
+                entry.item.url.stopAccessingSecurityScopedResource()
+            }
+            return false
         }
 
         guard !loaded.isEmpty else {
