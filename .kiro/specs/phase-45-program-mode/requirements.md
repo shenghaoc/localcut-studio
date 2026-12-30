@@ -40,6 +40,7 @@
 ## R7 — Recovery
 
 - **R7.1** Killing the app mid-session: Phase 41 recovery surfaces the partial session; layout track reconstructed from the recovered `scene-switch` records joined against the latest preceding `scene-doc` snapshots — never against the user's current scenes (which may have been edited post-crash).
+- **R7.2** Clip and layout durations come from the recovered files, because a crash leaves no `source-ended` or `finalize` record. Each source that cannot land is named with the reason, and a session without usable media reports failure and keeps its recovery row.
 
 ## R8 — Capability gating
 

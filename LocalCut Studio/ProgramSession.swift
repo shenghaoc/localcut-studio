@@ -464,9 +464,12 @@ actor ProgramSession {
             appendRecord(.sourceEnded(record))
         }
 
-        // Write finalize record.
+        // Finalize only a clean stop. A session with a failed writer stays open
+        // in its manifest, so recovery offers the part that reached the disk.
         let durationUs = stopTimeUs - sessionStartHostTimeUs
-        appendRecord(.finalize(CaptureFinalizeRecord(atUs: stopTimeUs, durationUs: durationUs)))
+        if finishFailures.isEmpty {
+            appendRecord(.finalize(CaptureFinalizeRecord(atUs: stopTimeUs, durationUs: durationUs)))
+        }
 
         // Close manifest.
         manifestWriter?.close()
