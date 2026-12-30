@@ -102,7 +102,13 @@ nonisolated final class LocalCutAudioDeviceModuleDelegate:
             renderer.render(frameCount: frameCount, outputData: outputData)
         }
         engine.attach(sourceNode)
-        engine.connect(sourceNode, to: destination, format: sourceFormat)
+        do {
+            try engine.connectNode(sourceNode, to: destination, format: sourceFormat)
+        } catch {
+            engine.detach(sourceNode)
+            self.sourceNode = nil
+            return (error as NSError).code
+        }
         self.sourceNode = sourceNode
         return 0
     }

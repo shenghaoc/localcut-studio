@@ -143,7 +143,7 @@ final class AudioMasterBus {
             let format = AudioMasterBus.canonicalFormat
             let player = AVAudioPlayerNode()
             liveEngine.attach(player)
-            liveEngine.connect(player, to: liveEngine.mainMixerNode, format: format)
+            try liveEngine.connectNode(player, to: liveEngine.mainMixerNode, format: format)
             livePlayerNode = player
 
             let deviceFormat = liveEngine.outputNode.inputFormat(forBus: 0)
@@ -368,7 +368,11 @@ final class AudioMasterBus {
     }
 
     func resumeLivePreview() {
-        livePlayerNode?.play()
+        do {
+            try livePlayerNode?.playAudio()
+        } catch {
+            lastStartError = error.localizedDescription
+        }
     }
 
     /// Applies loudness normalisation gain through the live engine's mixer node
@@ -430,7 +434,7 @@ final class AudioMasterBus {
             let playerID = UUID()
             let player = AVAudioPlayerNode()
             offlineEngine.attach(player)
-            offlineEngine.connect(player, to: offlineEngine.mainMixerNode, format: format)
+            try offlineEngine.connectNode(player, to: offlineEngine.mainMixerNode, format: format)
             offlinePlayers[playerID] = player
 
             try offlineEngine.enableManualRenderingMode(.offline,
@@ -440,7 +444,7 @@ final class AudioMasterBus {
             offlineEngine.prepare()
             try offlineEngine.start()
             // Start every attached player so scheduled buffers actually play out.
-            for player in offlinePlayers.values { player.play() }
+            for player in offlinePlayers.values { try player.playAudio() }
             isOfflineRunning = true
         } catch {
             // Partial-setup teardown leaves the engine ready for a retry.
