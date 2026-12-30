@@ -4,7 +4,7 @@
 
 ## Goal
 
-A pure-GPU beauty effect node in the per-clip effect chain: smoothing gated by a chroma-based skin-probability mask, with a single keyframable strength parameter. No face detection, no landmarks — those land later in Phase 32b once Core AI is available. Smoothing must leave non-skin regions (text, foliage, fabric) untouched at default strength.
+A pure-GPU beauty effect node in the per-clip effect chain: smoothing gated by a chroma-based skin-probability mask, with a single keyframable strength parameter. No face detection, no landmarks — those land later in Phase 32b. Smoothing must leave non-skin regions (text, foliage, fabric) untouched at default strength.
 
 ## Prerequisites
 

@@ -104,7 +104,7 @@ Per-frame cost is dominated by one small readback plus CPU loops over at most 14
 ## Risks
 
 - **Display P3 / Rec.2020 export** has not been validated against a calibrated reference; the working space is declared correctly but the LUTs in `feature-colour-grading` were tuned for sRGB. We keep sRGB as default and document the others as "advanced — verify on a reference monitor".
-- **Scope readback hits CPU each sampled frame** — On Apple Silicon this is unified memory and cheap, but the readback is still bounded to 160×90 and gated to 30 Hz. We do not target Intel macOS 26+, so this is acceptable but worth noting.
+- **Scope readback hits CPU each sampled frame** — On Apple Silicon this is unified memory and cheap, but the readback is still bounded to 160×90 and gated to 30 Hz. We do not target Intel Macs, so this is acceptable but worth noting.
 - **Sampler state is a global singleton**. Tests that mutate `ScopeSampler.shared.enabled` must reset it; the test target's `init()` for each `@Test` is fine because the tests pass their own `CIContext` and call `sample(...)` directly rather than relying on the shared compositor flow.
 
 ## Non-goals
