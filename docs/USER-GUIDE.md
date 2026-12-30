@@ -58,6 +58,32 @@ app uses the pinned `webrtc-sdk/Specs` 125.6422.09 Swift package.
 - Platform boundary: WebRTC is required by the macOS-only `LocalCutPlatform`
   target. Linux excludes that target and does not compile a substitute.
 
+## Auto captions
+
+LocalCut can transcribe a clip and turn the speech into captions. This happens on
+your Mac; no audio is sent anywhere.
+
+1. Select a clip with audio on the timeline and open the Captions tab.
+2. Choose the language. Automatic uses the language of the clip's audio track, or
+   the system language when the track has none.
+3. Click Transcribe Selected Clip. The first use of a language may download a
+   speech model from Apple, which needs a network connection. You can cancel at
+   any time.
+4. Review the lines. Clear the checkbox of any line you do not want. The play
+   button moves the playhead to a line.
+5. Click Add Captions. The lines go to a track named "Auto Captions", and one Undo
+   removes them all. If the clip already has auto captions, the new ones replace
+   them, with any changes you made. Captions of other clips stay.
+
+Only the part of the source that the clip uses is transcribed, and the captions
+follow the clip's speed ramp. If you move, trim, or retime the clip before you
+click Add Captions, the captions still fit. Later changes to the clip do not move
+captions that are already on the timeline.
+
+The languages depend on macOS. macOS 27 includes Mandarin (China mainland and
+Taiwan), Cantonese, English, Japanese, Korean, and the major European languages.
+Styles that highlight the current word also work for Chinese and mixed lines.
+
 ## Exporting OTIO and EDL
 
 LocalCut Studio can export your timeline in two interchange formats for use in
