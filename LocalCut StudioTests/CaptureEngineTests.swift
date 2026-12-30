@@ -510,18 +510,6 @@ struct CaptureManifestRecoveryTests {
     }
 }
 
-// MARK: - System audio feature detection (T3.3)
-
-@Suite("System audio feature detection")
-struct SystemAudioDetectionTests {
-    @Test("isSystemAudioAvailable returns non-crashing boolean")
-    func systemAudioAvailableReturnsBool() {
-        let available = CaptureSourceCatalog.isSystemAudioAvailable
-        // On CI or any Mac, this should just return a boolean without crashing.
-        #expect(available == true || available == false)
-    }
-}
-
 // MARK: - Capability tier gate tests (T6.5)
 
 @Suite("Capture capability gating")
@@ -531,7 +519,7 @@ struct CaptureCapabilityGateTests {
 
     struct CapabilityGateCase: Sendable, CustomTestStringConvertible {
         let name: String
-        let chip: Capabilities.ChipFamily
+        let chipGeneration: Int
         let memoryBytes: UInt64
         let encoderCount: Int
         let streamCount: Int
@@ -544,23 +532,23 @@ struct CaptureCapabilityGateTests {
     nonisolated static let capabilityGateCases: [CapabilityGateCase] = [
         CapabilityGateCase(
             name: "baseline: zero streams rejected",
-            chip: .intel,
+            chipGeneration: 1,
             memoryBytes: 8 * 1024 * 1024 * 1024,
             encoderCount: 0,
             streamCount: 0,
             expectedTier: .baseline,
             reasonSubstring: nil),
         CapabilityGateCase(
-            name: "baseline: single stream rejected on Intel",
-            chip: .intel,
+            name: "baseline: single stream rejected without a hardware encoder",
+            chipGeneration: 1,
             memoryBytes: 16 * 1024 * 1024 * 1024,
             encoderCount: 0,
             streamCount: 1,
             expectedTier: .baseline,
-            reasonSubstring: "Intel"),
+            reasonSubstring: "encoder"),
         CapabilityGateCase(
             name: "accelerated: single stream on M1 with 1 encoder",
-            chip: .appleSilicon(generation: 1),
+            chipGeneration: 1,
             memoryBytes: 8 * 1024 * 1024 * 1024,
             encoderCount: 1,
             streamCount: 1,
@@ -568,7 +556,7 @@ struct CaptureCapabilityGateTests {
             reasonSubstring: "encoder"),
         CapabilityGateCase(
             name: "accelerated: two streams on M2 with 2 encoders",
-            chip: .appleSilicon(generation: 2),
+            chipGeneration: 2,
             memoryBytes: 16 * 1024 * 1024 * 1024,
             encoderCount: 2,
             streamCount: 2,
@@ -576,7 +564,7 @@ struct CaptureCapabilityGateTests {
             reasonSubstring: nil),
         CapabilityGateCase(
             name: "pro: three streams with 3 encoders and >= 16 GiB",
-            chip: .appleSilicon(generation: 3),
+            chipGeneration: 3,
             memoryBytes: 32 * 1024 * 1024 * 1024,
             encoderCount: 3,
             streamCount: 3,
@@ -584,7 +572,7 @@ struct CaptureCapabilityGateTests {
             reasonSubstring: "encoder"),
         CapabilityGateCase(
             name: "accelerated: three streams with < 16 GiB falls back",
-            chip: .appleSilicon(generation: 3),
+            chipGeneration: 3,
             memoryBytes: 12 * 1024 * 1024 * 1024,
             encoderCount: 3,
             streamCount: 3,
@@ -592,23 +580,15 @@ struct CaptureCapabilityGateTests {
             reasonSubstring: nil),
         CapabilityGateCase(
             name: "baseline: request exceeds encoder count",
-            chip: .appleSilicon(generation: 2),
+            chipGeneration: 2,
             memoryBytes: 16 * 1024 * 1024 * 1024,
             encoderCount: 1,
             streamCount: 4,
             expectedTier: .baseline,
             reasonSubstring: nil),
         CapabilityGateCase(
-            name: "baseline: Intel rejects single-stream pixel budget",
-            chip: .intel,
-            memoryBytes: 16 * 1024 * 1024 * 1024,
-            encoderCount: 0,
-            streamCount: 1,
-            expectedTier: .baseline,
-            reasonSubstring: nil),
-        CapabilityGateCase(
             name: "accelerated: allows 1080p30 pixel budget",
-            chip: .appleSilicon(generation: 2),
+            chipGeneration: 2,
             memoryBytes: 16 * 1024 * 1024 * 1024,
             encoderCount: 2,
             streamCount: 1,
@@ -616,7 +596,7 @@ struct CaptureCapabilityGateTests {
             reasonSubstring: nil),
         CapabilityGateCase(
             name: "pro: allows 4K60 pixel budget",
-            chip: .appleSilicon(generation: 3),
+            chipGeneration: 3,
             memoryBytes: 48 * 1024 * 1024 * 1024,
             encoderCount: 4,
             streamCount: 3,
@@ -627,10 +607,9 @@ struct CaptureCapabilityGateTests {
     @Test("Capability tier gating", arguments: capabilityGateCases)
     func capabilityGating(_testCase: CapabilityGateCase) {
         let caps = Capabilities(
-            chip: _testCase.chip,
+            chipGeneration: _testCase.chipGeneration,
             unifiedMemoryBytes: _testCase.memoryBytes,
-            videoEncoderCount: _testCase.encoderCount,
-            osVersion: Capabilities.OSVersion(major: 26, minor: 0))
+            videoEncoderCount: _testCase.encoderCount)
         let verdict = caps.tier(for: .simultaneousCaptureStreams(count: _testCase.streamCount))
         #expect(verdict.tier == _testCase.expectedTier)
         if let substring = _testCase.reasonSubstring {

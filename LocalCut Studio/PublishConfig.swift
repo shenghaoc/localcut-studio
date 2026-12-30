@@ -1,7 +1,5 @@
 import Foundation
-#if arch(arm64)
 import VideoToolbox
-#endif
 
 nonisolated enum PublishCodec: String, Hashable, Sendable, CaseIterable, Identifiable {
     case h264Baseline, av1
@@ -53,17 +51,12 @@ nonisolated enum PublishEndpointDefaults {
 
 nonisolated enum PublishCodecProber {
     static var isAV1EncodeAvailable: Bool {
-        #if arch(arm64)
-        return probeForAV1Encoder()
-        #else
-        return false
-        #endif
+        probeForAV1Encoder()
     }
     static func isAV1Available(for endpointType: PublishEndpointType) -> Bool {
         guard isAV1EncodeAvailable else { return false }
         return endpointType == .cloudflare
     }
-    #if arch(arm64)
     private static func probeForAV1Encoder() -> Bool {
         var listRef: CFArray?
         let status = VTCopyVideoEncoderList(nil, &listRef)
@@ -75,5 +68,4 @@ nonisolated enum PublishCodecProber {
             return false
         }
     }
-    #endif
 }

@@ -1,7 +1,6 @@
 import Foundation
 import AVFoundation
 import CoreGraphics
-import Darwin
 import ScreenCaptureKit
 
 public enum CaptureSourceCatalog {
@@ -95,21 +94,5 @@ public enum CaptureSourceCatalog {
             mediaType: .audio,
             position: .unspecified)
         return discovery.devices.map { CaptureDeviceOption(id: $0.uniqueID, title: $0.localizedName) }
-    }
-
-    /// True when the host supports system audio capture via ScreenCaptureKit.
-    /// System audio requires macOS 13+ and a chip with hardware audio routing
-    /// (Apple Silicon). Intel Macs running macOS 13+ may report the capability
-    /// but cannot reliably deliver system audio through SCStream.
-    public static nonisolated var isSystemAudioAvailable: Bool {
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-        if os.majorVersion < 13 { return false }
-        let isAppleSilicon = {
-            var value: Int32 = 0
-            var size = MemoryLayout<Int32>.size
-            guard sysctlbyname("hw.optional.arm64", &value, &size, nil, 0) == 0 else { return false }
-            return value == 1
-        }()
-        return isAppleSilicon
     }
 }

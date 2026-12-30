@@ -8,16 +8,14 @@
   `.pro`. Conforms to `Comparable`, `Sendable`, and `Codable`. Ordering is
   `baseline < accelerated < pro` so a feature's required tier is a `>=` check.
 - **R1.2** A `Capabilities` value type, `Sendable`, carrying the probed values
-  (chip family, unified-memory bytes, hardware video encoder count, OS version).
-- **R1.3** A `Capabilities.ChipFamily` enum distinguishes Intel from Apple
-  Silicon and, for Apple Silicon, carries a generation integer (1 = M1,
-  2 = M2, 3 = M3, etc.). Unknown Apple Silicon decodes to `generation: 0`.
+  (chip generation, unified-memory bytes, hardware video encoder count).
+- **R1.3** `Capabilities.chipGeneration` carries the M-series generation
+  (1 = M1, 2 = M2, 3 = M3, etc.); 0 means the board is not recognised.
 
 ## R2 — Probing
 
-- **R2.1** Probing inspects `sysctlbyname("hw.optional.arm64")` to distinguish
-  Intel from Apple Silicon. Apple Silicon generation is derived from a
-  board-string read (`hw.model`).
+- **R2.1** The generation is derived from a board-string read (`hw.model`).
+  macOS 27 runs on Apple silicon only, so there is no Intel probe.
 - **R2.2** Unified-memory size is read from `sysctlbyname("hw.memsize")`.
 - **R2.3** Hardware video encoder count is derived from
   `VTCopyVideoEncoderList` called with a `nil` options dict; entries are
@@ -25,7 +23,6 @@
   property (the header exposes no "hardware only" options-dict key —
   hardware acceleration is a per-encoder attribute). A probe failure
   surfaces zero encoders rather than crashing.
-- **R2.4** OS version is `ProcessInfo.processInfo.operatingSystemVersion`.
 - **R2.5** The snapshot is captured ONCE at editor launch (a `static let
   current` on `Capabilities`) and never re-probed within a session.
 - **R2.6** The snapshot returns the same values across repeated reads — the
@@ -41,8 +38,7 @@
 - **R3.3** The `reason` string is non-empty for every verdict and names the
   binding constraint (e.g. `"VTFrameProcessor available — Apple Silicon M2+;
   ≥ 16 GiB unified memory"`).
-- **R3.4** Frame interpolation's verdict gates on BOTH chip tier and
-  `osVersion >= 15.4` — older OS reports `.baseline` regardless of chip.
+- **R3.4** Frame interpolation's verdict gates on chip generation and memory.
 - **R3.5** `simultaneousCaptureStreams(count:)` returns `.baseline` when the
   requested count exceeds the available hardware encoder count.
 - **R3.6** The resolver NEVER returns a tier above the host's capability —
@@ -64,10 +60,6 @@
     in value-equality terms).
   - `tier(for:)` returns a sensible, non-empty `reason` for every feature on
     the test host.
-  - Frame interpolation on an Intel-typed `Capabilities` value returns
-    `.baseline` with a reason naming the chip.
-  - `frameInterpolation` on an Apple Silicon-typed value with
-    `osVersion.major < 15` returns `.baseline` with a reason naming the OS.
   - Unknown Apple Silicon generation (`generation: 0`) returns `.baseline` for
     both `frameInterpolation` and `metalEffectChain`.
   - `simultaneousCaptureStreams(count: N)` for an `N` that exceeds the encoder
