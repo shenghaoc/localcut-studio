@@ -70,7 +70,7 @@ Save, Save As, recent-document registration, local filesystem URL state, and
 persistence transactions.
 
 `ProjectLocationInspector` is the single full-classification path for Open.
-The open panel performs only cheap filesystem-shape, extension, and size checks;
+The open panel performs only cheap filesystem-shape, extension, and first-byte checks;
 after confirmation, `DocumentController.open` fully classifies and decodes the
 candidate off the main actor. Open Recent constructs its menu from URL-only
 candidates and follows the same detached full-classification path when selected.
@@ -80,9 +80,9 @@ the local filesystem URL inseparable from its `ProjectStorageKind`
 from that session value; Save As dispatches from the panel-selected destination
 representation. A directory is never ultimately accepted merely because a file named
 `project.json` exists — metadata must decode as a supported `ProjectDocument`
-with a supported `bundleFormat`. Classification rejects project metadata larger
-than 10 MiB before reading or decoding it, while panel validation never performs
-the decode on the main actor.
+with a supported `bundleFormat`. Classification rejects metadata that does not
+start like a JSON object before reading the rest. It sets no size limit, because
+Save has none either. Panel validation never performs the decode on the main actor.
 
 ### Saving
 

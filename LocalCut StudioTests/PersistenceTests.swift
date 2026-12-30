@@ -97,22 +97,22 @@ struct PersistenceTests {
         #expect(decoded.schemaVersion == ProjectDocument.currentSchemaVersion)
     }
 
-    @Test("ProjectDocument round-trips screencast event logs")
-    func documentRoundTripsScreencastEventLogs() throws {
-        let project = Project()
-        let log = ScreencastEventLog(
-            sessionID: UUID(),
-            events: [
-                ScreencastEvent(
-                    time: time(0.25),
-                    kind: .mouseDown,
-                    position: CGPoint(x: 0.4, y: 0.45)),
-            ])
-        project.screencastEventLogs = [log]
+    @Test("ProjectDocument round-trips event log references")
+    func documentRoundTripsEventLogReferences() throws {
+        var document = ProjectDocument(project: Project())
+        document.eventLogs = [EventLogRef(sessionID: UUID(), digest: String(repeating: "a", count: 64))]
 
-        let decoded = try ProjectDocument(data: ProjectDocument(project: project).encoded())
+        let decoded = try ProjectDocument(data: document.encoded())
 
-        #expect(decoded.screencastEventLogs == [log])
+        #expect(decoded.eventLogs == document.eventLogs)
+    }
+
+    @Test("An event log digest can only name a file, never a path", arguments: [
+        "", "../../secret", String(repeating: "A", count: 64), String(repeating: "/", count: 64),
+        String(repeating: "a", count: 63), String(repeating: "a", count: 65),
+    ])
+    func eventLogDigestIsValidated(digest: String) {
+        #expect(EventLogRef(sessionID: UUID(), digest: digest).fileName == nil)
     }
 
     // MARK: - Forward-compatible decoding (R4.2)

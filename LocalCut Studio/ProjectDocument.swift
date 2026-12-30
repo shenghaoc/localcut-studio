@@ -20,7 +20,8 @@ extension ProjectDocument {
     /// Captures the current arrangement and settings into a document. Media
     /// bookmarks must already be present on each `MediaItem` (created at import);
     /// a media item without a bookmark is stored with empty data and will require
-    /// relinking on open.
+    /// relinking on open. Screencast event logs are left out: only a save, which
+    /// also writes their files, can reference them.
     init(project: Project) {
         self.init(
             name: project.name,
@@ -37,7 +38,6 @@ extension ProjectDocument {
             overlays: project.overlayDocs,
             callouts: project.callouts,
             paddedBackground: project.paddedBackground,
-            screencastEventLogs: project.screencastEventLogs,
             keystrokeOverlayClips: project.keystrokeOverlayClips,
             aspect: project.aspect,
             coverFrame: project.coverFrame,

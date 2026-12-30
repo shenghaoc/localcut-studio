@@ -11,7 +11,7 @@
 - **R2.1** When recording LocalCut Studio itself, the session writes a sidecar `events.json` with timestamped mouse / scroll / key-code events.
 - **R2.2** Display, window, and non-own app recordings write mouse / scroll events when the event can be mapped into the capture target; non-own app targets use display coordinate space and do not capture cross-app keys or text.
 - **R2.3** Event capture uses `NSEvent` local/global monitors only; no Accessibility permission prompt.
-- **R2.4** The event log persists with the session and survives bundle round-trip.
+- **R2.4** The event log persists with the session and survives bundle round-trip. It is stored outside the project JSON (see `docs/PROJECT_SCHEMA.md`).
 - **R2.5** Pause/resume and source-switch lifecycles stop, restart, or retarget event monitoring so events do not double-log across session state changes.
 
 ## R3 — Auto-zoom proposals

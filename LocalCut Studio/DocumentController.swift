@@ -7,6 +7,9 @@ import LocalCutPlatform
 
 @MainActor
 final class DocumentController {
+    /// Where flat projects keep their event logs. Replaceable for tests.
+    var flatEventLogStore = EventLogStore.application
+
     /// The most recently requested project write, while it is unfinished.
     private var pendingWrite: Task<Void, Never>?
 
@@ -90,6 +93,7 @@ final class DocumentController {
         model.silenceDetectionTask = nil
         model.silenceProposals = []
         model.unresolvedMedia = []
+        model.unresolvedEventLogs = []
         model.undoManager.removeAllActions()
         model.coalescedCommitTask?.cancel()
         model.cancelPreviewRebuilds()
@@ -144,16 +148,12 @@ final class DocumentController {
             switch descriptor.storageKind {
             case .bundle:
                 let bundleURL = descriptor.url
-                let (raw, mismatches) = try await Task.detached {
-                    let data = try ProjectBundle.readData(url: bundleURL)
-                    let parsedFingerprints = data.fingerprintsJSON
-                        .flatMap { try? FingerprintIndex(data: $0) }
-                        ?? FingerprintIndex()
-                    let mismatched = ProjectBundle.mismatches(in: bundleURL,
-                                                              against: parsedFingerprints)
-                    return (data, mismatched)
+                let (contents, mismatches, eventLogs) = try await Task.detached {
+                    let contents = try ProjectBundle.read(url: bundleURL)
+                    return (contents,
+                            ProjectBundle.mismatches(in: bundleURL, against: contents.fingerprints),
+                            EventLogStore.bundle(bundleURL).read(contents.document.eventLogs))
                 }.value
-                let contents = try ProjectBundle.decode(raw)
                 // A save of the project being replaced still needs its state.
                 await waitForPendingWrites()
                 await load(document: contents.document, from: descriptor.url, bundleURL: descriptor.url,
@@ -161,17 +161,22 @@ final class DocumentController {
                            bundleAccessDidStart: initialAccess,
                            bundleFingerprints: contents.fingerprints,
                            externallyEditedAssets: mismatches,
+                           eventLogs: eventLogs,
                            model: model)
                 didTransferAccess = initialAccess
             case .singleFile:
                 let fileURL = descriptor.url
-                let data = try await Task.detached { try Data(contentsOf: fileURL) }.value
-                let document = try ProjectDocument(data: data)
+                let store = flatEventLogStore
+                let (document, eventLogs) = try await Task.detached {
+                    let document = try ProjectDocument(data: Data(contentsOf: fileURL))
+                    return (document, store.read(document.eventLogs))
+                }.value
                 await waitForPendingWrites()
                 await load(document: document, from: fileURL, bundleURL: nil,
                            storageKind: .singleFile,
                            bundleFingerprints: FingerprintIndex(),
                            externallyEditedAssets: [],
+                           eventLogs: eventLogs,
                            model: model)
             }
             return true
@@ -193,7 +198,10 @@ final class DocumentController {
               bundleAccessDidStart: Bool = false,
               bundleFingerprints: FingerprintIndex = FingerprintIndex(),
               externallyEditedAssets: [String] = [],
+              eventLogs: EventLogContents? = nil,
               model: EditorModel) async {
+        // Without the logs themselves, keep the references for the next save.
+        let eventLogs = eventLogs ?? EventLogContents(unresolved: document.eventLogs)
         releaseSession(model: model)
 
         model.lastBundleFingerprints = bundleFingerprints
@@ -264,7 +272,8 @@ final class DocumentController {
         model.project.paddedBackground = PaddedBackgroundBundleResolver.resolve(
             document.paddedBackground,
             bundleURL: bundleURL)
-        model.project.screencastEventLogs = document.screencastEventLogs.filter(\.isSupportedSchema)
+        model.project.screencastEventLogs = eventLogs.logs
+        model.unresolvedEventLogs = eventLogs.unresolved
         if let log = model.project.screencastEventLogs.last {
             model.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log,
@@ -308,6 +317,9 @@ final class DocumentController {
         if isNewerSchema { notes.append("saved in a newer format — saving downconverts to this version") }
         if refreshedBookmark { notes.append("media moved — save to update its location") }
         if !unresolved.isEmpty { notes.append("\(unresolved.count) media file(s) need relinking") }
+        if !eventLogs.unresolved.isEmpty {
+            notes.append("\(eventLogs.unresolved.count) recording event log(s) could not be read")
+        }
         if !externallyEditedAssets.isEmpty {
             notes.append("\(externallyEditedAssets.count) bundled asset(s) changed externally — re-import or accept on next save")
         }

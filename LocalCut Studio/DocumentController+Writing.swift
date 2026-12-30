@@ -54,12 +54,15 @@ extension DocumentController {
                 overlayAccesses.append(contentsOf: overlayPlan.accessedURLs)
                 let backgroundPlan = PaddedBackgroundBundleResolver.bundledAssetPlan(model: model)
                 overlayAccesses.append(contentsOf: backgroundPlan.accessedURLs)
-                let document = makeDocumentForSave(forBundle: true, model: model)
-                let makeOtioData = makeOtioDataGenerator(for: document, model: model)
-                let index = try ProjectBundle.write(projectJSON: document.encoded(),
+                let capture = SaveCapture(document: makeDocumentForSave(forBundle: true, model: model), model: model)
+                let makeOtioData = makeOtioDataGenerator(for: capture.document, model: model)
+                let encoded = try capture.encoded()
+                let index = try ProjectBundle.write(projectJSON: encoded.projectJSON,
                                                      to: url,
                                                      bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                                     previousFingerprints: model.lastBundleFingerprints)
+                                                     previousFingerprints: model.lastBundleFingerprints,
+                                                     eventLogs: encoded.eventLogs,
+                                                     unresolvedEventLogs: capture.unresolvedEventLogs)
                 let otioOk = writeProjectOtio(makeOtioData(index), to: url)
                 model.lastBundleFingerprints = index
                 model.persistBeatCachesSynchronously(to: url)
@@ -68,7 +71,7 @@ extension DocumentController {
                     : "Saved \(url.lastPathComponent) — OTIO sidecar write failed."
             } else {
                 let document = makeDocumentForSave(forBundle: false, model: model)
-                try document.encoded().write(to: url, options: .atomic)
+                try SaveCapture(document: document, model: model).write(to: url, eventLogStore: flatEventLogStore)
                 adoptSingleFileOverlayBookmarks(from: document.overlays, model: model)
                 PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: document.paddedBackground, model: model)
                 model.statusMessage = "Saved \(url.lastPathComponent)."
@@ -211,18 +214,51 @@ extension DocumentController {
         }
     }
 
+    /// Everything a save writes besides media, taken from the model in one step so
+    /// that later edits, or another project, cannot leak into the file.
+    private struct SaveCapture: Sendable {
+        var document: ProjectDocument
+        let eventLogs: [ScreencastEventLog]
+        let unresolvedEventLogs: [EventLogRef]
+
+        init(document: ProjectDocument, model: EditorModel) {
+            self.document = document
+            let logs = model.project.screencastEventLogs
+            eventLogs = logs
+            unresolvedEventLogs = model.unresolvedEventLogs.filter { ref in
+                !logs.contains { $0.sessionID == ref.sessionID }
+            }
+        }
+
+        nonisolated func encoded() throws -> (projectJSON: Data, eventLogs: [EncodedEventLog]) {
+            let logs = try eventLogs.map(EncodedEventLog.init)
+            var document = document
+            document.eventLogs = logs.map(\.ref) + unresolvedEventLogs
+            return (try document.encoded(), logs)
+        }
+
+        /// Writes a flat project. The logs go first: a project file must never
+        /// name a log that was not stored.
+        nonisolated func write(to url: URL, eventLogStore: EventLogStore) throws {
+            let encoded = try encoded()
+            try eventLogStore.write(encoded.eventLogs)
+            try encoded.projectJSON.write(to: url, options: .atomic)
+        }
+    }
+
     private func writeSingleFile(to url: URL, model: EditorModel) async {
         let session = model.sessionGeneration
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let savedRevision = model.mutationRevision
-            let document = makeDocumentForSave(forBundle: false, model: model)
-            try await Task.detached { try document.encoded().write(to: url, options: .atomic) }.value
+            let capture = SaveCapture(document: makeDocumentForSave(forBundle: false, model: model), model: model)
+            let eventLogStore = flatEventLogStore
+            try await Task.detached { try capture.write(to: url, eventLogStore: eventLogStore) }.value
             // The file is complete, but the open project is no longer the one in it.
             guard model.sessionGeneration == session else { return }
-            adoptSingleFileOverlayBookmarks(from: document.overlays, model: model)
-            PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: document.paddedBackground, model: model)
+            adoptSingleFileOverlayBookmarks(from: capture.document.overlays, model: model)
+            PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: capture.document.paddedBackground, model: model)
             adoptSaved(url: url, storageKind: .singleFile, cleanIfRevision: savedRevision, model: model)
             model.statusMessage = "Saved \(url.lastPathComponent)."
         } catch is CancellationError {
@@ -307,8 +343,8 @@ extension DocumentController {
             sourceAccesses.append(contentsOf: overlayPlan.accessedURLs)
             let backgroundPlan = PaddedBackgroundBundleResolver.bundledAssetPlan(model: model)
             sourceAccesses.append(contentsOf: backgroundPlan.accessedURLs)
-            var document = makeDocumentForSave(forBundle: true, model: model)
-            let makeOtioData = makeOtioDataGenerator(for: document, model: model)
+            var capture = SaveCapture(document: makeDocumentForSave(forBundle: true, model: model), model: model)
+            let makeOtioData = makeOtioDataGenerator(for: capture.document, model: model)
             let previous = model.lastBundleFingerprints
 
             var coverPreparation = await model.makeCoverBundleData()
@@ -317,18 +353,21 @@ extension DocumentController {
                     ProjectBundleLayout.coverRelativePath(format: $0.fileExtension)
                 }
                 model.project.coverFrame?.bundleRelativePath = coverPath
-                document.coverFrame?.bundleRelativePath = coverPath
+                capture.document.coverFrame?.bundleRelativePath = coverPath
             } else {
                 // The picture may show the project that is open now. The bundle
                 // keeps the cover it already had.
                 coverPreparation = (nil, nil)
             }
 
-            let index = try await Task.detached { [document, coverData = coverPreparation.data] in
-                try ProjectBundle.write(projectJSON: document.encoded(), to: bundleURL,
-                                        bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                        previousFingerprints: previous,
-                                        coverData: coverData)
+            let index = try await Task.detached { [capture, coverData = coverPreparation.data] in
+                let encoded = try capture.encoded()
+                return try ProjectBundle.write(projectJSON: encoded.projectJSON, to: bundleURL,
+                                               bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
+                                               previousFingerprints: previous,
+                                               coverData: coverData,
+                                               eventLogs: encoded.eventLogs,
+                                               unresolvedEventLogs: capture.unresolvedEventLogs)
             }.value
             let otioOk = writeProjectOtio(makeOtioData(index), to: bundleURL)
             // The package is complete, but the open project is no longer the one in it.
