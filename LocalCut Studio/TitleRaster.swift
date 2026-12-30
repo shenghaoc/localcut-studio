@@ -22,10 +22,13 @@ nonisolated struct TitleRasterRequest: Hashable {
     let wordsDigest: Int
     let renderWidth: Int
     let renderHeight: Int
+    /// Output pixels for each canvas pixel. The margins around a caption, and so
+    /// its line breaks, depend on it.
+    let pixelScale: CGFloat
 
     init(lineID: UUID, styleHash: Int, text: String,
          wordHighlightIndex: Int? = nil, wordsDigest: Int = 0,
-         renderSize: CGSize) {
+         renderSize: CGSize, pixelScale: CGFloat = 1) {
         self.lineID = lineID
         self.styleHash = styleHash
         self.text = text
@@ -33,6 +36,7 @@ nonisolated struct TitleRasterRequest: Hashable {
         self.wordsDigest = wordsDigest
         self.renderWidth = Int(renderSize.width.rounded())
         self.renderHeight = Int(renderSize.height.rounded())
+        self.pixelScale = pixelScale
     }
 
     var renderSize: CGSize {

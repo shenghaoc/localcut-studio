@@ -29,10 +29,9 @@
 - **R2.3** `enqueue(_:)` appends to the queue and starts the runner if it
   isn't already running. `cancel(jobID:)` aborts the matching job — `running`
   → `cancelled`, `queued` → `cancelled` immediately.
-- **R2.4** Cancellation of the in-flight job uses
-  `AVAssetExportSession.cancelExport()` (preferred path) or
-  `AVAssetWriter.cancelWriting()` (fallback path) and transitions the job to
-  `cancelled` before returning to the queue loop.
+- **R2.4** Cancelling the in-flight job stops its encode on either path, removes
+  the partial movie, and transitions the job to `cancelled` before returning to
+  the queue loop.
 - **R2.5** Progress is reported per job (`QueueJob.progress`) and as a queue-
   wide aggregate (`RenderQueue.totalProgress`). The aggregate is
   `(completed + active.progress) / total`.
@@ -48,6 +47,8 @@
   `isRunning` for a newer runner, and a job enqueued while the previous runner
   is draining is picked up automatically unless the user explicitly stopped the
   queue.
+- **R2.9** An export shows what the preview shows, at any output size: the whole
+  canvas, scaled evenly, centred on black when the aspect ratio differs.
 
 ## R3 — Persistence
 

@@ -26,12 +26,14 @@ nonisolated enum KeystrokeOverlayRenderer {
     private static let pillBackground = CGColor(red: 0.1, green: 0.1, blue: 0.12, alpha: 1.0)
 
     /// Evaluates which keystroke events are visible at the given time and
-    /// returns their visual frames.
+    /// returns their visual frames. `style` and `renderSize` are in output
+    /// pixels; `pixelScale` is how many of those make one canvas pixel.
     static func evaluate(
         events: [KeystrokeOverlayEvent],
         style: KeystrokeOverlayStyle,
         currentTime: CMTime,
-        renderSize: CGSize
+        renderSize: CGSize,
+        pixelScale: CGFloat = 1
     ) -> [KeystrokeFrame] {
         let currentSeconds = currentTime.seconds
         let fadeIn = Double(style.fadeInDuration)
@@ -76,7 +78,7 @@ nonisolated enum KeystrokeOverlayRenderer {
                 opacity: opacity,
                 position: position))
 
-            yOffset += CGFloat(style.fontSize) + CGFloat(style.pillPaddingY) * 2 + 8
+            yOffset += CGFloat(style.fontSize) + CGFloat(style.pillPaddingY) * 2 + 8 * pixelScale
         }
 
         return frames
@@ -88,6 +90,7 @@ nonisolated enum KeystrokeOverlayRenderer {
         style: KeystrokeOverlayStyle,
         currentTime: CMTime,
         renderSize: CGSize,
+        pixelScale: CGFloat = 1,
         overlayOpacity: Float
     ) -> CIImage? {
         let effectiveOverlayOpacity = max(0, min(1, overlayOpacity))
@@ -95,7 +98,7 @@ nonisolated enum KeystrokeOverlayRenderer {
 
         let frames = evaluate(
             events: events, style: style,
-            currentTime: currentTime, renderSize: renderSize)
+            currentTime: currentTime, renderSize: renderSize, pixelScale: pixelScale)
         guard !frames.isEmpty else { return nil }
 
         let width = Int(renderSize.width)

@@ -163,6 +163,10 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let paddedBackground: PaddedBackgroundPreset?
     /// Phase 43: inset margin in points for padded-background clips.
     let paddedInsetMargin: Float
+    /// Where the project's canvas goes in the output frame. Layer transforms
+    /// already include its scale; the other items here are in canvas pixels.
+    /// `nil` when the canvas is the output frame.
+    let placement: CanvasPlacement?
     /// Project frame rate — used by grain to advance the noise pattern each
     /// real frame instead of hardcoding a 24 fps cadence.
     let frameRate: Double
@@ -174,7 +178,7 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
          overlays: [OverlayRenderItem] = [], overlaySourceRegistryID: UUID? = nil,
          keystrokeOverlays: [KeystrokeOverlayRenderItem] = [],
          callouts: [CalloutClip] = [], paddedBackground: PaddedBackgroundPreset? = nil,
-         paddedInsetMargin: Float = 0,
+         paddedInsetMargin: Float = 0, placement: CanvasPlacement? = nil,
          frameRate: Double = 24, workingColourSpace: WorkingColourSpace = .sRGB) {
         self.timeRange = timeRange
         self.units = units
@@ -185,6 +189,7 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
         self.callouts = callouts
         self.paddedBackground = paddedBackground
         self.paddedInsetMargin = paddedInsetMargin
+        self.placement = placement
         self.frameRate = frameRate
         self.workingColourSpace = workingColourSpace
         // A transition tweens its layers across the interval. Captions also tween
@@ -357,14 +362,20 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             }
         }
 
-        let renderSize = request.renderContext.size
+        // Everything is drawn at the canvas's size in output pixels, and the
+        // finished canvas is then moved to its place in the output frame.
+        let outputSize = request.renderContext.size
+        let placement = instruction.placement ?? CanvasPlacement(canvas: outputSize, output: outputSize)
+        let renderSize = placement.size
+        let pixelScale = placement.scale
+        let paddedBackground = instruction.paddedBackground?.scaled(by: pixelScale)
         let space = instruction.workingColourSpace
         let ciContext = Self.context(for: space)
         var result: CIImage?
 
         // Padded background renders behind everything.
         var paddedBackgroundImage: CIImage?
-        if let bg = instruction.paddedBackground {
+        if let bg = paddedBackground {
             if let bgImage = PaddedBackgroundRenderer.render(
                 preset: bg, renderSize: renderSize) {
                 result = bgImage
@@ -375,6 +386,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         var foregroundResult: CIImage?
         for unit in instruction.units {
             guard let image = renderedImage(for: unit, request: request,
+                                            renderSize: renderSize, pixelScale: pixelScale,
                                             frameRate: instruction.frameRate,
                                             workingColourSpace: space) else { continue }
             if paddedBackgroundImage != nil {
@@ -393,12 +405,12 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         // layers with rounded corners and drop shadow so the background remains
         // visible around them.
         if let bgImage = paddedBackgroundImage, instruction.paddedInsetMargin > 0,
-           let preset = instruction.paddedBackground {
+           let preset = paddedBackground {
             result = Self.paddedBackgroundComposite(
                 foreground: foregroundResult,
                 background: bgImage,
                 preset: preset,
-                insetMargin: CGFloat(instruction.paddedInsetMargin),
+                insetMargin: CGFloat(instruction.paddedInsetMargin) * pixelScale,
                 renderSize: renderSize)
         }
 
@@ -412,7 +424,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             if !isPending(requestID) { return }
             guard let layer = await overlayLayer(for: item, time: request.compositionTime,
                                                  registryID: instruction.overlaySourceRegistryID,
-                                                 renderSize: renderSize) else { continue }
+                                                 renderSize: renderSize, pixelScale: pixelScale) else { continue }
             if Task.isCancelled {
                 finishCancelledRequest(requestID, request: request)
                 return
@@ -424,7 +436,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         // Callouts sit between overlays and captions.
         for callout in instruction.callouts {
-            guard let layer = calloutLayer(for: callout, time: request.compositionTime,
+            guard let layer = calloutLayer(for: callout.scaled(by: pixelScale), time: request.compositionTime,
                                            sourceImage: result, renderSize: renderSize) else { continue }
             result = layer.composited(over: result ?? CIImage(color: .clear)
                 .cropped(to: CGRect(origin: .zero, size: renderSize)))
@@ -434,9 +446,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         for item in instruction.keystrokeOverlays {
             guard let layer = KeystrokeOverlayRenderer.render(
                 events: item.events,
-                style: item.style,
+                style: item.style.scaled(by: pixelScale),
                 currentTime: request.compositionTime,
                 renderSize: renderSize,
+                pixelScale: pixelScale,
                 overlayOpacity: item.opacity) else { continue }
             result = layer.composited(over: result ?? CIImage(color: .clear)
                 .cropped(to: CGRect(origin: .zero, size: renderSize)))
@@ -445,7 +458,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         // Captions sit on top of every clip and overlay layer.
         for item in instruction.captions {
             guard let layer = captionLayer(for: item, time: request.compositionTime,
-                                           renderSize: renderSize) else { continue }
+                                           renderSize: renderSize, pixelScale: pixelScale) else { continue }
             result = layer.composited(over: result ?? CIImage(color: .clear)
                 .cropped(to: CGRect(origin: .zero, size: renderSize)))
         }
@@ -457,10 +470,13 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return
         }
 
-        let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: renderSize))
-        let composited = result?.composited(over: black) ?? black
+        let destinationRect = CGRect(origin: .zero, size: outputSize)
+        let black = CIImage(color: .black).cropped(to: destinationRect)
+        let composited = result?
+            .cropped(to: CGRect(origin: .zero, size: renderSize))
+            .transformed(by: CGAffineTransform(translationX: placement.origin.x, y: placement.origin.y))
+            .composited(over: black) ?? black
 
-        let destinationRect = CGRect(origin: .zero, size: renderSize)
         let outputColorSpace = space.cgColorSpace
         ciContext.render(composited, to: destination, bounds: destinationRect, colorSpace: outputColorSpace)
 
@@ -572,23 +588,28 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for unit: RenderUnit,
         request: AVAsynchronousVideoCompositionRequest,
+        renderSize: CGSize,
+        pixelScale: CGFloat,
         frameRate: Double = 24,
         workingColourSpace: WorkingColourSpace = .sRGB) -> CIImage? {
 
         switch unit {
         case .layer(let layer):
             return renderedImage(for: layer, request: request,
+                                 renderSize: renderSize, pixelScale: pixelScale,
                                  frameRate: frameRate,
                                  workingColourSpace: workingColourSpace)
 
         case .colour(let layer):
-            return renderedImage(for: layer, renderSize: request.renderContext.size)
+            return renderedImage(for: layer, renderSize: renderSize)
 
         case .transition(let outgoing, let incoming, let type, let wipeAngle, let overlap):
             let out = renderedImage(for: outgoing, request: request,
+                                    renderSize: renderSize, pixelScale: pixelScale,
                                     frameRate: frameRate,
                                     workingColourSpace: workingColourSpace)
             let into = renderedImage(for: incoming, request: request,
+                                     renderSize: renderSize, pixelScale: pixelScale,
                                      frameRate: frameRate,
                                      workingColourSpace: workingColourSpace)
             // If a source frame is missing, fall back to whichever is available.
@@ -624,6 +645,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for layer: CompositorLayer,
         request: AVAsynchronousVideoCompositionRequest,
+        renderSize: CGSize,
+        pixelScale: CGFloat,
         frameRate: Double = 24,
         workingColourSpace: WorkingColourSpace = .sRGB) -> CIImage? {
 
@@ -664,7 +687,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
                     clipID: layer.clipID,
                     effectChainHash: layer.effects.renderCacheHash,
                     time: cacheTime,
-                    renderSize: request.renderContext.size,
+                    renderSize: renderSize,
                     frameRate: frameRate,
                     workingColourSpace: workingColourSpace)
             }()
@@ -685,7 +708,6 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             let kfLocalTime = max(.zero, sourceTime - layer.clipSourceStart)
             let kfValue = layer.transformKeyframes.bezierValue(at: kfLocalTime)
             if kfValue != .identity {
-                let renderSize = request.renderContext.size
                 let cx = renderSize.width / 2
                 let cy = renderSize.height / 2
                 // The keyframed transform is in normalised coordinates; scale
@@ -704,7 +726,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         }
 
         if layer.mask != .none {
-            image = masked(image, shape: layer.mask)
+            image = masked(image, shape: layer.mask, pixelScale: pixelScale)
         }
 
         if layer.opacity < 1 {
@@ -714,7 +736,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         // Normalise to the render canvas (transparent letterbox) so transition
         // filters and blends see matching extents even across clips of different
         // aspect ratios or orientations.
-        let renderRect = CGRect(origin: .zero, size: request.renderContext.size)
+        let renderRect = CGRect(origin: .zero, size: renderSize)
         let canvas = CIImage(color: .clear).cropped(to: renderRect)
         return image.composited(over: canvas).cropped(to: renderRect)
     }
@@ -743,11 +765,11 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         return CIColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 
-    nonisolated private func masked(_ image: CIImage, shape: ClipMaskShape) -> CIImage {
+    nonisolated private func masked(_ image: CIImage, shape: ClipMaskShape, pixelScale: CGFloat) -> CIImage {
         guard shape != .none else { return image }
         let rect = image.extent
         guard rect.width > 0, rect.height > 0 else { return image }
-        guard let mask = maskImage(extent: rect, shape: shape) else { return image }
+        guard let mask = maskImage(extent: rect, shape: shape, pixelScale: pixelScale) else { return image }
         let filter = CIFilter.blendWithMask()
         filter.inputImage = image
         filter.backgroundImage = CIImage(color: .clear).cropped(to: rect)
@@ -755,7 +777,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         return filter.outputImage?.cropped(to: rect) ?? image
     }
 
-    nonisolated private func maskImage(extent: CGRect, shape: ClipMaskShape) -> CIImage? {
+    nonisolated private func maskImage(extent: CGRect, shape: ClipMaskShape, pixelScale: CGFloat) -> CIImage? {
         switch shape {
         case .none:
             return nil
@@ -770,7 +792,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return filter.outputImage?.cropped(to: extent)
         case .roundedRect:
             guard let filter = CIFilter(name: "CIRoundedRectangleGenerator") else { return nil }
-            let radius = min(32, min(extent.width, extent.height) / 5)
+            let radius = min(32 * pixelScale, min(extent.width, extent.height) / 5)
             filter.setValue(CIVector(cgRect: extent), forKey: "inputExtent")
             filter.setValue(radius, forKey: "inputRadius")
             filter.setValue(CIColor.white, forKey: "inputColor")
@@ -871,7 +893,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func overlayLayer(for item: OverlayRenderItem,
                                           time: CMTime,
                                           registryID: UUID?,
-                                          renderSize: CGSize) async -> CIImage? {
+                                          renderSize: CGSize,
+                                          pixelScale: CGFloat) async -> CIImage? {
         // Resolve the frame source.
         let source = Self.overlaySourceLock.withLock {
             registryID.flatMap { Self.overlaySourceRegistries[$0]?.sources[item.overlayID] }
@@ -893,7 +916,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         let overlayH = source.naturalSize.height
         guard let transform = Self.overlayTransform(
             naturalSize: CGSize(width: overlayW, height: overlayH),
-            scale: xform.scale,
+            scale: xform.scale * pixelScale,
             rotation: xform.rotation,
             positionOffset: CGSize(width: CGFloat(xform.positionX), height: CGFloat(xform.positionY)),
             renderSize: renderSize) else { return nil }
@@ -1121,22 +1144,25 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// and scales alpha for opacity. Returns nil when the line draws nothing.
     nonisolated private func captionLayer(for item: CaptionRenderItem,
                                           time: CMTime,
-                                          renderSize: CGSize) -> CIImage? {
+                                          renderSize: CGSize,
+                                          pixelScale: CGFloat) -> CIImage? {
         let localTime = CMTimeMaximum(time - item.range.start, .zero)
         let styleValues = item.styleKeyframes?.values(at: localTime)
-        let rasterStyle = item.styleKeyframes?.rasterStyle(base: item.style, at: localTime)
-            ?? item.style
+        let rasterStyle = (item.styleKeyframes?.rasterStyle(base: item.style, at: localTime)
+            ?? item.style).scaled(by: pixelScale)
         let wordIndex = activeWordIndex(for: item, at: time)
         let raster = wordIndex.map { index in
             Self.sharedCaptionRasterer.highlightRaster(
                 line: makeLineProxy(item: item, style: rasterStyle),
                 style: rasterStyle,
                 renderSize: renderSize,
+                pixelScale: pixelScale,
                 wordIndex: index)
         } ?? Self.sharedCaptionRasterer.idleRaster(
             line: makeLineProxy(item: item, style: rasterStyle),
             style: rasterStyle,
-            renderSize: renderSize)
+            renderSize: renderSize,
+            pixelScale: pixelScale)
 
         guard let raster, raster.boundingBox != .zero else { return nil }
 
@@ -1158,8 +1184,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         let keyedTranslation = CGSize(width: CGFloat(styleValues?.offsetX ?? 0),
                                       height: CGFloat(styleValues?.offsetY ?? 0))
         let combinedTranslation = CGSize(
-            width: animation.translation.width + keyedTranslation.width,
-            height: animation.translation.height + keyedTranslation.height)
+            width: (animation.translation.width + keyedTranslation.width) * pixelScale,
+            height: (animation.translation.height + keyedTranslation.height) * pixelScale)
         if combinedScale != 1 {
             let centre = CGPoint(x: raster.boundingBox.midX, y: raster.boundingBox.midY)
             var transform = CGAffineTransform.identity

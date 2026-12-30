@@ -418,7 +418,6 @@ final class RenderQueue {
         let project = Project()
         let loaded = ProjectLoader.load(snapshot, sources: sources, bundleURL: nil, into: project)
         defer { for url in loaded.accessedURLs { url.stopAccessingSecurityScopedResource() } }
-        project.renderSize = preset.targetSize.cgSize
         if let frameRate = preset.frameRate { project.frameRate = frameRate }
         let missingSources = loaded.unresolvedMedia.count + loaded.unresolvedOverlays.count
 
@@ -439,6 +438,7 @@ final class RenderQueue {
             }
             guard let built = try await CompositionBuilder.build(
                 project: project,
+                outputSize: preset.targetSize.cgSize,
                 overlaySourceRegistryID: overlaySourceRegistryID) else {
                 finish(jobID: id, status: .failed,
                        message: RenderQueueError.compositionEmpty.localizedDescription,

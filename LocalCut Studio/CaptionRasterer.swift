@@ -17,17 +17,19 @@ final class CaptionRasterer: Sendable {
 
     /// Renders the idle (no active word) frame for a line. Returns nil when the
     /// canvas is degenerate.
-    nonisolated func idleRaster(line: CaptionLine, style: CaptionStyle, renderSize: CGSize) -> TitleRaster? {
+    nonisolated func idleRaster(line: CaptionLine, style: CaptionStyle, renderSize: CGSize,
+                                pixelScale: CGFloat = 1) -> TitleRaster? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let request = TitleRasterRequest(
             lineID: line.id,
             styleHash: style.rasterHash,
             text: line.text,
             wordHighlightIndex: nil,
-            renderSize: renderSize)
+            renderSize: renderSize,
+            pixelScale: pixelScale)
         return rasterer.rasterWithBounds(for: request) { context, size in
             CaptionDrawing.draw(text: line.text, style: style,
-                                size: size, activeWordIndex: nil, words: line.words,
+                                size: size, pixelScale: pixelScale, activeWordIndex: nil, words: line.words,
                                 into: context)
         }
     }
@@ -38,7 +40,7 @@ final class CaptionRasterer: Sendable {
     /// raster — the wordIndex alone doesn't capture which substring is now
     /// covered when the words array shifts.
     nonisolated func highlightRaster(line: CaptionLine, style: CaptionStyle, renderSize: CGSize,
-                                     wordIndex: Int) -> TitleRaster? {
+                                     pixelScale: CGFloat = 1, wordIndex: Int) -> TitleRaster? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let request = TitleRasterRequest(
             lineID: line.id,
@@ -46,10 +48,11 @@ final class CaptionRasterer: Sendable {
             text: line.text,
             wordHighlightIndex: wordIndex,
             wordsDigest: Self.wordsDigest(line.words),
-            renderSize: renderSize)
+            renderSize: renderSize,
+            pixelScale: pixelScale)
         return rasterer.rasterWithBounds(for: request) { context, size in
             CaptionDrawing.draw(text: line.text, style: style,
-                                size: size, activeWordIndex: wordIndex, words: line.words,
+                                size: size, pixelScale: pixelScale, activeWordIndex: wordIndex, words: line.words,
                                 into: context)
         }
     }
@@ -83,11 +86,12 @@ nonisolated enum CaptionDrawing {
 
     /// Lays out `text` into a single line using Core Text and draws shadow → pill
     /// → stroke → fill, applying the active-word recolour if `activeWordIndex`
-    /// is non-nil. Returns the full drawn bounds and the glyph/text bounds in
+    /// is non-nil. `style` and `size` are in output pixels; `pixelScale` is how
+    /// many of those make one canvas pixel. Returns the full drawn bounds and the glyph/text bounds in
     /// canvas (bottom-left origin) coordinates. The closure's context has
     /// already been y-flipped.
     @discardableResult
-    static func draw(text: String, style: CaptionStyle, size: CGSize,
+    static func draw(text: String, style: CaptionStyle, size: CGSize, pixelScale: CGFloat = 1,
                      activeWordIndex: Int?, words: [WordTiming]?,
                      into context: CGContext) -> TitleRasterBounds {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -99,7 +103,7 @@ nonisolated enum CaptionDrawing {
                                           activeWordIndex: activeWordIndex,
                                           words: words)
         // Wrap inside a horizontal box that respects pill padding.
-        let maxWidth = max(64, size.width - CGFloat(style.pill.paddingX) * 2 - 32)
+        let maxWidth = max(64 * pixelScale, size.width - CGFloat(style.pill.paddingX) * 2 - 32 * pixelScale)
         let framesetter = CTFramesetterCreateWithAttributedString(attributed)
         let frameSize = CTFramesetterSuggestFrameSizeWithConstraints(
             framesetter, CFRange(location: 0, length: 0), nil,
