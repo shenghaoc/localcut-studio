@@ -6,7 +6,7 @@
 ## Goal
 
 A single, snapshotted view of "what this Mac can do" — chip family, unified-memory
-size, hardware encoder count — so every accelerated feature reaches the same answer
+size, hardware encoder — so every accelerated feature reaches the same answer
 from the same probe. The browser-editor's P8/P26 tiers map a WebGPU adapter +
 `navigator.deviceMemory` + encoder counts to "baseline / accelerated / pro"; the
 native equivalent reads the same shape of information out of `sysctl` +
@@ -46,7 +46,7 @@ struct Capabilities: Sendable, Hashable {
 
     let chip: ChipFamily
     let unifiedMemoryBytes: UInt64
-    let videoEncoderCount: Int          // VideoToolbox-reported hardware H.264/HEVC encoders
+    let hasHardwareVideoEncoder: Bool   // VideoToolbox lists a hardware H.264 or HEVC encoder
     let osVersion: OperatingSystemVersion
 
     var unifiedMemoryGiB: Double { Double(unifiedMemoryBytes) / (1024 * 1024 * 1024) }
@@ -62,24 +62,40 @@ struct Capabilities: Sendable, Hashable {
 
 - **Chip generation.** macOS 27 runs on Apple silicon only, so there is no
   chip-family split. We map the `hw.model` board string (`Mac14`, `Mac15`, …) to
-  an M-series generation. An unknown board gives 0 and the resolver treats it as
-  baseline rather than guessing high.
+  an M-series generation. A family newer than the newest known one counts as that
+  generation, because a new Mac is never slower than the last. An older or
+  unparsable board gives 0 and the resolver treats it as baseline.
 - **Unified memory.** `sysctlbyname("hw.memsize")` returns the byte count;
   on Apple Silicon all of it is unified GPU-addressable.
-- **Encoder count.** `VTCopyVideoEncoderList(nil, ...)` followed by a
-  per-entry check of `kVTVideoEncoderList_IsHardwareAccelerated`
-  (`VTVideoEncoderList.h` doesn't expose a "hardware only" options-dict
-  key — the hardware flag is a per-encoder property). This is a **rough
-  proxy** for concurrent hardware capacity: the list returns one row per
-  (codec, encoder) implementation, not per concurrent encoder instance.
-  A Mac with one H.264 + HEVC engine reports two hardware rows even
-  though the silicon is one block. For the v1 multi-stream gate
-  (Phase 41 / 45) this proxy is acceptable: baseline Apple Silicon returns 2–3, and Pro/Max/Ultra return more —
-  enough signal to distinguish a single-stream host from a multi-stream
-  one. A future revision can read `kVTVideoEncoderList_InstanceLimit`
-  per encoder for finer-grained capacity gating; the API stays unchanged
-  because the gate consumers (`.simultaneousCaptureStreams(count:)`)
-  speak in stream count, not encoder rows.
+- **Hardware encoder.** `VTCopyVideoEncoderList(nil, ...)` tells whether any
+  H.264 or HEVC encoder has `kVTVideoEncoderList_IsHardwareAccelerated`. The
+  list is **not** a capacity: it has one row per (codec, encoder), so an M5 lists
+  a dozen hardware rows for one media engine.
+  `kVTVideoEncoderList_InstanceLimit` is a Boolean flag, not a number, and no
+  public property reports throughput.
+
+#### Real-time encode budget
+
+`capturePixelRateBudget` is the combined width × height × fps that the encoder is
+sure to sustain:
+
+| Host | Budget | Above it |
+| --- | --- | --- |
+| No hardware H.264 / HEVC encoder | 0 | Recording is refused |
+| Unknown generation (0) | 1080p30 (62 MPx/s) | Recording is refused |
+| M1 and newer | 4K60 (498 MPx/s) | Recording starts with a warning |
+
+On a known chip the budget is a floor, not a measured maximum: many chips do more,
+and refusing would block setups that work, such as a 5K display at 30 fps with a
+1080p webcam (505 MPx/s). If the encoder does fall behind, the dropped-data warning
+says so during the recording.
+
+This is a documented rule, not a probe. Every Apple silicon Mac has at least one
+media engine that encodes 4K60 in real time, and parallel streams share that
+engine, so the budget is one total whatever the number of sources. An M5 measured
+about 580 MPx/s for H.264, for one stream and for three together, and about
+1000 MPx/s for HEVC. The number of sessions the app opens at once
+(`maxVideoEncodeSessions`: 4, or 1 without hardware) is a separate bound.
 
 The snapshot is taken once at editor launch (eager `let current = …` evaluation)
 and never re-probed.
@@ -108,8 +124,7 @@ extension Capabilities {
 The resolver inspects the snapshot for the feature's needs and returns the
 *minimum* of every gate. Each gate that *demotes* the verdict contributes a
 clause to the reason; if the verdict ends at `pro` the reason names every gate
-that cleared (e.g. "Apple Silicon M3; 32 GiB unified memory; 2 hardware
-encoders").
+that cleared (e.g. "Apple Silicon M3; hardware encoder").
 
 Example: `frameInterpolation` resolver
 
@@ -134,14 +149,10 @@ specifies that there ARE per-feature gates, the code names them.
 
 `simultaneousCaptureStreams(count:)` is the only feature that takes a
 parameter; the count is the requested simultaneous capture count (used by
-Phase 41 / 45), checked against `videoEncoderCount`. The v1 surface
-deliberately does NOT take resolution / fps — those concerns belong to
-Phase 41's own per-source preflight (`SCStreamConfiguration` /
-`AVCaptureSession` settings probe). The tier resolver answers "can this Mac
-run N simultaneous streams at all?"; the per-source budget probe answers
-"can it sustain this resolution and fps for that source?". The two compose:
-a host that fails the per-source preflight at 4K60 may still pass at 1080p30,
-so folding resolution into the tier verdict would collapse useful nuance.
+Phase 41 / 45), checked against `maxVideoEncodeSessions`. It deliberately does
+NOT take resolution / fps: the tier answers "can this Mac run N simultaneous
+streams at all?", and the Phase 41 preflight compares the sum over all sources
+with `capturePixelRateBudget`.
 
 ## Forward references
 
@@ -184,7 +195,7 @@ size, `isSupported`) belong to Phase 37's call site.
   enum keeps the resolver in one place and lets the Diagnostics panel iterate
   features generically. Per-feature methods would scatter the gating logic
   across the codebase.
-- **Hard `.baseline` on unknown chips.** Erring low is safer than erring high:
+- **Hard `.baseline` on unrecognised boards.** Erring low is safer than erring high:
   a "thinks it's Pro" misread risks dropped frames during a live capture; a
   "thinks it's baseline" misread costs a creator a few rendered frames per
   second.
@@ -196,10 +207,9 @@ size, `isSupported`) belong to Phase 37's call site.
 
 - `VTCopyVideoEncoderList` semantics change across OS versions; we trap a
   failure and surface zero hardware encoders rather than crashing.
-- `hw.model` mapping is a hard-coded prefix table; a brand-new chip lands as
-  `appleSilicon(generation: 0)` until we update the table — the resolver
-  treats unknown AS chips as baseline, so the failure mode is "feature
-  unavailable until a point release", not "false positive".
+- `hw.model` family numbers have risen by one per generation since `Mac13`. If
+  Apple changes the scheme, an unparsable name lands on generation 0 and the
+  resolver treats it as baseline.
 - A test host without VideoToolbox (CI sandbox, unlikely) reports zero
   encoders; tests assert only that the verdict is *sensible*, not that it
   matches a specific tier.
@@ -207,8 +217,7 @@ size, `isSupported`) belong to Phase 37's call site.
 ## Non-goals
 
 - Runtime re-probing during a session (no thermal / hot-plug handling).
-- Per-codec gating (HEVC vs. AV1 is a separate concern — the encoder count
-  drives the multi-stream gate, not the codec choice).
+- Per-codec gating. Phase 41 picks the codec for each source's frame size.
 - Locale-keyed gates like `SFSpeechRecognizer.supportsOnDeviceRecognition`
   (Phase 29 handles that itself).
 - Persisting the tier into `ProjectDocument` (a project moves between hosts;

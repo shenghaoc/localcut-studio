@@ -253,12 +253,10 @@ actor ProgramSession {
             var encoderConfigs: [UUID: CaptureEncoderConfig] = [:]
             for source in sources {
                 if source.kind.isVideo {
-                    let pixels = (source.width ?? 1920) * (source.height ?? 1080)
-                    let fps = source.frameRate ?? 30
-                    let bitrate = min(80_000_000, max(4_000_000, Int(Double(pixels) * fps * 0.08)))
+                    let encoding = videoEncoding(for: source)
                     encoderConfigs[source.id] = CaptureEncoderConfig(
-                        codec: "h264",
-                        bitrate: bitrate,
+                        codec: encoding.codec.rawValue,
+                        bitrate: encoding.bitrate,
                         fragmentIntervalUs: 2_000_000)
                 } else {
                     encoderConfigs[source.id] = CaptureEncoderConfig(
@@ -303,7 +301,7 @@ actor ProgramSession {
                         source: source,
                         outputURL: dir.appendingPathComponent(source.relativePath),
                         mediaType: .video,
-                        outputSettings: videoOutputSettings(for: source),
+                        outputSettings: videoEncoding(for: source).outputSettings,
                         fragmentInterval: CMTime(value: 2, timescale: 1),
                         sessionStartHostTimeUs: sessionStartHostTimeUs,
                         manifest: manifest)
@@ -612,15 +610,11 @@ actor ProgramSession {
         manifestErrors.removeAll()
     }
 
-    /// Video output settings for a capture source.
-    private func videoOutputSettings(for source: CaptureSourceDescriptor) -> [String: Any] {
-        let width = source.width ?? 1920
-        let height = source.height ?? 1080
-        return [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-        ]
+    private func videoEncoding(for source: CaptureSourceDescriptor) -> CaptureVideoEncoding {
+        CaptureVideoEncoding(
+            width: source.width ?? 1920,
+            height: source.height ?? 1080,
+            frameRate: source.frameRate ?? 30)
     }
 
     private func audioOutputSettings(for source: CaptureSourceDescriptor) -> [String: Any] {

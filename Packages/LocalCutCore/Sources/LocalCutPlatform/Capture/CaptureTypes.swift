@@ -219,3 +219,24 @@ public nonisolated struct CaptureSessionResult: Sendable, Identifiable {
         manifestFinalizationError != nil
     }
 }
+
+public extension Capabilities {
+    /// Checks what the video sources together ask of the encoder. Over the
+    /// budget, a known chip may still keep up, so the result is a warning to
+    /// show. An unknown chip, or one without a hardware encoder, is refused.
+    nonisolated func checkCapturePixelRate(_ pixelRate: Double) throws -> String? {
+        guard hasHardwareVideoEncoder else {
+            throw CaptureEngineError.captureSessionFailed("This Mac has no hardware video encoder.")
+        }
+        guard pixelRate > capturePixelRateBudget else { return nil }
+        let needed = Int((pixelRate / 1_000_000).rounded())
+        let budget = Int((capturePixelRateBudget / 1_000_000).rounded())
+        let advice = "ower the frame rate, record a smaller area, or use fewer video sources."
+        guard chipGeneration > 0 else {
+            throw CaptureEngineError.captureSessionFailed(
+                "These sources need \(needed) MPx/s, but recording on this Mac is limited to \(budget) MPx/s. L\(advice)")
+        }
+        return "These sources need \(needed) MPx/s, more than the \(budget) MPx/s that every Mac can record. "
+            + "If frames drop, l\(advice)"
+    }
+}
