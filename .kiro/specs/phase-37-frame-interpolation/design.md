@@ -4,7 +4,7 @@
 
 ## Goal
 
-Synthesise plausible in-between frames on-device for three uses: (a) smooth slow motion paired with Phase 35 speed ramps (a `synthesize` mode beside `duplicate` / `blend`); (b) fps upconversion at export (24 → 60); (c) optional motion-blur synthesis from the flow field. Honest about cost: time estimate before every run; render-cache-backed; export-only below the high tier; bounded-segment preview on high tier.
+Synthesise plausible in-between frames on-device for three uses: (a) smooth slow motion paired with Phase 35 speed ramps (a `synthesize` mode beside `duplicate` / `blend`); (b) fps upconversion at export (24 → 60); (c) optional motion-blur synthesis from the flow field. Honest about cost: time estimate before every run; cached; export-only below the high tier; bounded-segment preview on high tier.
 
 The browser-editor selects **Practical-RIFE 4.25 lite (MIT)** as an ONNX model on ORT-WebGPU because the web platform has no native frame-interpolation API. The native port does NOT need to vendor a model: **Apple ships frame interpolation as a first-party VideoToolbox API (`VTFrameProcessor`) running on the Neural Engine** — equivalent in role to RIFE, with no licence / provenance / manifest concerns and no model download.
 
@@ -12,7 +12,7 @@ The browser-editor selects **Practical-RIFE 4.25 lite (MIT)** as an ONNX model o
 
 - Phase 35 speed ramps (depends on `synthesize` segment-mode being available).
 - Phase 33 shot boundary detector (interpolation refuses to synthesise across cuts).
-- Render cache (not yet specced) — invalidate cached frames on mode / factor / fps change.
+- A cache for synthesised frames (not yet specced). The app has no render cache; see the [roadmap](../ROADMAP.md).
 - Capability tiers (not yet specced) — gates preview vs export-only behaviour.
 
 ## Approach
@@ -42,7 +42,7 @@ The browser-editor selects **Practical-RIFE 4.25 lite (MIT)** as an ONNX model o
 5. **Time-estimate.** Pre-run estimate from `frames × calibratedMsPerFrame` keyed by chip family + resolution + configuration; surface in the diagnostics panel and the export dialog; aim for ±30 % of actual on fixtures.
 6. **Capacity gating.** `Availability`: `preview-and-export` on high-tier Apple Silicon (M3 Pro / Max / Ultra and newer with the Neural Engine + memory headroom for sustained 1080p); `export-only` on baseline Apple Silicon; `unavailable` when the configuration reports `isSupported == false`.
 7. **Cap factor.** ≤ 4× per frame pair in v1 (covers 24 → 60 and 0.25× slow-mo). The `VTLowLatencyFrameInterpolation` path supports configurable sub-multiples; we drive recursion for non-midpoint instants up to the same cap.
-8. **Render cache.** `RenderCacheKey.interpolationHash` over `{mode, factorCap, targetFps, rampHash, processorConfig, osVersion, motionBlur}`; changes invalidate affected ranges; preview / export and proxy / original modes stay separated. `osVersion` is in the hash so cached frames from a different OS interpolation revision don't get reused.
+8. **Cache of synthesised frames.** Key over the frame itself `{source, both frame times, position between them, output size}` and the settings `{mode, factorCap, targetFps, rampHash, processorConfig, osVersion, motionBlur}`; changes invalidate affected ranges; preview / export and proxy / original modes stay separated. `osVersion` is in the hash so cached frames from a different OS interpolation revision don't get reused.
 9. **Shot guard.** Calls Phase 33's shot detector; a boundary between `F0` and `F1` → refuse (hold or cut) and record the refusal; no `VTFrameProcessor` call.
 
 ## Trade-offs

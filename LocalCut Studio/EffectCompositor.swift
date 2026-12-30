@@ -11,9 +11,6 @@ import LocalCutPlatform
 // MARK: - Layer metadata for the compositor
 
 struct CompositorLayer {
-    /// Originating clip; used as part of the `RenderCache` key so the cached
-    /// post-effect-chain image is invalidated when the clip's effects mutate.
-    let clipID: UUID
     let trackID: CMPersistentTrackID
     let zOrder: Int
     let transform: CGAffineTransform
@@ -23,8 +20,7 @@ struct CompositorLayer {
     let showSkinMask: Bool
     /// The clip's source in-point, used to compute source-local time for keyframe evaluation.
     let clipSourceStart: CMTime
-    /// The piece's range within the source media, used to compute source time
-    /// for the render cache key so repeated source frames hit the same entry.
+    /// The piece's range within the source media.
     let sourceRange: CMTimeRange
     /// The piece's range on the composition timeline, paired with `sourceRange`
     /// to map composition time → source time.
@@ -37,7 +33,7 @@ struct CompositorLayer {
         let tDur = timeRange.duration.seconds
         let sDur = sourceRange.duration.seconds
         let srcSec = sourceRange.start.seconds + (tDur > 0 ? rel.seconds * sDur / tDur : 0)
-        return CMTime(seconds: srcSec, preferredTimescale: RenderCacheKey.normalisedTimescale)
+        return CMTime(seconds: srcSec, preferredTimescale: 1_000_000)
     }
 }
 
@@ -387,8 +383,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         for unit in instruction.units {
             guard let image = renderedImage(for: unit, request: request,
                                             renderSize: renderSize, pixelScale: pixelScale,
-                                            frameRate: instruction.frameRate,
-                                            workingColourSpace: space) else { continue }
+                                            frameRate: instruction.frameRate) else { continue }
             if paddedBackgroundImage != nil {
                 let foregroundCanvas = foregroundResult ?? CIImage(color: .clear)
                     .cropped(to: CGRect(origin: .zero, size: renderSize))
@@ -590,15 +585,13 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         request: AVAsynchronousVideoCompositionRequest,
         renderSize: CGSize,
         pixelScale: CGFloat,
-        frameRate: Double = 24,
-        workingColourSpace: WorkingColourSpace = .sRGB) -> CIImage? {
+        frameRate: Double = 24) -> CIImage? {
 
         switch unit {
         case .layer(let layer):
             return renderedImage(for: layer, request: request,
                                  renderSize: renderSize, pixelScale: pixelScale,
-                                 frameRate: frameRate,
-                                 workingColourSpace: workingColourSpace)
+                                 frameRate: frameRate)
 
         case .colour(let layer):
             return renderedImage(for: layer, renderSize: renderSize)
@@ -606,12 +599,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         case .transition(let outgoing, let incoming, let type, let wipeAngle, let overlap):
             let out = renderedImage(for: outgoing, request: request,
                                     renderSize: renderSize, pixelScale: pixelScale,
-                                    frameRate: frameRate,
-                                    workingColourSpace: workingColourSpace)
+                                    frameRate: frameRate)
             let into = renderedImage(for: incoming, request: request,
                                      renderSize: renderSize, pixelScale: pixelScale,
-                                     frameRate: frameRate,
-                                     workingColourSpace: workingColourSpace)
+                                     frameRate: frameRate)
             // If a source frame is missing, fall back to whichever is available.
             guard let out else { return into }
             guard let into else { return out }
@@ -647,8 +638,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         request: AVAsynchronousVideoCompositionRequest,
         renderSize: CGSize,
         pixelScale: CGFloat,
-        frameRate: Double = 24,
-        workingColourSpace: WorkingColourSpace = .sRGB) -> CIImage? {
+        frameRate: Double = 24) -> CIImage? {
 
         guard let sourceBuffer = request.sourceFrame(byTrackID: layer.trackID) else { return nil }
 
@@ -665,37 +655,17 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
            }),
            case .skinSmooth(let params) = skinSmooth {
             // Debug visualisation: show the skin-tone mask in place of the
-            // smoothed frame. Bypass the cache so a normal preview after a
-            // mask-toggle isn't served the mask image.
+            // smoothed frame.
             if let mask = skinMask(image: image,
                                    warmthBias: params.maskWarmthBias,
                                    luminanceGate: params.maskLuminanceGate) {
                 image = mask
             }
         } else {
-            // Map composition time → source time so the cache key is stable
-            // across repeated source-frame requests (speed ramps, frame
-            // interpolation) and unique per source frame (no collisions
-            // across pieces of the same clip).
-            let usesOutputFrameCadence = layer.effects.contains { effect in
-                if case .grain = effect { return true }
-                return false
-            }
-            let cacheTime = usesOutputFrameCadence ? request.compositionTime : sourceTime
-            let cacheKey: RenderCacheKey? = layer.effects.isEmpty ? nil : {
-                return RenderCacheKey(
-                    clipID: layer.clipID,
-                    effectChainHash: layer.effects.renderCacheHash,
-                    time: cacheTime,
-                    renderSize: renderSize,
-                    frameRate: frameRate,
-                    workingColourSpace: workingColourSpace)
-            }()
             image = applyEffectChain(image, effects: layer.effects,
-                                     cacheKey: cacheKey, at: clipLocalTime,
+                                     at: clipLocalTime,
                                      grainCadenceTime: request.compositionTime,
-                                     frameRate: frameRate,
-                                     workingColourSpace: workingColourSpace)
+                                     frameRate: frameRate)
         }
 
         image = image.transformed(by: layer.transform)
@@ -1324,18 +1294,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     // image byte-for-byte (R5.1 from feature-colour-grading / EffectsTests).
     nonisolated func applyEffectChain(_ image: CIImage,
                                        effects: [Effect],
-                                       cacheKey: RenderCacheKey?,
                                        at time: CMTime = .zero,
                                        grainCadenceTime: CMTime? = nil,
-                                       frameRate: Double = 24,
-                                       workingColourSpace: WorkingColourSpace = .sRGB) -> CIImage {
-        if effects.isEmpty { return image }
-        if let cacheKey, let cached = RenderCache.shared.image(for: cacheKey) {
-            return cached
-        }
-        let sourceExtent = image.extent
+                                       frameRate: Double = 24) -> CIImage {
         var result = image
-        var allEffectsApplied = true
         // Render in canonical pipeline order (colour/LUT → skin → looks) so the
         // output is independent of the order the inspector controls were used.
         for effect in effects.canonicalPipelineOrder() {
@@ -1343,18 +1305,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             case .colourGrade(let grade):
                 result = applyColourGrade(result, grade: grade)
             case .lut(bookmark: let data):
-                if let next = applyLUT(result, bookmarkData: data) {
-                    result = next
-                } else {
-                    // Transient failure (file unreadable) — the `LUTCache`
-                    // retry cool-down decides when to re-attempt. Caching the
-                    // un-LUT'ed image now would freeze that for every later
-                    // request at this key, defeating the retry path.
-                    allEffectsApplied = false
-                }
+                // An unreadable file leaves the image as it is; `LUTCache`
+                // decides when to try again.
+                result = applyLUT(result, bookmarkData: data) ?? result
             case .skinSmooth(let params):
-                // Returning nil here is deterministic (bypass, strength == 0,
-                // kernel unavailable) — safe to cache as-is.
                 result = applySkinSmooth(result, params: params, at: time) ?? result
             case .halation(let params):
                 result = applyHalation(result, params: params, at: time)
@@ -1366,33 +1320,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
                                     frameRate: frameRate)
             }
         }
-        // Materialise into a CGImage-backed CIImage before caching: a lazy
-        // CIImage filter graph would still force `CIContext.render` to
-        // re-evaluate the colour / LUT / skin-smooth kernels on every hit, so
-        // Phase 35 / 37's repeated-frame requests would still pay the work
-        // this cache exists to avoid. Skip caching when an effect failed (see
-        // above) and when the source extent is degenerate.
-        guard let cacheKey, allEffectsApplied,
-              !sourceExtent.isInfinite, !sourceExtent.isNull, !sourceExtent.isEmpty,
-              let materialised = materialise(result, extent: sourceExtent,
-                                            workingColourSpace: workingColourSpace) else {
-            return result
-        }
-        RenderCache.shared.setImage(materialised, for: cacheKey)
-        return materialised
-    }
-
-    /// Forces evaluation of `image` over `extent` by routing it through the
-    /// shared `CIContext`. The returned CIImage is backed by a static CGImage,
-    /// so a later `CIContext.render` only reuploads the texture instead of
-    /// re-running the per-clip kernel chain.
-    nonisolated private func materialise(_ image: CIImage,
-                                         extent: CGRect,
-                                         workingColourSpace: WorkingColourSpace) -> CIImage? {
-        guard let cg = Self.context(for: workingColourSpace).createCGImage(image, from: extent) else {
-            return nil
-        }
-        return CIImage(cgImage: cg)
+        return result
     }
 
     nonisolated private func applyColourGrade(_ image: CIImage, grade: ColourGrade) -> CIImage {

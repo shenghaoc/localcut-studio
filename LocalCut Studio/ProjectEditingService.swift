@@ -109,11 +109,7 @@ final class ProjectEditingService {
         model.performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
             for track in allTracks(in: model) {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
-                let effectsBefore = track.clips[index].effects
                 transform(&track.clips[index])
-                if track.clips[index].effects != effectsBefore {
-                    RenderCache.shared.invalidate(clipID: id)
-                }
                 return
             }
         }
@@ -302,7 +298,6 @@ final class ProjectEditingService {
             model.project.aspect = shouldPreserveCustomAspect
                 ? .custom
                 : ProjectAspect.infer(width: Double(size.width), height: Double(size.height))
-            RenderCache.shared.invalidate(notMatchingRenderSize: size)
             EffectCompositor.purgeCaptionRasterCache()
             model.scheduleRebuild()
         }
@@ -314,7 +309,6 @@ final class ProjectEditingService {
         model.performUndoable("Change Aspect") {
             model.project.aspect = aspect
             model.project.renderSize = size
-            RenderCache.shared.invalidate(notMatchingRenderSize: size)
             EffectCompositor.purgeCaptionRasterCache()
             model.scheduleRebuild()
         }
