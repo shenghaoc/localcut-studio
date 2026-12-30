@@ -206,8 +206,9 @@ fails without it.
   LocalCut Studio itself. Keep these logs out of `project.json`.
 - Never save face points, in a project, a log or Diagnostics.
 - A stream key goes only over HTTPS or to this Mac. Never put it in a project file or
-  a log. If the user asks the app to remember it, it goes in the data-protection
-  Keychain of this device.
+  a log. If the user asks the app to remember it, it goes in the login keychain. Read
+  it only when the Publish panel needs it, because macOS can ask the user first. See
+  [decisions](decisions.md#the-stream-key-is-in-the-login-keychain).
 - Put no secret in source or configuration.
 
 ## Resource lifetime
@@ -221,3 +222,4 @@ fails without it.
 | Pixel buffers and images | Do not keep them after use. |
 | Overlay frame sources | Release them when the preview item changes. |
 | Encoder lease | Return it on success, failure and cancel. |
+| `KeepAwake` | Keep it only while an export, a recording or a Program session runs. A paused recording has none. |

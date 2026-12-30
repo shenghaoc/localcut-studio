@@ -231,6 +231,14 @@ after a scene is deleted.
 The WHIP standard, RFC 9725, requires the wildcard for an ICE restart. The entity
 tag from the server is for other updates.
 
+### The stream key is in the login keychain
+
+The data protection keychain keeps a key on one Mac, but it refuses an app without a
+developer certificate (error -34018). In the login keychain, a key belongs to the build
+that saved it. Another build can replace it, but macOS asks for the password before that
+build can read it. An update of the item does not change its owner, so the app replaces
+it. Each start of a stream saves the key again, for the current build.
+
 ### Publishing uses H.264 only
 
 Each supported service accepts it. WebRTC writes a keyframe only when a receiver asks
