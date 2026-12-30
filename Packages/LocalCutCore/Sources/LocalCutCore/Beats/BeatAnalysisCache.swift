@@ -7,10 +7,8 @@ import Foundation
 /// payload, so a format change can reject stale blobs by bumping `version`.
 public enum BeatAnalysisCache: Sendable {
     private static let magic = Data([0x4C, 0x43, 0x42, 0x54]) // "LCBT"
-    // v2: the tempo-octave correction changed estimator output, so v1 blobs
-    // (which may hold the old half-tempo result) must be rejected and
-    // re-analysed rather than served from the SHA-keyed cache.
-    private static let version: UInt32 = 2
+    // Bump when the detector changes, so its old results are analysed again.
+    private static let version: UInt32 = 3
     public static let fileExtension = "beat"
 
     public static func fileName(for key: String) -> String {
