@@ -6,7 +6,6 @@ on:
       - "**/*.md"
       - "docs/**"
       - ".kiro/**"
-      - ".jules/**"
   push:
     branches:
       - main
