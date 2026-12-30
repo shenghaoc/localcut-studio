@@ -84,12 +84,20 @@ with a supported `bundleFormat`. Classification rejects metadata that does not
 start like a JSON object before reading the rest. It sets no size limit, because
 Save has none either. Panel validation never performs the decode on the main actor.
 
-### Saving
+### Saving, closing, and quitting
 
 - Project writes run one at a time, in request order. Each captures the document
   in one main-actor turn together with `sessionGeneration`. If another project is
   open when a write finishes, the file is complete but the model is left alone:
   no URL, dirty flag, recent item, bundle access, or fingerprint changes.
+- New, Open, Open Recent, closing a window, and quitting wait for a running write
+  before they ask about unsaved changes.
+- `EditorModel.closeDecision(for:)` answers for both `windowShouldClose` and
+  `applicationShouldTerminate`. Quitting needs its own hook because AppKit does
+  not close windows on the way out. A save turns into `.terminateLater`; a failed
+  save, or an edit made while it ran, keeps the app open.
+- Queued renders do not hold up quitting. The queue persists its jobs and
+  recovers them at the next launch.
 
 ### Window state and commands
 

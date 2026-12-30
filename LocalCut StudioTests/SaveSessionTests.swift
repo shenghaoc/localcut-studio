@@ -126,6 +126,27 @@ struct SaveSessionTests {
         }
     }
 
+    @Test("A recording that starts while a save finishes keeps its project")
+    func recordingStartsDuringSave() async throws {
+        try await withTemporaryDirectory { directory in
+            let other = directory.appending(path: "Other.lcstudio")
+            await EditorModel().saveAs(url: other)
+            let model = EditorModel()
+            model.addMarkerAtPlayhead()
+            let (save, _, gate) = await start(.saveAsFlat, model, in: directory)
+            let open = Task { await model.open(url: other) }
+            let new = Task { await model.performNewProjectCommand() }
+            await Task.yield()
+            model.isStartingRecording = true
+            gate.release()
+            await save.value
+            #expect(await !open.value)
+            #expect(await new.value == .actionCancelled)
+            #expect(model.project.markers.count == 1)
+            #expect(model.statusMessage == "Wait for the recording to start before switching projects.")
+        }
+    }
+
     @Test("Edits made while a save runs stay unsaved", arguments: Operation.allCases)
     func editsDuringSave(operation: Operation) async throws {
         try await withTemporaryDirectory { directory in

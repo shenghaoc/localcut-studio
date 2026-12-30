@@ -3,6 +3,21 @@ import AppKit
 import UniformTypeIdentifiers
 import LocalCutCore
 
+/// The user's answer to the unsaved-changes prompt.
+enum UnsavedChangesChoice: Equatable, Sendable {
+    case save(to: URL)
+    case discard
+    case cancel
+}
+
+/// Whether the window may close or the app may quit.
+enum CloseDecision {
+    case proceed
+    case cancel
+    /// A write has to finish first. The task's value says whether to go ahead.
+    case pending(Task<Bool, Never>)
+}
+
 enum EditorCommandOutcome: Equatable, Sendable {
     case completed
     case actionCancelled
@@ -479,6 +494,8 @@ extension EditorModel {
         Task { [weak self] in
             guard let self else { return }
             guard !blockDocumentCommandDuringCloseSave() else { return }
+            // A first Save still running is about to give the project its URL.
+            await documentController.waitForPendingWrites()
             if documentURL != nil {
                 await save()
             } else if let url = runSavePanel() {
@@ -535,49 +552,106 @@ extension EditorModel {
 
     /// If there are unsaved changes, asks whether to save. Returns `true` if the
     /// caller may proceed (saved or discarded) and `false` if the user cancelled.
-    func confirmSaveIfNeeded() async -> Bool {
+    func confirmSaveIfNeeded(
+        prompt: @MainActor (EditorModel) -> UnsavedChangesChoice = { $0.askToSaveChanges() }
+    ) async -> Bool {
         guard !blockDocumentCommandDuringCloseSave() else { return false }
+        // A save that is still running may make the question unnecessary, and it
+        // needs this project's state until it is done.
+        await documentController.waitForPendingWrites()
+        commitCoalescedUndo()
         guard isDirty else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Do you want to save the changes you made to “\(project.name)”?"
-        alert.informativeText = "Your changes will be lost if you don’t save them."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don’t Save")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:        // Save
-            if documentURL != nil {
-                await save()
-                return !isDirty
-            }
-            guard let url = runSavePanel() else { return false }
-            await saveAs(url: url)
+        switch prompt(self) {
+        case .save(let url):
+            await saveChanges(to: url)
             return !isDirty
-        case .alertSecondButtonReturn:       // Don't Save
+        case .discard:
             return true
-        default:                             // Cancel
+        case .cancel:
             return false
         }
     }
 
-    /// Synchronous variant for `windowShouldClose`, which must return a decision
-    /// immediately. Returns `true` if the window may close.
-    func confirmClose(window: NSWindow) -> Bool {
-        confirmClose(window: window, onSaveSucceeded: {})
-    }
-
-    /// Starts an async save when needed. The window bridge supplies the
-    /// completion handoff that replays the close after a successful save.
+    /// Whether the window may close now. When a save has to finish first this
+    /// returns `false`, and `onSaveSucceeded` replays the close afterwards.
     func confirmClose(
         window _: NSWindow,
-        onSaveSucceeded: @escaping @MainActor () -> Void
+        onSaveSucceeded: @escaping @MainActor () -> Void = {}
     ) -> Bool {
-        guard !blockDocumentCommandDuringCloseSave() else { return false }
-        guard !hasActiveRecordingLifecycle else {
-            statusMessage = recordingLifecycleBlockMessage(action: "closing the window")
+        switch closeDecision(for: "closing the window") {
+        case .proceed:
+            return true
+        case .cancel:
+            return false
+        case .pending(let task):
+            Task {
+                if await task.value { onSaveSucceeded() }
+            }
             return false
         }
-        guard isDirty else { return true }
+    }
+
+    /// Decides whether `action` ("closing the window", "quitting") may go ahead,
+    /// asking about unsaved changes when there are any.
+    ///
+    /// AppKit wants an answer at once in both cases, so anything that has to wait
+    /// for a write comes back as `.pending`.
+    func closeDecision(
+        for action: String,
+        prompt: @escaping @MainActor (EditorModel) -> UnsavedChangesChoice = { $0.askToSaveChanges() }
+    ) -> CloseDecision {
+        guard !blockDocumentCommandDuringCloseSave() else { return .cancel }
+        guard !hasActiveRecordingLifecycle else {
+            statusMessage = recordingLifecycleBlockMessage(action: action)
+            return .cancel
+        }
+        guard !documentController.hasPendingWrite else {
+            return .pending(Task {
+                await documentController.waitForPendingWrites()
+                switch closeDecision(for: action, prompt: prompt) {
+                case .proceed: return true
+                case .cancel: return false
+                case .pending(let task): return await task.value
+                }
+            })
+        }
+        commitCoalescedUndo()
+        guard isDirty else { return .proceed }
+        switch prompt(self) {
+        case .save(let url):
+            statusMessage = String(localized: "Saving \(url.lastPathComponent) before \(action)…")
+            closeSaveInProgress = true
+            let revision = mutationRevision
+            return .pending(Task {
+                await saveChanges(to: url)
+                closeSaveInProgress = false
+                guard !hasActiveRecordingLifecycle else {
+                    statusMessage = recordingLifecycleBlockMessage(action: action)
+                    return false
+                }
+                if isDirty, mutationRevision != revision {
+                    statusMessage = String(localized: "The project changed while it was being saved. Save again before \(action).")
+                }
+                return !isDirty
+            })
+        case .discard:
+            return .proceed
+        case .cancel:
+            return .cancel
+        }
+    }
+
+    private func saveChanges(to url: URL) async {
+        if documentURL == nil {
+            await saveAs(url: url)
+        } else {
+            await save()
+        }
+    }
+
+    /// The unsaved-changes alert, followed by the save panel for a project that
+    /// has no file yet. Cancelling the panel cancels the whole action.
+    func askToSaveChanges() -> UnsavedChangesChoice {
         let alert = NSAlert()
         alert.messageText = "Do you want to save the changes you made to “\(project.name)”?"
         alert.informativeText = "Your changes will be lost if you don’t save them."
@@ -585,28 +659,13 @@ extension EditorModel {
         alert.addButton(withTitle: "Don’t Save")
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {
-        case .alertFirstButtonReturn:        // Save
-            guard let url = documentURL ?? runSavePanel() else { return false }
-            closeSaveInProgress = true
-            statusMessage = String(localized: "Saving \(url.lastPathComponent) before closing…")
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if self.documentURL == nil {
-                    await self.saveAs(url: url)
-                } else {
-                    await self.save()
-                }
-                let shouldClose = !self.isDirty
-                self.closeSaveInProgress = false
-                if shouldClose, !self.hasActiveRecordingLifecycle {
-                    onSaveSucceeded()
-                }
-            }
-            return false
-        case .alertSecondButtonReturn:       // Don't Save
-            return true
-        default:                             // Cancel
-            return false
+        case .alertFirstButtonReturn:
+            guard let url = documentURL ?? runSavePanel() else { return .cancel }
+            return .save(to: url)
+        case .alertSecondButtonReturn:
+            return .discard
+        default:
+            return .cancel
         }
     }
 

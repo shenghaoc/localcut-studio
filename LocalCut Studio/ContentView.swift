@@ -9,7 +9,7 @@ import LocalCutCore
 /// appears; cold-launch intents wait for that readiness instead of requiring
 /// a previously opened project file.
 @MainActor
-private enum LocalCutStudioAppState {
+enum LocalCutStudioAppState {
     static let model = EditorModel()
     static let editorRegistry = ActiveEditorRegistry()
     static let appIntentRouter = LocalCutAppIntentRouter(editorRegistry: editorRegistry)
@@ -17,6 +17,8 @@ private enum LocalCutStudioAppState {
 
 @main
 struct LocalCutStudioApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: LocalCutAppDelegate
+
     // The editor owns the single AVPlayer and is the document controller; it lives
     // at app scope so the menu commands and window can share it.
     @State private var model = LocalCutStudioAppState.model
