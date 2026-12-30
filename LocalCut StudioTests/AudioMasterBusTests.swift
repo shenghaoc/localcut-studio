@@ -143,8 +143,7 @@ func activeLoudnessGainChangeSchedulesRebuild() {
     model.project.videoTracks[0].clips = [clip]
     model.beatAnalyses[media.id] = BeatAnalysis(
         tempoBPM: 60,
-        beatTimes: [cm(1)],
-        confidence: 1)
+        beatTimes: [cm(1)])
     model.project.voiceCleanup.loudness.enabled = true
     model.project.voiceCleanup.loudness.appliedGainDB = 3
 
