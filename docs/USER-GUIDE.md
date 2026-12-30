@@ -1,158 +1,183 @@
-# LocalCut Studio User Guide
+# User guide
 
-## WHIP publish
+For a short start, see [First steps](../README.md#first-steps). The keys are in
+[keyboard shortcuts](keyboard-shortcuts.md).
 
-Open Program Mode before publishing. LocalCut streams the live program output:
-the composited program video and the master-bus audio after live inserts. Program
-Mode keeps running while you use other tabs. If publishing fails, fix the cause
-and start publishing again.
+## Media and projects
 
-In the Publish panel:
+Import files with **File ▸ Import…** or the **+** button in the media bin. To add
+a file to the timeline, double-click it, or right-click it and choose **Add to
+Timeline**. It goes to the end of its track.
 
-1. Choose the endpoint type.
-2. Enter the WHIP endpoint URL.
-3. Enter a stream key when the endpoint requires one.
-4. Choose codec, video bitrate, audio bitrate, and best-effort keyframe interval.
-5. Click Start publishing.
+You can save a project in two ways:
 
-The status row shows connecting, live, reconnecting, failed, or ended state.
-Stats show sent bytes, frames, bitrate, and round-trip time when WebRTC reports
-them. Stop publishing sends WHIP DELETE to tear down the server-side resource.
+- A **bundle** (`.lcbundle`) can hold the project and copies of its media. Use it
+  to move a project to another Mac. **Copy imports into bundle**, at the bottom of
+  the media bin, controls whether the next imports are copied.
+- A **project file** (`.lcstudio`) refers to your media where it is. If you move
+  the media, the app asks you to find it again.
 
-The codec picker only exposes codecs supported by the current endpoint and local
-encode probe. H.264 is the default for all endpoints; AV1 stays hidden until the
-host and selected endpoint can both support it. WebRTC's macOS sender API does
-not expose deterministic GOP control, so the keyframe interval is labelled
-best-effort.
+**File ▸ Convert to Bundle…** makes a bundle and keeps the project file.
 
-RTMP-only platforms are not sent to directly. Use a WHIP-to-RTMP gateway such as
-MediaMTX when the destination does not offer WHIP ingest.
+A project from another build of the app may not open. The app then leaves the file as
+it is.
 
-## Stream keys
+The app asks about unsaved changes when you close the window or quit. You cannot do
+either during a recording.
 
-Stream keys are session-only by default. LocalCut keeps the typed key in memory
-so the publish session can start, but project documents and project bundles do
-not include it.
+## Edit
 
-When "Remember on this device" is enabled, LocalCut stores the key in the macOS
-Keychain under the publish endpoint. Turning the option off removes the saved
-key for that endpoint.
+- Click a clip to select it. Drag it to move it. Drag an edge to trim it.
+- **Split** cuts the selected clip at the playhead. **Delete** removes the clip.
+- To add a transition, select a clip that touches the one before it, and press ⌘T.
+- The Inspector shows the controls for the selection, such as opacity, speed,
+  colour, looks and fades.
+- **Project Settings** in the Inspector sets the shape, the frame rate, the colour
+  space and the safe-zone guide. A safe zone is a guide, not a guarantee.
+- The slider above the timeline changes the zoom.
 
-## WebRTC dependency
+The project's frame rate applies to the preview and to exports, whatever the frame rate
+of your clips is.
 
-WHIP requires WebRTC peer connection support. macOS does not provide a native
-framework that can push LocalCut's AVFoundation program feed into WebRTC, so the
-app uses the pinned `webrtc-sdk/Specs` 125.6422.09 Swift package.
+### Slow motion
 
-- Source: `webrtc-sdk/Specs` release 125.6422.09 (M125), the newest published
-  release whose upstream SwiftPM manifest loads without modification. M137 uses
-  `visionOS(.v2)` and M144 uses `visionOS(.v26)`, but both still declare tools
-  5.9, so PackageDescription rejects them even with a newer installed compiler.
-- License: BSD-3-Clause.
-- Size: 60.2 MiB (63.1 MB) as the downloaded archive and roughly 142 MiB
-  extracted across all platform slices; the current universal macOS framework
-  is roughly 39 MiB before release packaging.
-- Worktrees: no setup is required. SwiftPM downloads the checksum-pinned
-  package into its normal shared source/artifact cache.
-- Audio input: LocalCut uses the package's public AVAudioEngine device-module
-  delegate to connect an `AVAudioSourceNode` carrying master-bus PCM. No binary
-  patch, copied private header, bootstrap script, symlink, or submodule is used.
-- WebRTC is a dependency of the `LocalCutPlatform` target only.
+**Smooth Motion** in the **Speed** section adds frames between the ones that the clip
+has. It also helps when the project has a higher frame rate than the clip. Fast motion
+can smear. The preview can skip frames with 4K video, but the export has them all.
 
-## Auto captions
+### Portrait matte
 
-LocalCut can transcribe a clip and turn the speech into captions. This happens on
-your Mac; no audio is sent anywhere.
+**Portrait Matte** in the Inspector separates people from what is behind them.
 
-1. Select a clip with audio on the timeline and open the Captions tab.
-2. Choose the language. Automatic uses the language of the clip's audio track, or
-   the system language when the track has none.
-3. Click Transcribe Selected Clip. The first use of a language may download a
-   speech model from Apple, which needs a network connection. You can cancel at
-   any time.
-4. Review the lines. Clear the checkbox of any line you do not want. The play
-   button moves the playhead to a line.
-5. Click Add Captions. The lines go to a track named "Auto Captions", and one Undo
-   removes them all. If the clip already has auto captions, the new ones replace
-   them, with any changes you made. Captions of other clips stay.
+- **Remove** shows the tracks below the clip.
+- **Replace** shows a colour or another clip. **Place a Clip Behind…** puts the clip on
+  the track below, where you can edit it.
+- **Blur** makes the background soft.
 
-Only the part of the source that the clip uses is transcribed, and the captions
-follow the clip's speed ramp. If you move, trim, or retime the clip before you
-click Add Captions, the captions still fit. Later changes to the clip do not move
-captions that are already on the timeline.
+**Accurate** edges look better, but the preview is slow. The app cannot choose between
+several people.
 
-The languages depend on macOS. macOS 27 includes Mandarin (China mainland and
-Taiwan), Cantonese, English, Japanese, Korean, and the major European languages.
-Styles that highlight the current word also work for Chinese and mixed lines.
+### Face shape
 
-## Exporting OTIO and EDL
+**Face Shape** changes the jaw, eyes, nose and mouth of up to four faces. The effect
+becomes weaker when a face turns away. **Smooth Skin Only on Faces** keeps the smoothing
+of the **Beauty** section away from other things with a similar colour.
 
-LocalCut Studio can export your timeline in two interchange formats for use in
-other editing tools.
+### Smart reframe
 
-### Export Timeline (.otio)
+To make a vertical video from a wide one, set the shape in **Project Settings**, select
+the clip, and choose **Find Subject** in **Smart Reframe**. The preview shows the crop.
+**Apply** adds it as keyframes that you can change. It follows one subject in each shot.
 
-OpenTimelineIO (OTIO) is an open-source timeline interchange format supported by
-Kdenlive, DaVinci Resolve, and other NLEs.
+## Sound and captions
 
-1. Open your project.
-2. File ▸ Export Timeline (.otio)… (or use the menu bar).
-3. Choose a save location and click Save.
+The **Audio** tab has the levels, the voice cleanup and the loudness measurement.
+A measurement needs at least three seconds of sound.
 
-The `.otio` file contains:
-- All video and audio tracks with clips and gaps.
-- Transitions (cross-dissolve → `SMPTE_Dissolve`, others → `Custom_Transition`).
-- Timeline markers.
-- Media file references. When you save a `.lcbundle`, the automatic
-  `project.otio` in the bundle also includes SHA-256 fingerprints for bundled
-  assets.
+The **Captions** tab imports UTF-8 SRT and VTT files, and lets you type captions
+and choose a style. **Export SRT…** saves one track as a file for a video platform. You
+can export a style as an `.lccaption` file and use it in another project.
 
-LocalCut-specific features (effects, keyframes, caption styling, speed curves)
-are preserved under `metadata.localcut` — foreign tools ignore this metadata.
+### Transcribe a clip
 
-### Export EDL (.edl)
+1. Select a clip with sound. In **Auto Captions**, choose the language.
+2. Click **Transcribe Selected Clip**. The first use of a language can need a download
+   from Apple.
+3. Read the lines, and clear the ones that you do not want.
+4. Click **Add Captions**. They go on the "Auto Captions" track.
 
-CMX3600 EDL is a widely-supported cuts-only interchange format.
+If you transcribe the clip again, the new captions replace its earlier ones, with your
+changes. If you move the clip later, its captions do not move.
 
-1. Open your project.
-2. File ▸ Export EDL (.edl)….
-3. If your project has multiple video tracks, choose which track to export.
-4. Choose a save location and click Save.
+### Translate captions
 
-The EDL exports a single video track with:
-- Record timecode starting at `01:00:00:00`.
-- Uppercase alphanumeric reel names (max 8 characters).
-- Straight cuts only — transitions are degraded to cuts with a warning.
-- Up to 999 events per list; larger tracks must be split before export.
+**Translate Captions** adds a second track with the same times. macOS asks before it
+downloads a language. If you change the original, translate again. Captions of two or
+more lines can cover their translation. Then move one of the tracks in its style.
 
-For fractional frame rates (23.976, 29.97), a comment line notes the rate.
+### Drafts for a post
 
-### Converting to AAF or FCPXML
+**Post Drafts** writes titles, hashtags and a Chinese post from the captions and three
+pictures of the video. It needs Apple Intelligence. Copy what you want to use, and check
+the facts. The drafts are not saved.
 
-LocalCut Studio does not export AAF or FCPXML directly. Use the reference
-`otioconvert` tool from the OpenTimelineIO project:
+## Record
+
+Choose **Record ▸ Open Recorder**. Select the sources and a folder, then start.
+macOS asks for permission the first time. After you stop, the clips appear on the
+timeline. The camera is a separate clip, so you can move or remove it.
+
+- **Pause** leaves a gap. **Record ▸ Collapse Recording Gaps** removes the gaps.
+- If the app closes during a recording, look for **Recovered** in the media bin
+  the next time.
+- The **replay buffer** lets you save the last 30 seconds, 60 seconds or 5 minutes
+  during a recording. The clips go in the folder `Replays` in your recordings folder.
+- All video sources together can have as many pixels as 4K at 60 frames per second.
+  Above that, the app gives a warning and records. On a Mac that it does not know, it
+  refuses more than 1080p at 30 frames per second.
+- A screen recording also saves your clicks and scrolling, for automatic zooms. If you
+  record LocalCut Studio itself, it saves the keys that you press too. See
+  [Privacy](../README.md#privacy).
+
+## Export a movie
+
+**File ▸ Export…** makes an H.264 movie in the YouTube 1080p format. For another
+format, open **Tools ▸ Renders**, choose a preset, and add the movie to the queue.
+The app exports one movie at a time, and you can continue to edit. If you quit, the
+queue continues the next time.
+
+If the preset has another shape than the project, the movie gets black bars.
+
+### Chapters
+
+Change markers to chapters in **Tutorial Finishing** in the Inspector. The export then
+contains the chapters. If macOS permits it, a text file next to the movie has the list
+for a YouTube description. If not, use **Export Chapter Sidecar**. YouTube needs at
+least three chapters. The first must start at 00:00, and each must be at least 10
+seconds long. The app does not export a list that breaks these rules.
+
+## Publish a live stream
+
+1. Open **Tools ▸ Program** and start a session. The preview shows the live program
+   until you stop.
+2. Open **Tools ▸ Publish**. Choose the service: Twitch, Cloudflare Stream,
+   MediaMTX or Custom.
+3. Enter the WHIP address, and the stream key if the service needs one.
+4. Choose the video bitrate and the keyframe interval, then start.
+
+The stream has the picture of the live scene as H.264 and the sound of the master bus.
+The panel shows the state of the connection and its statistics. The session continues
+when you open another tab.
+
+The app keeps the stream key in memory. If you select **Remember on this device**,
+it goes in the macOS Keychain. Clear the option to delete it. The app sends a key
+only over HTTPS, or to a server on your Mac.
+
+For a service that accepts only RTMP, use a gateway such as MediaMTX.
+
+## Move a timeline to another editor
+
+**File ▸ Export Timeline (.otio)…** writes an OpenTimelineIO file. It has the
+tracks, clips, gaps, transitions and markers. It refers to your media, so keep the
+media in the same place. A bundle also contains such a file.
+
+**File ▸ Export EDL (.edl)…** writes the cuts of one video track, with up to 999
+events. Transitions become cuts, and there is no sound.
+
+Other editors do not read these items:
+
+- effects, colour, LUTs, position changes and keyframes
+- captions, fades and live-scene layouts
+- portrait mattes, face shapes and added frames
+- a changing speed, which becomes an average speed
+
+The status line shows a warning when something was left out.
+
+For AAF or FCPXML, convert the `.otio` file with the OpenTimelineIO tools:
 
 ```bash
 pip install opentimelineio
-otioconvert your_project.otio output.aaf
-otioconvert your_project.otio output.fcpxml
+otioconvert -i project.otio -o project.fcpxml
 ```
 
-### Warnings
-
-Both exporters may produce warnings for:
-- Clips that collapse to zero frames after frame-boundary snapping.
-- Transitions without an adjacent clip pair.
-- Missing source media references.
-- Non-uniform speed curves (the average ratio is used for the emitted duration).
-
-Warnings appear in the status bar after export.
-
-### What External Tools May Ignore
-
-- Effects, transforms, keyframes, LUTs, and fades.
-- Caption tracks and styling.
-- Volume envelopes.
-- Speed curves (only the average-adjusted duration is emitted).
-- Layout tracks (Program Mode).
-- Media bytes (the `.otio` references files, it does not embed them).
+Each format needs its own OpenTimelineIO plug-in.
