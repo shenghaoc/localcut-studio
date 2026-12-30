@@ -1,6 +1,6 @@
 # Design: Phase 45 — Program Mode (Live Scenes)
 
-> Status: **Proposed**. Target tag: **v0.1.12**.
+> Status: **Draft implementation** (three open items in `tasks.md`). Target tag: **v0.1.12**.
 
 ## Goal
 

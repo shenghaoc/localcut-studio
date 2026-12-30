@@ -8,9 +8,9 @@ A **native macOS** non-linear video editor — the desktop-native port of the br
 
 - Swift 6 + SwiftUI + the Observation framework (no Combine)
 - AVFoundation composition pipeline (`AVMutableComposition` + `AVMutableVideoComposition`)
-- Core Image / Metal for effects (custom `AVVideoCompositing`, upcoming)
+- Core Image / Metal for effects (custom `AVVideoCompositing`)
 - AVKit `AVPlayerView` preview; `AVAssetExportSession` export
-- Target: macOS 26, App Sandbox on; Xcode target **LocalCut Studio**
+- Target: macOS 27 on Apple silicon, App Sandbox on; Xcode target **LocalCut Studio**
 
 ## How it maps from the browser original
 
@@ -33,20 +33,20 @@ This repo uses Kiro steering, specs, and skills. Canonical project intelligence 
 
 Top-level Markdown: [`AGENTS.md`](AGENTS.md) is canonical; [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) redirect to it. User-facing docs are in [`docs/`](docs/).
 
-## Status — v0.1.0 (foundation)
+## Status
 
-**Completed** — [Phase 1: Foundation](.kiro/specs/phase-1-foundation/tasks.md): media import, multi-track timeline (ruler/playhead/zoom), live `AVPlayer` preview from the composition, clip split/delete, per-clip opacity, resolution/fps settings, and `.mov` export with progress.
+There has been no public release yet. Every non-ML phase of the [roadmap](.kiro/specs/ROADMAP.md) has landed, except for the last open items of [Program mode](.kiro/specs/phase-45-program-mode/tasks.md):
 
-**Proposed / active:**
+- **Editing** — multi-track timeline, trim and drag, transitions, keyframes, speed ramps, markers, beat tools.
+- **Picture and sound** — colour grading, look packs, overlays, titles, captions, master bus, voice cleanup.
+- **Recording and publishing** — screen, camera and microphone capture, screencast tools, replay buffer, WHIP.
+- **Projects and export** — documents and bundles, export presets and a render queue, vertical formats, OpenTimelineIO and EDL.
 
-- [Colour grading](.kiro/specs/feature-colour-grading/tasks.md) — Core Image/Metal effect chain via a custom compositor.
-- [Timeline trim & drag](.kiro/specs/feature-timeline-trim-and-drag/tasks.md) — direct-manipulation editing with snapping.
-- [Transitions](.kiro/specs/feature-transitions/tasks.md) — cross-dissolve and wipe.
-- [Project persistence](.kiro/specs/feature-project-persistence/tasks.md) — Codable document, bookmarks, undo/redo.
+**Next:** the phases that use Apple's on-device ML frameworks, starting with [auto captions](.kiro/specs/phase-29-auto-captions/tasks.md). [`AGENTS.md`](AGENTS.md#specs-kirospecs) lists every spec.
 
 ## Build & run
 
-Open `LocalCut Studio.xcodeproj` in Xcode 26, select the **LocalCut Studio** scheme and **My Mac**, and Run. Or:
+Open `LocalCut Studio.xcodeproj` in Xcode 27, select the **LocalCut Studio** scheme and **My Mac**, and Run. Or:
 
 ```sh
 xcodebuild build -project "LocalCut Studio.xcodeproj" -scheme "LocalCut Studio" -destination 'platform=macOS'

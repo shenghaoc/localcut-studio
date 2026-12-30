@@ -21,7 +21,7 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource, @unchecked
     private let frameCount: Int
     private let totalDuration: TimeInterval
 
-    /// CIImage is Sendable in macOS 26+ SDK; the lock provides thread safety.
+    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
         var cacheOrder: [Int] = []

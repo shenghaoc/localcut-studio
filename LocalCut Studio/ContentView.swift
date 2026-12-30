@@ -685,7 +685,7 @@ private struct CollapsedSideRailView: View {
     }
 }
 
-/// The narrow AppKit bridge that remains while the macOS 26 custom file-based
+/// The narrow AppKit bridge that remains while the custom file-based
 /// controller owns asynchronous package saves. It mirrors the edited state,
 /// protects close during recording or an async save, and marks the editor
 /// window ready for App Intent routing. Scene APIs own placement and

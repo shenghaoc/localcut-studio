@@ -39,7 +39,7 @@
 ## Trade-offs
 
 - `lottie-ios` is a third-party dep — see the in-place justification under "Lottie" above; this and `GoogleWebRTC` (Phase 47) are the only non-Apple media deps in the roadmap.
-- Animated AVIF decoding via `ImageIO` requires macOS 13+ and we're on 26 — fine.
+- Animated AVIF decoding via `ImageIO` is available on every supported system.
 - A look preset that references a missing LUT degrades to "neutral colour cube + warning" rather than failing the project load.
 
 ## Risks

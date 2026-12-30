@@ -22,7 +22,7 @@ public nonisolated final class AlphaVideoSource: OverlayFrameSource, @unchecked 
     private let frameStarts: [TimeInterval]
     private let duration: TimeInterval
 
-    /// CIImage is Sendable in macOS 26+ SDK; the lock provides thread safety.
+    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
         var cacheOrder: [Int] = []

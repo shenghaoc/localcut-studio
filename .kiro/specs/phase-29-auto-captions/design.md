@@ -1,6 +1,6 @@
 # Design: Phase 29 — On-Device Auto Captions
 
-> Status: **Proposed**. Target tag: **v0.2.1**. Blocked on macOS 27 leaving beta.
+> Status: **Proposed**. Target tag: **v0.2.1**.
 
 ## Goal
 
@@ -35,7 +35,7 @@ The browser-editor ships Whisper Base / Tiny ONNX via ORT-WASM because the web p
 
 ## Trade-offs
 
-- Apple-provided model only — no BYO Whisper / Core AI custom model. The browser-editor needed Whisper because the web has no ASR API; we don't. We accept Apple's quality on Mandarin / code-switching as the v1 baseline and revisit only if creator feedback says otherwise.
+- Apple-provided model only — no bring-your-own model. The browser-editor needed Whisper because the web has no ASR API; we don't. We accept Apple's quality on Mandarin / code-switching as the v1 baseline and revisit only if creator feedback says otherwise.
 - Word-level timing in Apple Speech is per-segment; Phase 30 karaoke highlight activates at segment granularity.
 
 ## Risks
@@ -49,4 +49,4 @@ The browser-editor ships Whisper Base / Tiny ONNX via ORT-WASM because the web p
 - Speaker diarization.
 - Filler-word removal (follow-up once richer timestamps are available).
 - Streaming live captions.
-- Bundled or downloadable Whisper / Core AI custom models.
+- Bundled or downloadable custom speech models.
