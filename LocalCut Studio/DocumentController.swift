@@ -7,6 +7,31 @@ import LocalCutPlatform
 
 @MainActor
 final class DocumentController {
+    /// The most recently requested project write, while it is unfinished.
+    private var pendingWrite: Task<Void, Never>?
+
+    var hasPendingWrite: Bool { pendingWrite != nil }
+
+    /// Runs project writes one at a time, in the order they were requested, so
+    /// an older snapshot can never land on top of a newer one.
+    func enqueueWrite(_ write: @escaping @MainActor () async -> Void) async {
+        let previous = pendingWrite
+        let task = Task {
+            await previous?.value
+            await write()
+        }
+        pendingWrite = task
+        await task.value
+        if pendingWrite == task { pendingWrite = nil }
+    }
+
+    func waitForPendingWrites() async {
+        while let task = pendingWrite {
+            await task.value
+            if pendingWrite == task { pendingWrite = nil }
+        }
+    }
+
     func newDocument(model: EditorModel) {
         // `releaseSession` already clears media, tracks, overlays, selections,
         // beat/silence state, access tokens, and preview. Only re-apply the
@@ -129,6 +154,8 @@ final class DocumentController {
                     return (data, mismatched)
                 }.value
                 let contents = try ProjectBundle.decode(raw)
+                // A save of the project being replaced still needs its state.
+                await waitForPendingWrites()
                 await load(document: contents.document, from: descriptor.url, bundleURL: descriptor.url,
                            storageKind: .bundle,
                            bundleAccessDidStart: initialAccess,
@@ -140,6 +167,7 @@ final class DocumentController {
                 let fileURL = descriptor.url
                 let data = try await Task.detached { try Data(contentsOf: fileURL) }.value
                 let document = try ProjectDocument(data: data)
+                await waitForPendingWrites()
                 await load(document: document, from: fileURL, bundleURL: nil,
                            storageKind: .singleFile,
                            bundleFingerprints: FingerprintIndex(),

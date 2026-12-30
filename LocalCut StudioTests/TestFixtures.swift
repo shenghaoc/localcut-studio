@@ -292,3 +292,13 @@ func makeAudioFixture(
     success = true
     return url
 }
+
+/// Runs `body` with a fresh directory and removes it afterwards.
+@MainActor
+func withTemporaryDirectory(_ body: (URL) async throws -> Void) async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appending(path: "test-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try await body(directory)
+}

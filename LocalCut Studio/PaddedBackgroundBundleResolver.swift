@@ -66,7 +66,8 @@ enum PaddedBackgroundBundleResolver {
         guard var current = model.project.paddedBackground,
               current.source == .image,
               let bookmark = background?.imageBookmark else { return }
-        current.imageBookmark = bookmark
+        // An image chosen while the save ran already has its own bookmark.
+        if current.imageBookmark == nil { current.imageBookmark = bookmark }
         current.imageBundleRelativePath = nil
         model.project.paddedBackground = current
     }

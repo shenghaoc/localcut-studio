@@ -84,6 +84,13 @@ with a supported `bundleFormat`. Classification rejects project metadata larger
 than 10 MiB before reading or decoding it, while panel validation never performs
 the decode on the main actor.
 
+### Saving
+
+- Project writes run one at a time, in request order. Each captures the document
+  in one main-actor turn together with `sessionGeneration`. If another project is
+  open when a write finishes, the file is complete but the model is left alone:
+  no URL, dirty flag, recent item, bundle access, or fingerprint changes.
+
 ### Window state and commands
 
 - Inspector visibility uses `@SceneStorage("editor.inspectorVisible")` with a

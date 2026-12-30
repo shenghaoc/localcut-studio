@@ -36,6 +36,8 @@
   The selected URL is fully revalidated off the main actor before loading.
 - **R2.6** Dirty state, undo labels/grouping, recording guards, and asynchronous
   save-before-close behaviour must not regress.
+- **R2.7** A write that finishes after another project was opened must not change
+  that project's session.
 
 ## R3 — App Intent editor readiness
 
