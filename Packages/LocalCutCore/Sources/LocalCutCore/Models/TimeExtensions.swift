@@ -83,7 +83,7 @@ extension CGAffineTransform {
 
 /// Lossless `CMTime` representation: a rational `value/timescale` pair so timeline
 /// math round-trips exactly (a `Double` of seconds would not).
-public struct CMTimeCode: Codable, Equatable, Sendable {
+public struct CMTimeCode: Codable, Hashable, Sendable {
     public var value: Int64
     public var timescale: Int32
 
