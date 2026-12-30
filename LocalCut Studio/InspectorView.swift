@@ -240,7 +240,7 @@ struct InspectorView: View {
         Binding(
             get: { model.selectedClip?.preservePitch ?? true },
             set: { newValue in
-                model.updateSelectedClipTimeRemap("Change Pitch Preservation", invalidateVideo: false) {
+                model.updateSelectedClipTimeRemap("Change Pitch Preservation") {
                     $0.preservePitch = newValue
                 }
                 model.commitCoalescedUndo()
@@ -251,7 +251,7 @@ struct InspectorView: View {
         Binding(
             get: { model.selectedClip?.pitchAlgorithm ?? .timeDomain },
             set: { newValue in
-                model.updateSelectedClipTimeRemap("Change Pitch Algorithm", invalidateVideo: false) {
+                model.updateSelectedClipTimeRemap("Change Pitch Algorithm") {
                     $0.pitchAlgorithm = newValue
                 }
                 model.commitCoalescedUndo()

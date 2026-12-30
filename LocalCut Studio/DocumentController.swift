@@ -32,7 +32,6 @@ final class DocumentController {
         model.replacePreviewItem(with: nil)
         for url in model.accessedURLs { url.stopAccessingSecurityScopedResource() }
         model.accessedURLs.removeAll()
-        RenderCache.shared.purge()
         PaddedBackgroundRenderer.purgeCache()
         model.project.mediaItems.removeAll()
         // Clear all tracks to prevent orphaned clips referencing deleted media.

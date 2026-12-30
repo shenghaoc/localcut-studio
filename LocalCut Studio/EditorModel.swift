@@ -588,7 +588,6 @@ final class EditorModel {
                     } else {
                         track.clips[index].effects.append(.colourGrade(grade))
                     }
-                    RenderCache.shared.invalidate(clipID: id)
                     return
                 }
             }
@@ -612,7 +611,6 @@ final class EditorModel {
                     case .skinSmooth, .grain, .halation, .vignette: false
                     }
                 }
-                RenderCache.shared.invalidate(clipID: id)
                 scheduleRebuild()
                 return
             }
@@ -650,7 +648,6 @@ final class EditorModel {
                 // cube — a clip carries one LUT (R1.2).
                 track.clips[index].effects = track.clips[index].effects.replacingLUT(bookmark: bookmark)
                 pruneLUTDisplayNames()
-                RenderCache.shared.invalidate(clipID: id)
                 statusMessage = "Imported LUT \(url.lastPathComponent)."
                 scheduleRebuild()
                 return
@@ -687,7 +684,6 @@ final class EditorModel {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.removingLUT()
                 pruneLUTDisplayNames()
-                RenderCache.shared.invalidate(clipID: id)
                 statusMessage = "Removed LUT."
                 scheduleRebuild()
                 return
@@ -777,21 +773,19 @@ final class EditorModel {
     }
 
     func updateSelectedClipTimeRemap(_ actionName: String = "Adjust Speed",
-                                     invalidateVideo: Bool = true,
                                      _ transform: @escaping (inout Clip) -> Void) {
         guard let id = selectedClipID else { return }
         performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
-            mutateClip(id: id, invalidateVideo: invalidateVideo, transform)
+            mutateClip(id: id, transform)
             self.invalidateProjectedBeatTimesCache()
         }
     }
 
     func updateSelectedClipTimeRemapDiscrete(_ actionName: String,
-                                             invalidateVideo: Bool = true,
                                              _ transform: (inout Clip) -> Void) {
         guard let id = selectedClipID else { return }
         performUndoable(actionName) {
-            mutateClip(id: id, invalidateVideo: invalidateVideo, transform)
+            mutateClip(id: id, transform)
             self.invalidateProjectedBeatTimesCache()
             scheduleRebuild()
         }
@@ -915,10 +909,9 @@ final class EditorModel {
     }
 
     private func mutateClip(id: Clip.ID,
-                            invalidateVideo: Bool,
                             _ transform: (inout Clip) -> Void) {
         guard let (track, index) = trackAndIndex(of: id) else { return }
-        applyRetime(on: track, index: index, invalidateVideo: invalidateVideo, transform)
+        applyRetime(on: track, index: index, transform)
 
         // Linked A/V: a media item carrying both streams is placed as paired
         // clips on sibling tracks (same media + range). Retime the matching clip
@@ -927,7 +920,7 @@ final class EditorModel {
         let edited = track.clips[index]
         if let pairID = pairedClipID(for: edited, ownerKind: track.kind),
            let (pairTrack, pairIndex) = trackAndIndex(of: pairID) {
-            applyRetime(on: pairTrack, index: pairIndex, invalidateVideo: invalidateVideo, transform)
+            applyRetime(on: pairTrack, index: pairIndex, transform)
         }
     }
 
@@ -937,11 +930,7 @@ final class EditorModel {
     /// delta and transitions whose cut is no longer adjacent are dropped.
     private func applyRetime(on track: Track,
                              index: Int,
-                             invalidateVideo: Bool,
                              _ transform: (inout Clip) -> Void) {
-        let speedBefore = track.clips[index].speedCurve
-        let sourceStartBefore = track.clips[index].sourceStart
-        let sourceDurationBefore = track.clips[index].duration
         let outputBefore = track.clips[index].outputDuration
         transform(&track.clips[index])
         track.clips[index].clampTimeRemap()
@@ -949,23 +938,6 @@ final class EditorModel {
         if fabs(outputAfter.seconds - outputBefore.seconds) > 0.0001 {
             rippleDownstream(on: track, after: track.clips[index], by: outputAfter - outputBefore)
             sanitizeTransitions()
-        }
-        if invalidateVideo, track.clips[index].speedCurve != speedBefore {
-            let edited = track.clips[index]
-            if edited.sourceStart == sourceStartBefore,
-               edited.duration == sourceDurationBefore,
-               let localRange = TimeRemapping.affectedSourceRange(
-                before: speedBefore,
-                after: edited.speedCurve,
-                sourceDuration: edited.duration) {
-                RenderCache.shared.invalidate(
-                    clipID: edited.id,
-                    timeRange: CMTimeRange(
-                        start: edited.sourceStart + localRange.start,
-                        duration: localRange.duration))
-            } else {
-                RenderCache.shared.invalidate(clipID: edited.id)
-            }
         }
     }
 
@@ -1037,7 +1009,6 @@ final class EditorModel {
                     } else {
                         track.clips[index].effects.append(.skinSmooth(smooth))
                     }
-                    RenderCache.shared.invalidate(clipID: id)
                     return
                 }
             }
@@ -1064,7 +1035,6 @@ final class EditorModel {
                     smooth.clamp()
                     track.clips[index].effects.append(.skinSmooth(smooth))
                 }
-                RenderCache.shared.invalidate(clipID: id)
                 return
             }
         }
@@ -1203,7 +1173,6 @@ final class EditorModel {
                 smooth.clamp()
                 track.clips[index].effects.append(.skinSmooth(smooth))
             }
-            RenderCache.shared.invalidate(clipID: clipID)
             scheduleRebuild()
             return
         }
@@ -1216,7 +1185,6 @@ final class EditorModel {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects.removeAll { if case .skinSmooth = $0 { return true }; return false }
-                RenderCache.shared.invalidate(clipID: id)
                 scheduleRebuild()
                 return
             }

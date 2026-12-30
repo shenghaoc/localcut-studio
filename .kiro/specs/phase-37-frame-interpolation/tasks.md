@@ -1,6 +1,6 @@
 # Tasks: Phase 37 — Frame Interpolation (VTFrameProcessor)
 
-> Status: **Proposed**. Depends on Phase 35, Phase 33, render cache, capability tiers.
+> Status: **Proposed**. Depends on Phase 35, Phase 33, capability tiers.
 
 ## Engine
 
@@ -22,7 +22,7 @@
 
 ## Cache + shot guard
 
-- [ ] **T4.1** Render-cache key extension with interpolation hash.
+- [ ] **T4.1** Cache of synthesised frames, keyed as in the design.
 - [ ] **T4.2** Invalidate affected ranges on ramp / mode / factor / motion-blur change.
 - [ ] **T4.3** Shot-guard wrapper calling Phase 33 detector.
 
@@ -36,6 +36,6 @@
 
 - [ ] **T6.1** SSIM floor on panning fixture.
 - [ ] **T6.2** Configuration choice at 1080p, 1080 × 1920, 1920 × 1920 and 4K; memory bound at 1080p + 4K.
-- [ ] **T6.3** Render-cache invalidation correctness.
+- [ ] **T6.3** Cache invalidation correctness.
 - [ ] **T6.4** Estimate ±30 % on fixtures.
 - [ ] **T6.5** `xcodebuild` (Debug, macOS) green.

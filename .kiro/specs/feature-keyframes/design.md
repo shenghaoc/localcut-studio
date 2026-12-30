@@ -112,8 +112,8 @@ cleared when a new constant extension would otherwise activate them.
 
 The Phase 32a inspector keeps the static default-strength slider and adds a minimal authoring surface
 for skin-smooth strength: add/update at the selected clip's local playhead time, remove at playhead,
-and previous/next keyframe seek. The controls route through `EditorModel` so undo, render-cache
-invalidation, and preview rebuilds stay in the same path as other skin-smooth edits.
+and previous/next keyframe seek. The controls route through `EditorModel` so undo
+and preview rebuilds stay in the same path as other skin-smooth edits.
 
 ## Codable representation
 
