@@ -403,6 +403,12 @@ final class EditorModel {
     @ObservationIgnored var coalescedUndoBefore: ProjectState?
     @ObservationIgnored var coalescedUndoName: String?
     @ObservationIgnored var coalescedUndoTarget: AnyHashable?
+    /// Whether a text field has focus. Its typing stays one open undo step until
+    /// it loses focus, because the field undoes its own typing: a step committed
+    /// earlier would bring back text that the user has already undone there.
+    @ObservationIgnored var isEditingText = false {
+        didSet { if oldValue, !isEditingText { commitCoalescedUndo() } }
+    }
     /// nonisolated(unsafe) so deinit can cancel from any thread.
     @ObservationIgnored nonisolated(unsafe) var coalescedCommitTask: Task<Void, Never>?
     /// `isDirty` at the start of the current coalesced gesture, restored if the

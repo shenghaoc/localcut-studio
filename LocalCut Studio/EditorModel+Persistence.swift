@@ -343,9 +343,10 @@ extension EditorModel {
     /// move). The `before` snapshot is captured once at the start of the gesture
     /// and a single undo step is committed shortly after the gesture settles.
     /// A change of `name` or `target` ends the previous gesture first, so two
-    /// adjacent gestures never fold into one undo step.
+    /// adjacent gestures never fold into one undo step. Pass `typing` for text
+    /// from a field, which ends when the field loses focus (see `isEditingText`).
     func performCoalescedUndoable(_ name: String, target: AnyHashable?,
-                                  rebuild mode: RebuildMode, mutate: () -> Void) {
+                                  rebuild mode: RebuildMode, typing: Bool = false, mutate: () -> Void) {
         invalidateLoudnessMeasurement()
         if coalescedUndoBefore != nil,
            coalescedUndoName != name || coalescedUndoTarget != target {
@@ -364,7 +365,11 @@ extension EditorModel {
         case .debounced: rebuildDebounced()
         case .skip: break
         }
-        scheduleCoalescedCommit()
+        if typing, isEditingText {
+            coalescedCommitTask?.cancel()
+        } else {
+            scheduleCoalescedCommit()
+        }
     }
 
     private func scheduleCoalescedCommit() {
