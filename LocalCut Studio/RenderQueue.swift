@@ -408,41 +408,19 @@ final class RenderQueue {
             return restoreRetryReservation() ? nil : retryUnavailableMessage
         }
 
-        // Build the composition from the snapshot. The runner reconstructs a
-        // throwaway `Project` from the document so it can reuse
-        // `CompositionBuilder.build(project:)` without touching the editor's
-        // live project. Any per-clip security-scoped access taken during
-        // reconstruction is released via the `accessedSources` defer below;
-        // the queue must not leak access tokens across jobs (R3.4).
-        //
-        // The preset's target dimensions / aspect / frame rate override the
-        // snapshot's render settings, so queuing the Instagram 9:16 preset
-        // against a 1920×1080 project actually renders 1080×1920 — without
-        // this step the UI advertises an aspect that the encode wouldn't
-        // produce (codex P1).
-        //
-        // Source-bookmark resolution is expensive on sleeping drives or
-        // network shares, so the heavy I/O happens off MainActor; only
-        // the `startAccessing` calls and project assembly stay here
-        // (Claude review).
-        let resolved = await Task.detached(priority: .userInitiated) {
-            (
-                media: Self.resolveSourceBookmarks(from: snapshot.media),
-                overlays: Self.resolveOverlayBookmarks(from: snapshot.overlays)
-            )
+        // Load the snapshot into a throwaway `Project`, off the editor's live
+        // one. Looking up the source files can block on a sleeping drive or a
+        // network share, so that part runs off the main actor.
+        let sources = await Task.detached(priority: .userInitiated) {
+            ProjectLoader.resolveSources(of: snapshot, bundleURL: nil)
         }.value
-        let refreshedSnapshot = refreshSourceBookmarks(
-            in: snapshot,
-            jobID: id,
-            resolvedMedia: resolved.media,
-            resolvedOverlays: resolved.overlays)
-        let reconstructed = reconstructProject(from: refreshedSnapshot, applying: preset,
-                                               preResolvedMedia: resolved.media,
-                                               preResolvedOverlays: resolved.overlays)
-        let project = reconstructed.project
-        let heldSources = reconstructed.accessedSources
-        let missingSources = reconstructed.missingBookmarks
-        defer { for url in heldSources { url.stopAccessingSecurityScopedResource() } }
+        storeRefreshedBookmarks(sources, jobID: id)
+        let project = Project()
+        let loaded = ProjectLoader.load(snapshot, sources: sources, bundleURL: nil, into: project)
+        defer { for url in loaded.accessedURLs { url.stopAccessingSecurityScopedResource() } }
+        project.renderSize = preset.targetSize.cgSize
+        if let frameRate = preset.frameRate { project.frameRate = frameRate }
+        let missingSources = loaded.unresolvedMedia.count + loaded.unresolvedOverlays.count
 
         // If any referenced source bookmark didn't resolve, the export would
         // silently render with clips missing. Better to fail the row so the
@@ -1263,61 +1241,6 @@ final class RenderQueue {
 
     // MARK: Helpers
 
-    /// Pre-resolved bookmark result. The URL is resolved off MainActor;
-    // `startAccessing` and `MediaItem` assembly stay on MainActor.
-    private struct ResolvedSource: Sendable {
-        let refID: UUID
-        let url: URL?
-        let refreshedBookmark: Data?
-    }
-
-    /// Resolves every non-empty source-media bookmark to a URL on a background
-    /// thread so sleeping drives or network shares don't stall the UI
-    /// (Claude review). Pure function — no MainActor access.
-    private nonisolated static func resolveSourceBookmarks(
-        from media: [MediaRef]
-    ) -> [ResolvedSource] {
-        media.map { ref in
-            guard !ref.bookmark.isEmpty else {
-                return ResolvedSource(refID: ref.id, url: nil, refreshedBookmark: nil)
-            }
-            var stale = false
-            let url = try? URL(resolvingBookmarkData: ref.bookmark,
-                               options: [.withSecurityScope],
-                               relativeTo: nil,
-                               bookmarkDataIsStale: &stale)
-            let refreshed: Data?
-            if stale, let url {
-                refreshed = refreshBookmark(for: url)
-            } else {
-                refreshed = nil
-            }
-            return ResolvedSource(refID: ref.id, url: url, refreshedBookmark: refreshed)
-        }
-    }
-
-    private nonisolated static func resolveOverlayBookmarks(
-        from overlays: [OverlayClipDoc]
-    ) -> [ResolvedSource] {
-        overlays.map { overlay in
-            guard !overlay.bookmark.isEmpty else {
-                return ResolvedSource(refID: overlay.id, url: nil, refreshedBookmark: nil)
-            }
-            var stale = false
-            let url = try? URL(resolvingBookmarkData: overlay.bookmark,
-                               options: [.withSecurityScope],
-                               relativeTo: nil,
-                               bookmarkDataIsStale: &stale)
-            let refreshed: Data?
-            if stale, let url {
-                refreshed = refreshBookmark(for: url)
-            } else {
-                refreshed = nil
-            }
-            return ResolvedSource(refID: overlay.id, url: url, refreshedBookmark: refreshed)
-        }
-    }
-
     private func resolveBookmark(_ data: Data) -> BookmarkResolution? {
         outputBookmarkResolver(data)
     }
@@ -1328,141 +1251,23 @@ final class RenderQueue {
         persist()
     }
 
-    private func refreshSourceBookmarks(
-        in snapshot: ProjectDocument,
-        jobID: UUID,
-        resolvedMedia: [ResolvedSource],
-        resolvedOverlays: [ResolvedSource]
-    ) -> ProjectDocument {
-        var refreshedSnapshot = snapshot
-        var refreshedByID: [UUID: Data] = [:]
-        for source in resolvedMedia + resolvedOverlays {
-            if let bookmark = source.refreshedBookmark {
-                refreshedByID[source.refID] = bookmark
+    /// Keeps the new bookmark of a source that moved, so a retry finds it.
+    private func storeRefreshedBookmarks(_ sources: ProjectLoader.ResolvedSources, jobID: UUID) {
+        guard let jobIndex = jobs.firstIndex(where: { $0.id == jobID }) else { return }
+        var snapshot = jobs[jobIndex].projectSnapshot
+        for index in snapshot.media.indices {
+            if let bookmark = sources.media[snapshot.media[index].id]?.bookmark {
+                snapshot.media[index].bookmark = bookmark
             }
         }
-        guard !refreshedByID.isEmpty else { return snapshot }
-
-        for index in refreshedSnapshot.media.indices {
-            if let refreshed = refreshedByID[refreshedSnapshot.media[index].id] {
-                refreshedSnapshot.media[index].bookmark = refreshed
+        for index in snapshot.overlays.indices {
+            if let bookmark = sources.overlays[snapshot.overlays[index].id]?.bookmark {
+                snapshot.overlays[index].bookmark = bookmark
             }
         }
-        for index in refreshedSnapshot.overlays.indices {
-            if let refreshed = refreshedByID[refreshedSnapshot.overlays[index].id] {
-                refreshedSnapshot.overlays[index].bookmark = refreshed
-            }
-        }
-        if let jobIndex = jobs.firstIndex(where: { $0.id == jobID }) {
-            jobs[jobIndex].projectSnapshot = refreshedSnapshot
-            persist()
-        }
-        return refreshedSnapshot
-    }
-
-    /// Builds a throwaway `Project` from a Codable snapshot so the queue can
-    /// reuse `CompositionBuilder.build(project:)` without touching the
-    /// editor's live project.
-    ///
-    /// Returns the project, the URLs for which the runner now holds
-    /// security-scoped access (must be stopped at job end — R3.4), and the
-    /// count of source bookmarks that didn't resolve (the caller fails the
-    /// job so missing media is surfaced instead of silently dropped).
-    ///
-    /// `preset.targetSize`, `aspect`, and `frameRate` override the snapshot's
-    /// render settings so a preset-driven render actually produces the
-    /// advertised dimensions even if the project was authored at a different
-    /// canvas size.
-    ///
-    /// `preResolved` carries URLs already resolved off MainActor by
-    /// `resolveSourceBookmarks`; this method only calls
-    /// `startAccessingSecurityScopedResource()` and assembles `MediaItem`s.
-    private func reconstructProject(from doc: ProjectDocument,
-                                    applying preset: ExportPreset,
-                                    preResolvedMedia: [ResolvedSource],
-                                    preResolvedOverlays: [ResolvedSource])
-        -> (project: Project, accessedSources: [URL], missingBookmarks: Int) {
-        let project = Project()
-        project.name = doc.name
-        project.renderSize = preset.targetSize.cgSize
-        project.frameRate = preset.frameRate ?? doc.frameRate
-        project.masterGain = doc.audioBus.masterGain
-        project.trackInputs = doc.audioBus.trackInputs.map(\.trackInput)
-        project.voiceCleanup = doc.audioBus.voiceCleanup
-
-        // Index pre-resolved results by ref ID for O(1) lookup.
-        var resolvedByID: [UUID: URL?] = [:]
-        for r in preResolvedMedia { resolvedByID[r.refID] = r.url }
-        var resolvedOverlayByID: [UUID: URL?] = [:]
-        for r in preResolvedOverlays { resolvedOverlayByID[r.refID] = r.url }
-
-        var rebuilt: [MediaItem] = []
-        var accessed: [URL] = []
-        var missing = 0
-        for ref in doc.media {
-            guard !ref.bookmark.isEmpty else { missing += 1; continue }
-            guard let url = resolvedByID[ref.id] ?? nil else {
-                missing += 1
-                continue
-            }
-            if url.startAccessingSecurityScopedResource() {
-                accessed.append(url)
-            } else {
-                missing += 1
-                continue
-            }
-            let item = MediaItem(url: url, id: ref.id)
-            item.name = ref.displayName
-            item.duration = ref.duration.cmTime.sanitized
-            item.naturalSize = CGSize(width: ref.naturalWidth, height: ref.naturalHeight).sanitized
-            item.preferredTransform = ref.preferredTransform.cgTransform.sanitized
-            item.hasVideo = ref.hasVideo
-            item.hasAudio = ref.hasAudio
-            item.bookmark = ref.bookmark
-            rebuilt.append(item)
-        }
-        project.mediaItems = rebuilt
-
-        project.videoTracks = doc.videoTracks.map { track in
-            let runtime = Track(id: track.id, name: track.name.isEmpty ? "V1" : track.name, kind: .video)
-            runtime.isMuted = track.isMuted
-            runtime.clips = track.clips.map { $0.makeClip() }
-            return runtime
-        }
-        project.audioTracks = doc.audioTracks.map { track in
-            let runtime = Track(id: track.id, name: track.name.isEmpty ? "A1" : track.name, kind: .audio)
-            runtime.isMuted = track.isMuted
-            runtime.clips = track.clips.map { $0.makeClip() }
-            return runtime
-        }
-        if project.videoTracks.isEmpty { project.videoTracks = [Track(name: "V1", kind: .video)] }
-        if project.audioTracks.isEmpty { project.audioTracks = [Track(name: "A1", kind: .audio)] }
-
-        project.captionTracks = doc.captionTracks.map { $0.makeTrack() }
-        project.overlays = doc.overlays.map { $0.makeOverlayClip() }
-        project.callouts = doc.callouts
-        project.paddedBackground = doc.paddedBackground
-        for overlay in doc.overlays {
-            if let path = overlay.bundleRelativePath,
-               ProjectBundleLayout.isSafeAssetRelativePath(path) {
-                project.overlayBundlePaths[overlay.id] = path
-            }
-            guard !overlay.bookmark.isEmpty else {
-                missing += 1
-                continue
-            }
-            guard let url = resolvedOverlayByID[overlay.id] ?? nil else {
-                missing += 1
-                continue
-            }
-            if url.startAccessingSecurityScopedResource() {
-                accessed.append(url)
-                project.overlayBookmarks[overlay.id] = overlay.bookmark
-            } else {
-                missing += 1
-            }
-        }
-        return (project, accessed, missing)
+        guard snapshot != jobs[jobIndex].projectSnapshot else { return }
+        jobs[jobIndex].projectSnapshot = snapshot
+        persist()
     }
 
     private func registerOverlaySources(for project: Project) async -> UUID? {
