@@ -34,6 +34,70 @@ struct EffectRenderingTests {
                 && abs(expected.blue - actual.blue) <= 2, "\(actual) instead of \(expected)")
     }
 
+    // MARK: - Animation on a source that doesn't change
+
+
+    /// AVFoundation renders one frame and repeats it for as long as the source
+    /// stays the same, unless the instruction says that it tweens.
+    @Test("A clip with one long source frame still animates", arguments: [
+        ("transform keyframes", 0), ("vignette keyframes", 1), ("skin keyframes", 2), ("grain", 3)])
+    func animatesStillSource(name: String, animation: Int) async throws {
+        let url = try await makeClip(seconds: 2, fps: 1)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ramp = Keyframed<Float>(keyframes: [
+            Keyframe(time: .zero, value: 0), Keyframe(time: time(1), value: 1),
+        ], defaultValue: 0)
+        let project = try await makeProject(of: url) { clip in
+            switch animation {
+            case 0:
+                clip.transformKeyframes = Keyframed(keyframes: [
+                    Keyframe(time: .zero, value: .identity),
+                    Keyframe(time: time(1), value: Transform2D(translateX: 0.5, translateY: 0, scale: 1, rotation: 0)),
+                ], defaultValue: .identity)
+            case 1: clip.effects = [.vignette(VignetteEffect(amount: ramp))]
+            case 2:
+                var skin = SkinSmoothEffect()
+                skin.strength = ramp
+                clip.effects = [.skinSmooth(skin)]
+            default: clip.effects = [.grain(GrainEffect(amount: Keyframed(defaultValue: 0.8)))]
+            }
+        }
+        let built = try #require(try await CompositionBuilder.build(project: project))
+        let instructions = try #require(built.videoComposition?.instructions as? [EffectCompositionInstruction])
+        #expect(instructions.map(\.containsTweening) == [true])
+
+        guard animation != 2 else { return }  // A flat frame shows no smoothing.
+        let rendered = try await frames(of: project).prefix(25)
+        try #require(rendered.count == 25)
+        let distinct = Set(rendered.map(\.bytes)).count
+        #expect(distinct > 15, "\(distinct) different frames in 25")
+    }
+
+    @Test("A clip without animation does not tween")
+    func stillClipDoesNotTween() async throws {
+        let url = try await makeClip(seconds: 1, fps: 1)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let project = try await makeProject(of: url) { clip in
+            clip.effects = [.colourGrade(ColourGrade.neutral), .vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.5)))]
+        }
+        let built = try #require(try await CompositionBuilder.build(project: project))
+        let instructions = try #require(built.videoComposition?.instructions as? [EffectCompositionInstruction])
+        #expect(instructions.map(\.containsTweening) == [false])
+    }
+
+    // MARK: - Frame rate
+
+    @Test("Frames follow the project's frame rate, not the source's", arguments: [
+        (24.0, 60), (29.97, 60), (60, 119)])
+    func projectFrameRate(rate: Double, sourceRate: Int32) async throws {
+        let url = try await makeClip(seconds: 2, fps: sourceRate)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let project = try await makeProject(of: url)
+        project.frameRate = rate
+        let count = try await frames(of: project).count
+        #expect(abs(Double(count) - rate * 2) <= 1, "\(count) frames")
+    }
+
     // MARK: - Rendering
 
     private nonisolated struct Frame: Sendable {
