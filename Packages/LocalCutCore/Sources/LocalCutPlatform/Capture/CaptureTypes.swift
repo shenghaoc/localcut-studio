@@ -63,6 +63,22 @@ public nonisolated struct CaptureSourceOption: Identifiable, Hashable {
     public var height: Int
 }
 
+/// The size, in pixels, of what a content filter captures. ScreenCaptureKit
+/// reports geometry in points but `SCStreamConfiguration` sizes its output in
+/// pixels, so a Retina display needs the point size times its scale.
+public nonisolated struct CapturePixelSize: Hashable, Sendable {
+    public let width: Int
+    public let height: Int
+
+    public init(points: CGSize, pointPixelScale: CGFloat) {
+        let scale = max(1, pointPixelScale)
+        width = max(16, Int((points.width * scale).rounded()))
+        height = max(16, Int((points.height * scale).rounded()))
+    }
+}
+
+/// `width` and `height` are the captured size in pixels. A window's `frame` is
+/// in points, the unit of the mouse locations that the event log maps.
 public nonisolated enum CaptureTarget: Hashable, Sendable {
     case display(displayID: UInt32, width: Int, height: Int)
     case window(windowID: UInt32, title: String, owner: String, width: Int, height: Int, frame: CGRect)
@@ -101,7 +117,9 @@ public nonisolated enum CaptureTarget: Hashable, Sendable {
 
 public nonisolated struct CaptureRegion: Hashable, Sendable {
     public var displayID: UInt32
+    /// In points with a top-left origin, as `SCStreamConfiguration` expects.
     public var sourceRect: CGRect
+    /// The crop's size in pixels.
     public var outputWidth: Int
     public var outputHeight: Int
 
@@ -114,20 +132,22 @@ public nonisolated struct CaptureRegion: Hashable, Sendable {
         let clipped = selectionInScreen.intersection(screenFrame)
         guard clipped.width > 0, clipped.height > 0 else { return nil }
 
-        let pixelScaleX = CGFloat(displayPixelWidth) / max(1, screenFrame.width)
-        let pixelScaleY = CGFloat(displayPixelHeight) / max(1, screenFrame.height)
-        let width = max(16, Int((clipped.width * pixelScaleX).rounded(.down))) & ~1
-        let height = max(16, Int((clipped.height * pixelScaleY).rounded(.down))) & ~1
-        guard width >= 16, height >= 16 else { return nil }
-
-        self.displayID = displayID
-        self.outputWidth = width
-        self.outputHeight = height
-        self.sourceRect = CGRect(
+        // Size the output from the whole-point rectangle that is sampled, so
+        // the crop keeps its aspect ratio.
+        let sourceRect = CGRect(
             x: clipped.minX - screenFrame.minX,
             y: screenFrame.maxY - clipped.maxY,
             width: clipped.width,
-            height: clipped.height).integral
+            height: clipped.height)
+            .integral
+            .intersection(CGRect(origin: .zero, size: screenFrame.size))
+        let pixelScaleX = CGFloat(displayPixelWidth) / max(1, screenFrame.width)
+        let pixelScaleY = CGFloat(displayPixelHeight) / max(1, screenFrame.height)
+
+        self.displayID = displayID
+        self.sourceRect = sourceRect
+        self.outputWidth = max(16, Int((sourceRect.width * pixelScaleX).rounded(.down))) & ~1
+        self.outputHeight = max(16, Int((sourceRect.height * pixelScaleY).rounded(.down))) & ~1
     }
 
     public func applies(to target: CaptureTarget) -> Bool {

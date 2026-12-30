@@ -36,13 +36,8 @@ nonisolated struct ScreencastEventCoordinateMapper {
                 point: screenLocation,
                 screenFrameProvider: screenFrameProvider)
 
-        case .window(_, _, _, let width, let height, let frame):
-            if !frame.isNull, !frame.isEmpty {
-                return normalizedRectPosition(rect: frame, point: screenLocation)
-            }
-            return normalizedWindowPosition(
-                location: locationInWindow,
-                size: CGSize(width: CGFloat(width), height: CGFloat(height)))
+        case .window(_, _, _, _, _, let frame):
+            return normalizedRectPosition(rect: frame, point: screenLocation)
 
         case .application(_, _, _, let displayID, _, _):
             if let region = captureRegion, region.displayID == displayID {
