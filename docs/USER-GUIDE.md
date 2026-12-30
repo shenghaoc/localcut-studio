@@ -3,7 +3,9 @@
 ## WHIP publish
 
 Open Program Mode before publishing. LocalCut streams the live program output:
-the composited program video and the master-bus audio after live inserts.
+the composited program video and the master-bus audio after live inserts. Program
+Mode keeps running while you use other tabs. If publishing fails, fix the cause
+and start publishing again.
 
 In the Publish panel:
 

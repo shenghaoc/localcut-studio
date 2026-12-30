@@ -7,7 +7,7 @@ import LocalCutPlatform
 // MARK: - Program panel state
 
 /// Observable state for the Program Panel. Bridges between the UI and
-/// the `ProgramSession` actor.
+/// the `ProgramSession` actor. Owned by `EditorModel`, so it outlives the view.
 @Observable
 @MainActor
 final class ProgramPanelState {
@@ -21,8 +21,6 @@ final class ProgramPanelState {
     var isRefreshingSources = false
     var isStarting = false
     var isStopping = false
-
-    private var ownsCurrentSession = false
 
     var sources: [CaptureSourceDescriptor] {
         sourceBindings.map(\.descriptor)
@@ -41,20 +39,6 @@ final class ProgramPanelState {
             budgetMax = await budget.maxConcurrent
             updateBudgetReadout()
             await publishEncoderBudget(budget)
-        }
-    }
-
-    func syncSessionState(model: EditorModel, scenes: [SceneDefinition]) {
-        if model.programSession != nil {
-            isRunning = true
-            currentSceneId = currentSceneId ?? scenes.first?.id
-            if statusMessage.isEmpty {
-                statusMessage = "Program session recording."
-            }
-        } else if !isStarting && !isStopping {
-            isRunning = false
-            ownsCurrentSession = false
-            currentSceneId = nil
         }
     }
 
@@ -97,18 +81,26 @@ final class ProgramPanelState {
         }
     }
 
-    func start(model: EditorModel, scenes: [SceneDefinition]) {
-        guard !isRunning, !isStarting else { return }
-        guard model.programSession == nil else {
-            isRunning = true
-            ownsCurrentSession = false
-            currentSceneId = currentSceneId ?? scenes.first?.id
-            statusMessage = "A Program Mode session is already recording."
-            return
-        }
+    /// Starts recording the enabled sources. `rootURL` overrides the user's
+    /// recordings folder.
+    func start(model: EditorModel,
+               scenes: [SceneDefinition],
+               rootURL: URL? = nil,
+               capabilities: Capabilities = .current) {
+        guard !isRunning, !isStarting, !isStopping, model.programSession == nil else { return }
         let enabledBindings = sourceBindings.filter(\.isEnabled)
         guard !enabledBindings.isEmpty, let first = scenes.first else { return }
-        guard let root = model.resolvedRecordingsFolder(promptIfMissing: true) else {
+        let pixelRate = enabledBindings.map(\.descriptor).filter(\.kind.isVideo).reduce(0.0) {
+            $0 + Double(($1.width ?? 1920) * ($1.height ?? 1080)) * ($1.frameRate ?? 30)
+        }
+        let encoderWarning: String?
+        do {
+            encoderWarning = try capabilities.checkCapturePixelRate(pixelRate)
+        } catch {
+            statusMessage = error.localizedDescription
+            return
+        }
+        guard let root = rootURL ?? model.resolvedRecordingsFolder(promptIfMissing: true) else {
             statusMessage = "Choose a recordings folder before starting Program Mode."
             return
         }
@@ -117,22 +109,12 @@ final class ProgramPanelState {
         let initialScenes = scenes
         let renderSize = model.project.renderSize
         model.programSession = programSession
-        ownsCurrentSession = true
         isStarting = true
         currentSceneId = first.id
         statusMessage = "Starting Program Mode…"
         Task { [weak self, weak model] in
             defer { self?.isStarting = false }
-            guard let self else {
-                // Panel was dismissed before session started — clean up the
-                // session reference so future panels don't see a stale session.
-                model?.programSession = nil
-                return
-            }
-            guard let model else {
-                self.ownsCurrentSession = false
-                return
-            }
+            guard let self, let model else { return }
             do {
                 try await programSession.start(
                     captureSources: captureSources,
@@ -140,24 +122,20 @@ final class ProgramPanelState {
                     renderSize: renderSize,
                     onCaptureFailure: { [weak self, weak model] result, message in
                         guard let self, let model else { return }
-                        // Strong captures from guard-let: critical cleanup
-                        // (stopWhipPublish, landing) must complete even if the
-                        // panel is dismissed during the failure path.
+                        // Strong captures from guard-let: cleanup and landing
+                        // must complete even if the window closes meanwhile.
                         Task { @MainActor [self, model] in
+                            // The document may have moved on; its recording stays
+                            // on disk and must not land in another project.
+                            guard model.programSession === programSession else { return }
                             await model.stopWhipPublish()
                             self.isRunning = false
                             self.isStarting = false
                             self.isStopping = false
-                            self.ownsCurrentSession = false
                             self.currentSceneId = nil
                             model.programSession = nil
                             if let result {
-                                ProgramLanding.land(result: result, model: model)
-                                if result.writerWarnings.isEmpty {
-                                    self.statusMessage = "\(message) Program session stopped and landed."
-                                } else {
-                                    self.statusMessage = "\(message) Landed with warnings: \(result.writerWarnings.joined(separator: "; "))"
-                                }
+                                self.statusMessage = "\(message) \(Self.land(result, model: model))"
                             } else {
                                 self.statusMessage = message
                             }
@@ -165,12 +143,19 @@ final class ProgramPanelState {
                         }
                     })
                 await publishEncoderBudget(model.encoderBudget)
+                // The document closed while the sources were starting.
+                guard model.programSession === programSession else {
+                    _ = try? await programSession.stop()
+                    await publishEncoderBudget(model.encoderBudget)
+                    return
+                }
                 isRunning = true
-                statusMessage = "Program session recording."
+                statusMessage = ["Program session recording.", encoderWarning]
+                    .compactMap(\.self).joined(separator: " ")
             } catch {
                 await publishEncoderBudget(model.encoderBudget)
+                guard model.programSession === programSession else { return }
                 model.programSession = nil
-                ownsCurrentSession = false
                 isRunning = false
                 currentSceneId = nil
                 statusMessage = error.localizedDescription
@@ -181,28 +166,24 @@ final class ProgramPanelState {
     func stop(model: EditorModel) {
         guard isRunning, !isStopping, let session = model.programSession else { return }
         isStopping = true
-        ownsCurrentSession = false
         isRunning = false
         statusMessage = "Stopping Program Mode…"
-        // model and session are captured strongly to guarantee the critical
-        // stop/landing path completes even if the panel is dismissed.
-        // self is captured weakly for UI state updates only.
+        // model and session are captured strongly so that the stop and landing
+        // complete even if the window closes meanwhile.
         Task { [weak self] in
             defer {
                 self?.isStopping = false
-                model.programSession = nil
-                self?.currentSceneId = nil
+                if model.programSession === session {
+                    model.programSession = nil
+                    self?.currentSceneId = nil
+                }
             }
             do {
                 await model.stopWhipPublish()
                 let result = try await session.stop()
                 await self?.publishEncoderBudget(model.encoderBudget)
-                ProgramLanding.land(result: result, model: model)
-                if result.writerWarnings.isEmpty {
-                    self?.statusMessage = "Program session landed."
-                } else {
-                    self?.statusMessage = "Landed with warnings: \(result.writerWarnings.joined(separator: "; "))"
-                }
+                guard model.programSession === session else { return }
+                self?.statusMessage = Self.land(result, model: model)
             } catch {
                 await self?.publishEncoderBudget(model.encoderBudget)
                 self?.statusMessage = error.localizedDescription
@@ -210,28 +191,36 @@ final class ProgramPanelState {
         }
     }
 
-    /// Tears down an owned session if this panel disappears while recording.
-    /// Non-owning panel instances must not stop another visible panel's session.
-    func teardownIfRunning(budget: EncoderBudget, model: EditorModel) {
-        guard isRunning, ownsCurrentSession, let session = model.programSession else { return }
+    /// Ends the session when its document closes. The recording stays in the
+    /// recordings folder but does not land, because the timeline that it was
+    /// made for is gone.
+    func endForDocumentChange(model: EditorModel) {
+        guard let session = model.programSession else { return }
+        model.programSession = nil
         isRunning = false
-        ownsCurrentSession = false
-        // model and session are captured strongly to guarantee teardown
-        // completes even if the panel is dismissed mid-operation.
-        // self is captured weakly for UI state updates only.
-        Task { [weak self] in
+        currentSceneId = nil
+        statusMessage = "Program session ended with its project. Its files are in the recordings folder."
+        // While the session is starting, `start` sees the change and stops it.
+        guard !isStarting, !isStopping else { return }
+        Task {
+            await model.stopWhipPublish()
             do {
-                await model.stopWhipPublish()
-                let result = try await session.stop()
-                ProgramLanding.land(result: result, model: model)
+                _ = try await session.stop()
             } catch {
-                NSLog("[ProgramPanelState] teardown stop failed: \(error)")
-                self?.statusMessage = "Teardown failed: \(error.localizedDescription)"
+                statusMessage = "Could not end the Program session: \(error.localizedDescription)"
             }
-            await self?.publishEncoderBudget(budget)
-            model.programSession = nil
-            self?.currentSceneId = nil
+            await publishEncoderBudget(model.encoderBudget)
         }
+    }
+
+    /// Lands a finished session and describes what happened.
+    private static func land(_ result: ProgramSessionResult, model: EditorModel) -> String {
+        let landed = ProgramLanding.land(result: result, model: model)
+        let outcome = landed > 0
+            ? "Program session landed."
+            : "The Program session recorded no media."
+        guard !result.writerWarnings.isEmpty else { return outcome }
+        return "\(outcome) Warnings: \(result.writerWarnings.joined(separator: "; "))"
     }
 
     func updateBudgetReadout() {
