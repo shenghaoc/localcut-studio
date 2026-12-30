@@ -115,9 +115,9 @@ actor ProgramSession {
     /// reentrant `start()` calls during the async capture startup phase.
     private var isStarting = false
 
-    /// Guards against a second `stop()` while the first one finishes writers:
+    /// The stop of this session, kept so that a second one gets the same result:
     /// a capture failure and the Stop button can arrive together.
-    private var isStopping = false
+    private var stopTask: Task<ProgramSessionResult, any Error>?
 
     /// The encoder budget shared across the app.
     private let budget: EncoderBudget
@@ -208,6 +208,7 @@ actor ProgramSession {
             throw ProgramSessionError.sessionAlreadyRunning
         }
         isStarting = true
+        stopTask = nil
         let sources = captureSources.map(\.descriptor)
         guard !sources.isEmpty else {
             isStarting = false
@@ -410,14 +411,19 @@ actor ProgramSession {
 
     /// Stops the session, finishes all writers, and returns the result.
     /// ISO track URLs and scene-switch data are included for layout
-    /// track landing.
+    /// track landing. Every later stop gets the same result, so a capture error and
+    /// the user can both stop the session in any order.
     func stop() async throws -> ProgramSessionResult {
-        guard isRunning, !isStopping else {
+        if let stopTask { return try await stopTask.value }
+        guard isRunning else {
             throw ProgramSessionError.cancelled
         }
-        isStopping = true
-        defer { isStopping = false }
+        let task = Task { try await finish() }
+        stopTask = task
+        return try await task.value
+    }
 
+    private func finish() async throws -> ProgramSessionResult {
         guard let sid = sessionID, let dir = sessionURL else {
             throw ProgramSessionError.cancelled
         }
@@ -540,7 +546,7 @@ actor ProgramSession {
     /// user knows the recording is compromised.
     private func handleCaptureStopError(sourceID: UUID, error: Error) {
         NSLog("[ProgramSession] capture stop error for source \(sourceID): \(error)")
-        guard isRunning, !isStopping else { return }
+        guard isRunning, stopTask == nil else { return }
         let failureMessage = ProgramSessionError.captureFailed(error.localizedDescription).errorDescription
             ?? "Program capture failed: \(error.localizedDescription)"
         let handler = onCaptureFailure

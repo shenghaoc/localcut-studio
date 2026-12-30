@@ -60,9 +60,14 @@ final class EditorModel {
     let encoderBudget = EncoderBudget(
         maxConcurrent: Capabilities.current.maxVideoEncodeSessions)
 
-    /// The active Program Mode session. Shared across all ProgramPanel
-    /// instances to enforce the one-session invariant.
+    /// The active Program Mode session. It belongs to the model, not to a
+    /// panel, so it keeps running while the user works in another tab.
     var programSession: ProgramSession?
+
+    /// State behind the Program and Publish panels. Kept here because a panel
+    /// view is destroyed whenever another tab is selected.
+    let programPanel = ProgramPanelState()
+    let publishPanel = PublishPanelState()
 
     /// The active WHIP publish session, if any. At most one publish session
     /// may be active at a time.

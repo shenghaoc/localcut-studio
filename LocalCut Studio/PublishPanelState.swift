@@ -35,6 +35,7 @@ final class PublishPanelState {
     var isWebRTCAvailable: Bool = false
     var isBudgetAvailable: Bool = true
     var isProgramOutputAvailable: Bool = false
+    private var hasLoadedSettings = false
 
     var canStart: Bool {
         !isStarting && !isStopping
@@ -77,7 +78,11 @@ final class PublishPanelState {
         statsPollingTask?.cancel()
     }
 
+    /// Loads the stored endpoint once. Later appearances of the panel keep what
+    /// the user has entered and what a live session is using.
     func loadSettings(from model: EditorModel) {
+        guard !hasLoadedSettings else { return }
+        hasLoadedSettings = true
         endpointType = model.publishSettings.endpointType
         endpointURL = model.publishSettings.endpointURL.isEmpty
             ? endpointType.defaultEndpointURL
@@ -135,20 +140,18 @@ final class PublishPanelState {
 
         Task { [weak self] in
             defer { self?.isStarting = false }
-            guard let self else {
-                // self deallocated before publish started — just return.
-                // We don't stop the session here because startWhipPublish
-                // hasn't been called yet, so there's nothing to clean up.
-                return
-            }
+            guard let self else { return }
             do {
                 try await model.startWhipPublish(config: config)
                 // Observe session state changes instead of assuming Live.
                 observeSessionState(model: model)
                 startStatsPolling(model: model)
+            } catch is CancellationError {
+                // The user stopped before it connected; `stopPublish` reports it.
             } catch {
                 publishState = .failed
                 statusMessage = error.localizedDescription
+                refreshCapability(model: model)
             }
         }
     }
@@ -160,6 +163,11 @@ final class PublishPanelState {
             guard let model, let session = model.whipSession else { return }
             for await state in await session.stateStream {
                 guard !Task.isCancelled else { break }
+                if case .failed = state {
+                    // The session cleaned up after itself; release the model's
+                    // taps too, so that Start works again.
+                    await model.releaseWhipPublish(of: session)
+                }
                 await MainActor.run {
                     switch state {
                     case .idle:
@@ -177,12 +185,17 @@ final class PublishPanelState {
                     case .failed(let message):
                         self?.publishState = .failed
                         self?.statusMessage = message
+                        self?.stats = nil
+                        self?.refreshCapability(model: model)
                     case .ended:
                         self?.publishState = .idle
                         self?.statusMessage = "Publishing stopped."
                         self?.stats = nil
+                        self?.refreshCapability(model: model)
                     }
                 }
+                // Nothing follows a failure, and waiting would keep the editor alive.
+                if case .failed = state { return }
             }
         }
     }
@@ -214,14 +227,13 @@ final class PublishPanelState {
         isStopping = true
         publishState = .ended
         statusMessage = "Stopping…"
-        // model is captured strongly to guarantee the WHIP session is stopped
-        // even if the panel is dismissed. self is captured weakly for UI updates.
         Task { [weak self] in
             defer { self?.isStopping = false }
             await model.stopWhipPublish()
             self?.publishState = .idle
             self?.statusMessage = "Publish ended."
             self?.stats = nil
+            self?.refreshCapability(model: model)
         }
     }
 
