@@ -600,7 +600,7 @@ public struct ClipGeometry: Hashable, Codable, Sendable {
 }
 
 public struct Clip: Identifiable, Hashable, Sendable {
-    public let id = UUID()
+    public let id: UUID
     public var mediaID: UUID
     public var sourceStart: CMTime
     public var duration: CMTime
@@ -658,7 +658,8 @@ public struct Clip: Identifiable, Hashable, Sendable {
             speedCurve: speedCurve)
     }
 
-    public init(mediaID: UUID,
+    public init(id: UUID = UUID(),
+                mediaID: UUID,
                 sourceStart: CMTime,
                 duration: CMTime,
                 timelineStart: CMTime,
@@ -671,6 +672,7 @@ public struct Clip: Identifiable, Hashable, Sendable {
                 speedCurve: Keyframed<Float> = TimeRemapping.identitySpeedCurve,
                 preservePitch: Bool = true,
                 pitchAlgorithm: TimePitchAlgorithm = .timeDomain) {
+        self.id = id
         self.mediaID = mediaID
         self.sourceStart = sourceStart
         self.duration = duration

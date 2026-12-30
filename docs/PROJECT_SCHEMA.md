@@ -46,7 +46,7 @@ The project opens normally. Missing fields receive their defaults:
 | `paddedBackground`, `coverFrame` | `nil` |
 | `sceneDoc` | `SceneDoc()` (empty) |
 
-Per-clip fields (`opacity`, `effects`, `transition`, `geometry`, `volumeEnvelope`, `speedCurve`, `preservePitch`, `pitchAlgorithm`, `transformKeyframes`) also default to safe values.
+Per-clip fields (`id`, which gets a new value, `opacity`, `effects`, `transition`, `geometry`, `volumeEnvelope`, `speedCurve`, `preservePitch`, `pitchAlgorithm`, `transformKeyframes`) also default to safe values.
 
 ### Opening a newer project (schemaVersion > current)
 

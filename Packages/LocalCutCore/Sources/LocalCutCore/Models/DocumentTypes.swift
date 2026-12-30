@@ -476,6 +476,8 @@ public struct TrackDoc: Codable, Equatable, Sendable {
 }
 
 public struct ClipDoc: Codable, Equatable, Sendable {
+    /// Kept so that caption lines still name the clip they came from.
+    public var id: UUID
     public var mediaID: UUID
     public var sourceStart: CMTimeCode
     public var duration: CMTimeCode
@@ -491,7 +493,8 @@ public struct ClipDoc: Codable, Equatable, Sendable {
     /// Phase 43: keyframed transform for zoom-n-pan animation.
     public var transformKeyframes: Keyframed<Transform2D>?
 
-    public init(mediaID: UUID,
+    public init(id: UUID = UUID(),
+                mediaID: UUID,
                 sourceStart: CMTimeCode,
                 duration: CMTimeCode,
                 timelineStart: CMTimeCode,
@@ -504,6 +507,7 @@ public struct ClipDoc: Codable, Equatable, Sendable {
                 preservePitch: Bool? = nil,
                 pitchAlgorithm: TimePitchAlgorithm? = nil,
                 transformKeyframes: Keyframed<Transform2D>? = nil) {
+        self.id = id
         self.mediaID = mediaID
         self.sourceStart = sourceStart
         self.duration = duration
@@ -520,13 +524,14 @@ public struct ClipDoc: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mediaID, sourceStart, duration, timelineStart, opacity, effects,
+        case id, mediaID, sourceStart, duration, timelineStart, opacity, effects,
              geometry, transition, volumeEnvelope, speedCurve, preservePitch,
              pitchAlgorithm, transformKeyframes
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         mediaID = try c.decode(UUID.self, forKey: .mediaID)
         sourceStart = try c.decode(CMTimeCode.self, forKey: .sourceStart)
         duration = try c.decode(CMTimeCode.self, forKey: .duration)
@@ -543,7 +548,8 @@ public struct ClipDoc: Codable, Equatable, Sendable {
     }
 
     public func makeClip() -> Clip {
-        Clip(mediaID: mediaID,
+        Clip(id: id,
+             mediaID: mediaID,
              sourceStart: sourceStart.cmTime,
              duration: duration.cmTime,
              timelineStart: timelineStart.cmTime,
@@ -621,6 +627,7 @@ extension TrackDoc {
 extension ClipDoc {
     public init(clip: Clip) {
         self.init(
+            id: clip.id,
             mediaID: clip.mediaID,
             sourceStart: CMTimeCode(clip.sourceStart),
             duration: CMTimeCode(clip.duration),

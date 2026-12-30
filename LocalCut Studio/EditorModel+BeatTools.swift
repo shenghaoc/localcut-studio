@@ -212,6 +212,7 @@ extension EditorModel {
             }
 
             context.track.clips.replaceSubrange(context.index...context.index, with: pieces)
+            project.assignAutoCaptions(of: clip.id, to: pieces)
             context.track.clips.sort { $0.timelineStart < $1.timelineStart }
             selectedClipID = pieces.first?.id
             selectedTransitionClipID = nil

@@ -22,7 +22,7 @@ import LocalCutPlatform
 ///
 /// - **`nonisolated(unsafe)` overlap** — cleanup handles carry both
 ///   `@ObservationIgnored` and `nonisolated(unsafe)`: `silenceDetectionTask`,
-///   `loudnessTask`, `timeObserver`, `endObserver`, `recordingMonitorTask`,
+///   `autoCaptionTask`, `loudnessTask`, `timeObserver`, `endObserver`, `recordingMonitorTask`,
 ///   `beatAnalysisTask`, `activeOverlaySourceRegistryID`, `coalescedCommitTask`,
 ///   `recordingsFolderAccessURL`, `accessedURLs`, `bundleAccessURL`. The
 ///   `nonisolated(unsafe)` exists for `deinit` access; the `@ObservationIgnored`
@@ -92,6 +92,15 @@ final class EditorModel {
     @ObservationIgnored nonisolated(unsafe) var silenceDetectionTask: Task<Void, Never>?
     /// Incremented on each detection invocation to prevent stale results.
     var silenceDetectionGeneration: Int = 0
+
+    // Auto captions (Phase 29)
+    var autoCaptions = AutoCaptionState()
+    /// In-flight transcription. nonisolated(unsafe) so deinit can cancel it.
+    @ObservationIgnored nonisolated(unsafe) var autoCaptionTask: Task<Void, Never>?
+    /// Identifies the current transcription, so a cancelled one cannot report.
+    @ObservationIgnored var autoCaptionRunID: UUID?
+    /// Injected service; replaced in tests.
+    @ObservationIgnored var clipTranscriber: any ClipTranscribing = SpeechClipTranscriber()
 
     // Playback
     let player = AVPlayer()
@@ -485,6 +494,7 @@ final class EditorModel {
         beatAnalysisTask?.cancel()
         recordingMonitorTask?.cancel()
         silenceDetectionTask?.cancel()
+        autoCaptionTask?.cancel()
         coalescedCommitTask?.cancel()
         loudnessTask?.cancel()
         if let timeObserver { player.removeTimeObserver(timeObserver) }

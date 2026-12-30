@@ -172,6 +172,7 @@ extension EditorModel {
                 }
 
                 // Clip overlaps the silence.
+                var parts: [Clip] = []
                 let overlapStart = max(silenceStart, clipStart)
                 let overlapEnd = min(silenceEnd, clipEnd)
 
@@ -192,7 +193,7 @@ extension EditorModel {
                         clip.volumeEnvelope,
                         slicedTo: CMTimeRange(start: .zero, duration: leftOutputOffset),
                         originalOutputDuration: clip.outputDuration)
-                    newClips.append(left)
+                    parts.append(left)
                 }
 
                 // Right portion (after silence) — shifted left.
@@ -228,8 +229,10 @@ extension EditorModel {
                             .shiftedPreservingBezier(by: rightSourceOffset),
                         preservePitch: clip.preservePitch,
                         pitchAlgorithm: clip.pitchAlgorithm)
-                    newClips.append(right)
+                    parts.append(right)
                 }
+                project.assignAutoCaptions(of: clip.id, to: parts)
+                newClips += parts
             }
             track.clips = newClips
         }
