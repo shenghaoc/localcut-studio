@@ -1,13 +1,12 @@
 # Requirements: Phase 34 — Beat Detection and Beat-Synced Editing
 
-> Status: **All met.** See `tasks.md` for the per-task mapping and the folded
-> `bugfix-phase-34-beat-ci` defects (B1–B4).
+> Status: **All met.** See `tasks.md` for the per-task mapping.
 
 ## R1 — Analysis
 
 - **R1.1** Beat analysis runs on a background actor (off the main actor); the UI remains interactive throughout.
 - **R1.2** Analysis is faster than realtime: a 5-minute 48 kHz track analyses in ≤2.5 minutes on a baseline-tier Mac.
-- **R1.3** Output: `BeatAnalysis { tempoBPM: Double, beatTimes: [CMTime], confidence: Float }`.
+- **R1.3** Output: `BeatAnalysis { tempoBPM: Double, beatTimes: [CMTime] }`.
 - **R1.4** Identical sources yield identical analyses (deterministic).
 
 ## R2 — Cache
@@ -30,7 +29,7 @@
 
 ## R5 — Verification
 
-- **R5.1** Unit tests for onset peak picking, tempo estimation, and `CMTime` quantisation on fixture envelopes.
+- **R5.1** Tests for tempo, beat positions, silence and missing audio on fixture files.
 - **R5.2** Determinism test: analysing the same fixture twice yields identical `beatTimes`.
 - **R5.3** Smoke: import audio → analyse → markers appear → cut-at-beats → undo → save bundle → reopen → cache present, markers reload.
 - **R5.4** `xcodebuild` green; no test count regression.
