@@ -1460,17 +1460,18 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         return (add.outputImage ?? image).cropped(to: image.extent)
     }
 
-    /// Applies edge shading with Core Image's radial vignette. Negative amounts
-    /// invert into a subtle edge lift for faded-stock looks.
+    /// Applies edge shading with Core Image's radial vignette. The radius is a
+    /// fraction of the longer side. Negative amounts invert into a subtle edge
+    /// lift for faded-stock looks.
     nonisolated func applyVignette(_ image: CIImage, params: VignetteEffect, at time: CMTime) -> CIImage {
         let amount = params.amount(at: time)
         guard amount != 0 else { return image }
 
         let maxDimension = Float(max(image.extent.width, image.extent.height))
         let radius = maxDimension * params.radius
-        let intensity = abs(amount) * (1 + params.softness)
 
         if amount < 0 {
+            let intensity = -amount * (1 + params.softness)
             let gradient = CIFilter.radialGradient()
             gradient.center = CGPoint(x: image.extent.midX, y: image.extent.midY)
             let innerRadius = max(0, radius * (1 - params.softness))
@@ -1487,10 +1488,13 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return (composite.outputImage ?? image).cropped(to: image.extent)
         }
 
-        let filter = CIFilter.vignette()
+        // `CIFilter.vignette()` is not usable here: it caps its radius at 2.
+        let filter = CIFilter.vignetteEffect()
         filter.inputImage = image
-        filter.intensity = intensity
+        filter.center = CGPoint(x: image.extent.midX, y: image.extent.midY)
         filter.radius = radius
+        filter.intensity = amount
+        filter.falloff = params.softness
         return (filter.outputImage ?? image).cropped(to: image.extent)
     }
 

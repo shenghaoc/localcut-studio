@@ -108,6 +108,40 @@ struct EffectRenderingTests {
         #expect(built.videoComposition?.frameDuration == CMTime(value: 1001, timescale: 30_000))
     }
 
+    // MARK: - Vignette
+
+    /// Levels on a grey 1080p frame, from 0 to 255.
+    private func vignetteLevels(amount: Float, radius: Float, softness: Float = 0.35) -> (centre: Int, side: Int, corner: Int) {
+        let source = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
+            .cropped(to: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        let effect = VignetteEffect(amount: Keyframed(defaultValue: amount), radius: radius, softness: softness)
+        let image = EffectCompositor().applyVignette(source, params: effect, at: .zero)
+        let context = CIContext()
+        func level(_ x: Int, _ y: Int) -> Int {
+            var pixel = [UInt8](repeating: 0, count: 4)
+            context.render(image, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: x, y: y, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return Int(pixel[0])
+        }
+        return (level(960, 540), level(1680, 540), level(1919, 1079))
+    }
+
+    @Test("A light vignette shades the corners without blacking them out")
+    func lightVignette() {
+        let levels = vignetteLevels(amount: 0.3, radius: 0.65)
+        #expect(abs(levels.centre - 128) <= 2)
+        #expect(levels.corner < 115 && levels.corner > 60, "corner is \(levels.corner)")
+    }
+
+    @Test("The vignette follows its radius")
+    func vignetteRadius() {
+        let small = vignetteLevels(amount: 1, radius: 0.3)
+        let medium = vignetteLevels(amount: 1, radius: 0.65)
+        let large = vignetteLevels(amount: 1, radius: 1.2)
+        #expect(small.side + 20 < medium.side, "\(small.side), \(medium.side)")
+        #expect(medium.side + 10 < large.side, "\(medium.side), \(large.side)")
+    }
+
     // MARK: - Rendering
 
     private nonisolated struct Frame: Sendable {
