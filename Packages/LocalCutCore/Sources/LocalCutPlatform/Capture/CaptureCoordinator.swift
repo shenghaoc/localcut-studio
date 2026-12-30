@@ -27,6 +27,7 @@ public actor CaptureCoordinator {
         /// Callbacks for stream events, stored for resume().
         var onStreamStopped: (@Sendable (Error) -> Void)?
         var onBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)?
+        var onSourceFailed: (@Sendable (CaptureSourceDescriptor, String) -> Void)?
         var onMicrophoneLevel: (@Sendable (Float) -> Void)?
         var onEncodedChunk: (@Sendable (EncodedChunk) -> Void)?
         /// Monotonically increasing chunk counter for unique file names. Incremented
@@ -60,6 +61,7 @@ public actor CaptureCoordinator {
                encoderBudget: EncoderBudget? = nil,
                onStreamStopped: (@Sendable (Error) -> Void)? = nil,
                onBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)? = nil,
+               onSourceFailed: (@Sendable (CaptureSourceDescriptor, String) -> Void)? = nil,
                onMicrophoneLevel: (@Sendable (Float) -> Void)? = nil,
                onEncodedChunk: (@Sendable (EncodedChunk) -> Void)? = nil) async throws -> String? {
         guard state == .idle else { throw CaptureEngineError.alreadyRecording }
@@ -161,6 +163,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -187,6 +190,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -230,6 +234,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -256,6 +261,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -314,6 +320,7 @@ public actor CaptureCoordinator {
                 startRequest: request,
                 onStreamStopped: onStreamStopped,
                 onBackpressure: onBackpressure,
+                onSourceFailed: onSourceFailed,
                 onMicrophoneLevel: onMicrophoneLevel,
                 onEncodedChunk: onEncodedChunk,
                 currentTarget: request.target,
@@ -361,6 +368,7 @@ public actor CaptureCoordinator {
         guard state == .recording || state == .paused, let active = activeSession else {
             throw CaptureEngineError.notRecording
         }
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         state = .stopping
         activeSession = nil
 
@@ -398,7 +406,7 @@ public actor CaptureCoordinator {
                 let sourceID = writer.source.id
                 group.addTask {
                     do {
-                        let ended = try await writer.finish()
+                        let ended = try await writer.finish(at: stopTime)
                         return (sourceID, .success(ended))
                     } catch {
                         return (sourceID, .failure(error))
@@ -435,7 +443,7 @@ public actor CaptureCoordinator {
         if finishErrors.isEmpty, !active.manifestWriteFailed {
             let durationUs = max(
                 0,
-                CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock())) - active.startHostTimeUs)
+                CaptureManifest.microseconds(from: stopTime) - active.startHostTimeUs)
             do {
                 try active.manifest.append(.finalize(CaptureFinalizeRecord(
                     atUs: active.startHostTimeUs + durationUs,
@@ -492,6 +500,7 @@ public actor CaptureCoordinator {
         guard state == .recording, var active = activeSession else {
             throw CaptureEngineError.notRecording
         }
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         state = .pausing
 
         await active.eventLogWriter?.stopMonitoring()
@@ -510,7 +519,7 @@ public actor CaptureCoordinator {
                 let sourceID = writer.source.id
                 group.addTask {
                     do {
-                        let ended = try await writer.finish()
+                        let ended = try await writer.finish(at: stopTime)
                         return (sourceID, .success(ended))
                     } catch {
                         return (sourceID, .failure(error))
@@ -532,7 +541,7 @@ public actor CaptureCoordinator {
         }
 
         // Record the pause event and accumulate finished writers.
-        let pauseHostTimeUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
+        let pauseHostTimeUs = CaptureManifest.microseconds(from: stopTime)
         do {
             try active.manifest.append(.pause(CapturePauseRecord(atUs: pauseHostTimeUs)))
         } catch {
@@ -611,6 +620,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             screenVideoWriter = writer
@@ -635,6 +645,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             screenAudioWriter = writer
@@ -674,6 +685,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             sessions.append(AVCaptureSampleSession(deviceID: webcamDeviceID, mediaType: .video, writer: writer))
@@ -698,6 +710,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             sessions.append(AVCaptureSampleSession(
@@ -836,11 +849,12 @@ public actor CaptureCoordinator {
     }
 
     private static func finishWritersCollectingErrors(_ writers: [ContinuousCaptureWriter]) async -> [String] {
-        await withTaskGroup(of: String?.self) { group in
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
+        return await withTaskGroup(of: String?.self) { group in
             for writer in writers {
                 group.addTask {
                     do {
-                        _ = try await writer.finish()
+                        _ = try await writer.finish(at: stopTime)
                         return nil
                     } catch {
                         return error.localizedDescription
