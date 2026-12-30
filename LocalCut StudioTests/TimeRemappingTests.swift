@@ -72,23 +72,17 @@ private func audioSignature(asset: AVAsset,
         output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: settings)
     }
     guard reader.canAdd(output) else { return (0, 0) }
-    reader.add(output)
-    guard reader.startReading() else { return (0, 0) }
+    let provider = reader.outputProvider(for: output)
+    try reader.start()
 
     var sampleCount = 0
     var peak: Float = 0
-    while let sampleBuffer = output.copyNextSampleBuffer(), sampleCount < 8_192 {
-        guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
-        let byteCount = CMBlockBufferGetDataLength(blockBuffer)
-        var samples = [Int16](repeating: 0, count: byteCount / MemoryLayout<Int16>.size)
-        let status = samples.withUnsafeMutableBytes { rawBuffer -> OSStatus in
-            guard let destination = rawBuffer.baseAddress else { return -1 }
-            return CMBlockBufferCopyDataBytes(blockBuffer,
-                                              atOffset: 0,
-                                              dataLength: byteCount,
-                                              destination: destination)
+    while sampleCount < 8_192, let sampleBuffer = try await provider.next() {
+        let samples: [Int16] = sampleBuffer.withUnsafeSampleBuffer { buffer in
+            guard let blockBuffer = CMSampleBufferGetDataBuffer(buffer),
+                  let data = try? blockBuffer.dataBytes() else { return [] }
+            return data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
         }
-        guard status == noErr else { continue }
         for sample in samples {
             peak = max(peak, abs(Float(sample) / Float(Int16.max)))
         }

@@ -8,7 +8,7 @@ import LocalCutCore
 
 // MARK: - Video Fixture
 
-/// Writes a short solid-colour H.264 `.mov` to a temp file and returns its URL.
+/// Writes a short `.mov`, by default solid-colour H.264, to a temp file and returns its URL.
 ///
 /// - Parameters:
 ///   - seconds: Duration of the generated clip.
@@ -16,13 +16,17 @@ import LocalCutCore
 ///   - size: Frame dimensions (default 64x64). Odd dimensions are rounded down
 ///     to the nearest even number because H.264 rejects odd widths/heights.
 ///   - color: Byte value used to fill every pixel (mid-grey `0x80` by default).
+///   - codec: Video codec. The ProRes codecs keep `draw`'s colours exact.
 ///   - directory: Directory to write into (defaults to the system temp directory).
+///   - draw: Draws every frame, in place of the solid colour.
 func makeVideoFixture(
     seconds: Double,
     fps: Int32 = 30,
     size: CGSize = CGSize(width: 64, height: 64),
     color: UInt8 = 0x80,
-    in directory: URL = FileManager.default.temporaryDirectory
+    codec: AVVideoCodecType = .h264,
+    in directory: URL = FileManager.default.temporaryDirectory,
+    draw: ((CGContext, CGSize) -> Void)? = nil
 ) async throws -> URL {
     let url = directory.appendingPathComponent("test-fixture-\(UUID().uuidString).mov")
     try? FileManager.default.removeItem(at: url)
@@ -35,70 +39,45 @@ func makeVideoFixture(
 
     let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-        AVVideoCodecKey: AVVideoCodecType.h264,
+        AVVideoCodecKey: codec,
         AVVideoWidthKey: w,
         AVVideoHeightKey: h,
+        // Without these the decoder guesses the colours, and not every Mac
+        // guesses the same for preview and export.
+        AVVideoColorPropertiesKey: [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        ],
     ])
-    input.expectsMediaDataInRealTime = false
-    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-        assetWriterInput: input,
-        sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32ARGB,
-            kCVPixelBufferWidthKey as String: w,
-            kCVPixelBufferHeightKey as String: h,
-        ])
-    writer.add(input)
-    try #require(writer.startWriting())
+    let receiver = writer.inputPixelBufferReceiver(
+        for: input,
+        pixelBufferAttributes: CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32ARGB),
+            size: CVImageSize(width: w, height: h)))
+    try writer.start()
     writer.startSession(atSourceTime: .zero)
+    let pool = try #require(receiver.pixelBufferPool)
 
-    guard let pool = adaptor.pixelBufferPool else {
-        throw NSError(domain: "TestFixtures", code: -2,
-                      userInfo: [NSLocalizedDescriptionKey: "pixelBufferPool was nil"])
+    for frame in 0..<Int(seconds * Double(fps)) {
+        let buffer = try pool.makeMutablePixelBuffer()
+        try buffer.withUnsafeBuffer { buffer in
+            CVPixelBufferLockBaseAddress(buffer, [])
+            defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+            let base = try #require(CVPixelBufferGetBaseAddress(buffer))
+            let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+            memset(base, Int32(color), bytesPerRow * CVPixelBufferGetHeight(buffer))
+            guard let draw else { return }
+            let context = try #require(CGContext(
+                data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+                space: CGColorSpace(name: CGColorSpace.itur_709)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
+            draw(context, CGSize(width: w, height: h))
+        }
+        try await receiver.append(CVReadOnlyPixelBuffer(buffer),
+                                  with: CMTime(value: CMTimeValue(frame), timescale: fps))
     }
-
-    let frameCount = Int(seconds * Double(fps))
-    for frame in 0..<frameCount {
-        let readyDeadline = ContinuousClock.now + .seconds(5)
-        while !input.isReadyForMoreMediaData {
-            guard writer.status == .writing else {
-                throw writer.error ?? NSError(domain: "TestFixtures", code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter not in .writing status"])
-            }
-            guard ContinuousClock.now < readyDeadline else {
-                throw NSError(domain: "TestFixtures", code: -4,
-                              userInfo: [NSLocalizedDescriptionKey: "AVAssetWriter input never became ready (5s timeout)"])
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        var pixelBuffer: CVPixelBuffer?
-        let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer)
-        guard status == kCVReturnSuccess, let buffer = pixelBuffer else {
-            throw NSError(domain: "TestFixtures", code: Int(status),
-                          userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferPoolCreatePixelBuffer failed (\(status))"])
-        }
-        let lockStatus = CVPixelBufferLockBaseAddress(buffer, [])
-        guard lockStatus == kCVReturnSuccess else {
-            throw NSError(domain: "TestFixtures", code: Int(lockStatus),
-                          userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferLockBaseAddress failed (\(lockStatus))"])
-        }
-        guard let baseAddress = CVPixelBufferGetBaseAddress(buffer) else {
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            throw NSError(domain: "TestFixtures", code: -5,
-                          userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferGetBaseAddress returned nil at frame \(frame)"])
-        }
-        let actualHeight = CVPixelBufferGetHeight(buffer)
-        memset(baseAddress, Int32(color), CVPixelBufferGetBytesPerRow(buffer) * actualHeight)
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        guard adaptor.append(
-            buffer,
-            withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: fps)
-        ) else {
-            throw writer.error ?? NSError(domain: "TestFixtures", code: -3,
-                        userInfo: [NSLocalizedDescriptionKey: "adaptor.append failed at frame \(frame)"])
-        }
-    }
-
-    input.markAsFinished()
+    receiver.finish()
     await writer.finishWriting()
     try #require(writer.status == .completed)
     success = true
