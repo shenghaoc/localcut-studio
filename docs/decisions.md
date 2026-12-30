@@ -147,6 +147,11 @@ change, there can be thousands, and they must not appear in an export.
 Music Understanding finds the beats. On 26 test files it was right more often than the
 app's own detector. It can miss the tempo of clips shorter than 5 seconds.
 
+### Scopes use a small picture
+
+The scopes read each sampled frame back from the GPU, at most 160 × 90 pixels and 30
+times a second. That is enough to judge the levels and does not slow the preview.
+
 ### Safe zones are data files
 
 Platforms change their layouts. Each change is then an edit to a dated JSON file.
@@ -190,6 +195,22 @@ more. Only a pause starts a new file.
 
 `AVAssetWriter` fixes the frame size at the start. A new source is scaled to that
 size. A retake uses the size of the new source.
+
+### A late frame is dropped, not kept
+
+A screen or a camera cannot wait for the encoder. To keep the frames would use more and
+more memory and could end the whole recording. The app drops them, writes that in the
+manifest and shows a warning.
+
+### A replay can be longer than its setting
+
+A movie must start at a keyframe. The replay starts at the last one before the chosen
+time.
+
+### Keys of other apps are not recorded
+
+That would need the Accessibility permission, and the log could contain passwords. The
+monitors that the app uses give only clicks and scrolling of other apps.
 
 ### The camera is a separate file
 
@@ -287,6 +308,11 @@ dependency, and CI checks its output with the Python library. It writes `Clip.2`
 which readers from before OpenTimelineIO 0.15 cannot open.
 
 ## Interface and build
+
+### GPU use in Diagnostics is an estimate
+
+macOS has no public counter for it. The panel shows the part of the frame time that the
+compositor needs.
 
 ### `PreviewPlayer.hasItem` repeats the player's state
 
