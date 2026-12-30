@@ -16,10 +16,9 @@ public enum CapabilityTier: Int, Comparable, Sendable, Codable {
 
 // MARK: - Feature + verdict
 
-/// Features that consume the capability resolver. The cases are the consumers
-/// listed in `ROADMAP.md` open-infra row P26: frame interpolation (Phase 37),
-/// simultaneous capture streams (Phase 41 + 45), and the Metal effect chain
-/// (feature-colour-grading).
+/// Features that consume the capability resolver. The cases are
+/// frame interpolation, simultaneous capture streams, the Metal effect chain,
+/// and Program Mode.
 public enum CapabilityFeature: Sendable, Hashable {
     case frameInterpolation
     case simultaneousCaptureStreams(count: Int)

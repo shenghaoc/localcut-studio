@@ -13,8 +13,7 @@ extension UTType {
     /// its default when the legacy `.lcstudio` type is also offered.
     /// `NSOpenPanel` validates bundle candidates at its URL boundary because a
     /// runtime type alone does not register the package with Launch Services.
-    /// See `Project Bundles` design § UTType for the Finder/cold-launch
-    /// declaration follow-up.
+    /// See docs/roadmap.md for the open Finder registration.
     static let lcStudioProjectBundle = UTType(
         filenameExtension: ProjectBundleLayout.fileExtension,
         conformingTo: .package) ?? .package

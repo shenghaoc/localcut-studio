@@ -269,7 +269,7 @@ private func makeSkinSmoothKeyframeModel(timelineStart: Double, duration: Double
     return (model, clip.id)
 }
 
-// MARK: - SRT importer (feature-caption-tracks R5.1)
+// MARK: - SRT importer
 
 @Test("SRT: parses a single well-formed cue")
 func srtSingleCue() throws {
@@ -805,7 +805,7 @@ func presetDecodeSurfacesUnderlyingError() throws {
     #expect(error.errorDescription?.contains(reason) == true)
 }
 
-// MARK: - Title rasterer (feature-title-raster T2.1-T2.5)
+// MARK: - Title rasterer
 
 @Test("TitleRasterer: identical requests hit the cache exactly once")
 func titleRastererCacheHit() {
@@ -960,7 +960,7 @@ private func redByte(_ image: CIImage, at point: CGPoint) -> UInt8 {
     return pixel[0]
 }
 
-// MARK: - Caption track rename (feature-caption-tracks R2.6)
+// MARK: - Caption track rename
 
 @MainActor
 @Test("renameCaptionTrack updates the name and is undoable")
@@ -1044,8 +1044,7 @@ struct PhaseThirtySmokeTests {
     /// the composition's duration is truncated to the AV end (1 s) and the
     /// caption disappears half a second early; with the filler inserted, the
     /// composition runs to the caption's true end and a video-composition
-    /// instruction covers the tail interval. Mirrors the limitation that
-    /// `phase-30-animated-captions/design.md` previously documented.
+    /// instruction covers the tail interval.
     @Test("Composition extends past the last AV clip when a caption tail runs longer")
     func compositionExtendsForCaptionTail() async throws {
         let url = try await makeVideoFixture(seconds: 1, size: CGSize(width: 320, height: 180))
