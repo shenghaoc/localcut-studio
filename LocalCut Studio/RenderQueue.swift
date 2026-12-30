@@ -8,35 +8,6 @@ import LocalCutCore
 import LocalCutPlatform
 import LocalCutDomain
 
-// MARK: - Single-shot resume guard
-
-/// Tiny serialised one-shot flag used by the AVAssetWriter pump to call
-/// `continuation.resume()` exactly once. The AVFoundation callback runs on a
-/// serial dispatch queue but the compiler doesn't model that, so the
-/// `@Sendable` closure can't capture a mutable `var`; this class wraps the
-/// state in an unfair lock instead.
-/// `@unchecked Sendable`: single `Bool` flag behind `OSAllocatedUnfairLock`.
-private nonisolated final class ResumeBox: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock<Bool>(initialState: false)
-
-    func tryConsume() -> Bool {
-        lock.withLock { resumed in
-            if resumed { return false }
-            resumed = true
-            return true
-        }
-    }
-}
-
-/// Holds the running voice-cleanup DSP state (gate / compressor envelopes)
-/// across `requestMediaDataWhenReady` callbacks. No lock is needed — unlike
-/// `ResumeBox`, `state` is touched exclusively inside the pump's request block,
-/// which AVFoundation invokes serially on `pumpQueue`, and the box never escapes
-/// that closure. `@unchecked Sendable` documents that confinement.
-private nonisolated final class VoiceCleanupStateBox: @unchecked Sendable {
-    var state = VoiceCleanupProcessorState()
-}
-
 nonisolated struct BookmarkResolution: Equatable, Sendable {
     let url: URL
     let refreshedBookmark: Data?
@@ -104,16 +75,10 @@ final class RenderQueue {
     @ObservationIgnored
     private var cancelInFlightID: UUID?
 
-    /// The currently-running `AVAssetExportSession`, kept so a `cancel(jobID:)`
-    /// can call `.cancelExport()` immediately rather than waiting for the run
-    /// loop to notice the flag.
+    /// The running encode. Cancelling it stops the export at once, without
+    /// waiting for the run loop to notice `cancelInFlightID`.
     @ObservationIgnored
-    private var activeExportSession: AVAssetExportSession?
-
-    /// The currently-running `AVAssetWriter` (fallback path). Same role as
-    /// `activeExportSession`.
-    @ObservationIgnored
-    private var activeWriter: AVAssetWriter?
+    private var activeExport: Task<Void, any Error>?
 
     /// `persistsToDisk: false` keeps every transition in memory only — tests
     /// rely on this so the suite never mutates the user container's
@@ -231,8 +196,7 @@ final class RenderQueue {
             recomputeTotalProgress()
         case .running:
             cancelInFlightID = jobID
-            activeExportSession?.cancelExport()
-            activeWriter?.cancelWriting()
+            activeExport?.cancel()
             // The runner observes the cancel flag and writes the final status.
             log("job \(jobID.uuidString.prefix(8)) cancelling…")
         case .completed, .cancelled, .failed:
@@ -376,8 +340,7 @@ final class RenderQueue {
 
         defer {
             currentJobID = nil
-            activeExportSession = nil
-            activeWriter = nil
+            activeExport = nil
             activeLease = nil
             recomputeTotalProgress()
         }
@@ -413,7 +376,7 @@ final class RenderQueue {
         let didStart = scopedOutputURL.startAccessingSecurityScopedResource()
         defer { if didStart { scopedOutputURL.stopAccessingSecurityScopedResource() } }
 
-        // A mid-encode cancel via `AVAssetExportSession.cancelExport()` leaves
+        // A cancelled `AVAssetExportSession` leaves
         // the partially-written file at the user's path (the writer path cleans
         // up after itself; the session path does not). Replace any partial file
         // with a fresh empty reservation while its file scope is still held.
@@ -569,18 +532,26 @@ final class RenderQueue {
                 }
             }
 
-            if !shouldUseWriter,
-               let presetName = preset.assetExportSessionPresetName {
-                try await exportWithSession(
-                    presetName: presetName, preset: preset,
-                    built: built, outputURL: outputURL, jobID: id,
-                    chapterMarkers: chapterMarkers,
-                    chapterDuration: chapterDuration)
-            } else {
-                try await exportWithWriter(
-                    preset: preset, built: built, outputURL: outputURL, jobID: id,
-                    chapterMarkers: chapterMarkers,
-                    chapterDuration: chapterDuration)
+            if cancelInFlightID == id { throw CancellationError() }
+            let export = Task {
+                if !shouldUseWriter, let presetName = preset.assetExportSessionPresetName {
+                    try await exportWithSession(
+                        presetName: presetName, preset: preset,
+                        built: built, outputURL: outputURL, jobID: id)
+                } else {
+                    try await MovieWriter.write(
+                        built, preset: preset, to: outputURL,
+                        chapterMarkers: chapterMarkers, chapterDuration: chapterDuration,
+                        meter: offlineMeterSink) { fraction in
+                            self.updateProgress(jobID: id, fraction: fraction)
+                        }
+                }
+            }
+            activeExport = export
+            try await withTaskCancellationHandler {
+                try await export.value
+            } onCancel: {
+                export.cancel()
             }
             didFinishEncoding = true
             guard await preserveCompletedOutput(
@@ -639,7 +610,7 @@ final class RenderQueue {
                    startWall: startWall)
         } catch {
             await releaseActiveLease()
-            // `AVAssetExportSession.cancelExport()` makes the awaited export
+            // A cancelled `AVAssetExportSession` can make the awaited export
             // throw a generic error, not `CancellationError`. If a cancel is
             // in flight for this job, treat any failure as the cancellation
             // it actually is so the row doesn't persist as `.failed` (codex P2).
@@ -819,26 +790,13 @@ final class RenderQueue {
 
     private func exportWithSession(presetName: String, preset: ExportPreset,
                                    built: BuiltComposition, outputURL: URL,
-                                   jobID: UUID,
-                                   chapterMarkers: [TimelineMarker] = [],
-                                   chapterDuration: CMTime = .zero) async throws {
+                                   jobID: UUID) async throws {
         guard let session = AVAssetExportSession(asset: built.composition,
                                                  presetName: presetName) else {
             throw RenderQueueError.exportSessionCreationFailed
         }
         session.videoComposition = built.videoComposition
         session.audioMix = built.audioMix
-        if !chapterMarkers.isEmpty {
-            let chapterItems = ChapterExporter.chapterMetadataItems(
-                from: chapterMarkers,
-                projectDuration: chapterDuration)
-                .filter { $0.duration.isValid && $0.duration > .zero }
-            if !chapterItems.isEmpty {
-                session.metadata = (session.metadata ?? []) + chapterItems
-            }
-        }
-        activeExportSession = session
-
         let progressTask = Task { [weak self] in
             for await state in session.states(updateInterval: 0.25) {
                 if case .exporting(let progress) = state {
@@ -851,346 +809,6 @@ final class RenderQueue {
         defer { progressTask.cancel() }
 
         try await session.export(to: outputURL, as: preset.containerType)
-    }
-
-    // MARK: AVAssetWriter path (fallback)
-
-    /// Used when no `AVAssetExportSession` preset matches the recipe. Builds
-    /// a writer with the preset's codec + bitrate and pumps the composition
-    /// through with an `AVAssetReader`. Only the minimal video / audio
-    /// settings dicts are populated — colour management + advanced codec
-    /// parameters land here in a future spec.
-    private func exportWithWriter(preset: ExportPreset, built: BuiltComposition,
-                                  outputURL: URL, jobID: UUID,
-                                  chapterMarkers: [TimelineMarker] = [],
-                                  chapterDuration: CMTime = .zero) async throws {
-        let writer: AVAssetWriter
-        do {
-            writer = try AVAssetWriter(outputURL: outputURL, fileType: preset.containerType)
-        } catch {
-            throw RenderQueueError.writerInitializationFailed(error.localizedDescription)
-        }
-
-        // Add asset-level chapter metadata as a secondary compatibility hint.
-        if !chapterMarkers.isEmpty {
-            let chapterItems = ChapterExporter.chapterMetadataItems(
-                from: chapterMarkers, projectDuration: chapterDuration)
-            if !chapterItems.isEmpty {
-                writer.metadata.append(contentsOf: chapterItems)
-            }
-        }
-        activeWriter = writer
-
-        let timedChapterMetadata: (input: AVAssetWriterInput, adaptor: AVAssetWriterInputMetadataAdaptor, groups: [AVTimedMetadataGroup])?
-        do {
-            timedChapterMetadata = try makeTimedChapterMetadataInput(
-                writer: writer,
-                markers: chapterMarkers,
-                chapterDuration: chapterDuration)
-        } catch {
-            // Chapter metadata track rejected by the container/codec
-            // combination. Fall back to sidecar-only — the movie export
-            // continues without embedded chapters.
-            timedChapterMetadata = nil
-        }
-
-        let renderSize = preset.targetSize.cgSize
-        // The bracket bitrate scales with frame rate too — honour the
-        // preset's override, fall back to the composition's nominal video
-        // rate, and finally to 30 if neither tells us anything (Claude
-        // review).
-        let inferredRate = built.composition.tracks(withMediaType: .video)
-            .compactMap { Double($0.nominalFrameRate) }
-            .first(where: { $0 > 0 }) ?? 30
-        let frameRate = preset.frameRate ?? inferredRate
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: preset.videoCodec,
-            AVVideoWidthKey: Int(renderSize.width),
-            AVVideoHeightKey: Int(renderSize.height),
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: preset.bitrate.bitsPerSecond(for: renderSize, frameRate: frameRate),
-            ],
-        ]
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-        videoInput.expectsMediaDataInRealTime = false
-        guard writer.canAdd(videoInput) else {
-            throw RenderQueueError.writerInitializationFailed("Video input rejected for codec \(preset.videoCodec).")
-        }
-        writer.add(videoInput)
-
-        // Compressed audio needs `AVEncoderBitRateKey`; passing it for LPCM
-        // makes `AVAssetWriterInput` refuse to initialise. Cast the format ID
-        // explicitly to `Int` so the NSNumber bridge inside the settings
-        // dictionary doesn't fall over (Gemini review).
-        var audioSettings: [String: Any] = [
-            AVFormatIDKey: Int(preset.audioConfig.codec),
-            AVSampleRateKey: preset.audioConfig.sampleRate,
-            AVNumberOfChannelsKey: preset.audioConfig.channels,
-        ]
-        if preset.audioConfig.codec != kAudioFormatLinearPCM {
-            audioSettings[AVEncoderBitRateKey] = preset.audioConfig.bitrate
-        }
-        let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
-        audioInput.expectsMediaDataInRealTime = false
-        let canAddAudio = writer.canAdd(audioInput)
-        if canAddAudio { writer.add(audioInput) }
-
-        let reader = try AVAssetReader(asset: built.composition)
-        // The async `loadTracks(withMediaType:)` requires `AVComposition` to be
-        // `sending`, which Swift 6's strict-concurrency check refuses because
-        // the composition is reached through a `BuiltComposition` struct and
-        // so isn't a uniquely-owned local. The synchronous accessors are
-        // soft-deprecated on AVAsset but remain functional and avoid the
-        // cross-actor send; for a freshly-built local composition they
-        // produce the same tracks.
-        //
-        // `AVComposition.tracks(withMediaType:)` returns `[AVCompositionTrack]`;
-        // the NSArray bridge handles the upcast to `[AVAssetTrack]` that the
-        // reader-output initialisers want.
-        let videoTracks = built.composition.tracks(withMediaType: .video) as [AVAssetTrack]
-        let audioTracks = built.composition.tracks(withMediaType: .audio) as [AVAssetTrack]
-
-        var readerVideoOutput: AVAssetReaderVideoCompositionOutput?
-        if !videoTracks.isEmpty {
-            // Cast `kCVPixelFormatType_32BGRA` (a `UInt32` / `OSType`) to `Int`
-            // so it bridges correctly to `NSNumber` inside the settings
-            // dictionary (Gemini review).
-            let output = AVAssetReaderVideoCompositionOutput(
-                videoTracks: videoTracks,
-                videoSettings: [
-                    kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
-                ])
-            output.videoComposition = built.videoComposition
-            output.alwaysCopiesSampleData = false
-            if reader.canAdd(output) {
-                reader.add(output)
-                readerVideoOutput = output
-            }
-        }
-
-        var readerAudioOutput: AVAssetReaderAudioMixOutput?
-        if canAddAudio, !audioTracks.isEmpty {
-            // Decode the source audio to linear PCM so the writer's
-            // (potentially compressed) input gets samples it can re-encode.
-            // Passing `audioSettings: nil` would hand the writer the source's
-            // native compressed samples and the append would fail (codex review).
-            let output = AVAssetReaderAudioMixOutput(
-                audioTracks: audioTracks,
-                audioSettings: [
-                    AVFormatIDKey: Int(kAudioFormatLinearPCM),
-                    AVSampleRateKey: preset.audioConfig.sampleRate,
-                    AVNumberOfChannelsKey: preset.audioConfig.channels,
-                    AVLinearPCMBitDepthKey: 16,
-                    AVLinearPCMIsFloatKey: false,
-                    AVLinearPCMIsBigEndianKey: false,
-                    AVLinearPCMIsNonInterleaved: false,
-                ])
-            output.audioMix = built.audioMix
-            output.alwaysCopiesSampleData = false
-            if reader.canAdd(output) {
-                reader.add(output)
-                readerAudioOutput = output
-            }
-        }
-
-        guard reader.startReading() else {
-            throw RenderQueueError.writerInitializationFailed(
-                reader.error?.localizedDescription ?? "reader.startReading failed")
-        }
-        guard writer.startWriting() else {
-            throw RenderQueueError.writerInitializationFailed(
-                writer.error?.localizedDescription ?? "writer.startWriting failed")
-        }
-        writer.startSession(atSourceTime: .zero)
-
-        if let timedChapterMetadata {
-            do {
-                try await appendTimedChapterMetadata(timedChapterMetadata, writer: writer)
-            } catch {
-                logger.warning("Failed to append timed chapter metadata: \(error.localizedDescription). Falling back to sidecar-only.")
-                timedChapterMetadata.input.markAsFinished()
-            }
-        }
-
-        let totalDuration = built.duration
-
-        // Pump video then audio sequentially. The writer accepts both inputs
-        // out of order so we don't need a task group; the simpler shape avoids
-        // wrestling with Sendable conformance of AVFoundation classes inside
-        // a concurrent group.
-        if let videoOutput = readerVideoOutput {
-            await Self.pump(input: videoInput, from: videoOutput,
-                            totalDuration: totalDuration) { [weak self] fraction in
-                Task { @MainActor in
-                    self?.updateProgress(jobID: jobID, fraction: fraction)
-                }
-            }
-        } else {
-            videoInput.markAsFinished()
-        }
-
-        let sink = offlineMeterSink
-        let cleanup = built.audioCleanup.requiresOfflineProcessing ? built.audioCleanup : nil
-        if let audioOutput = readerAudioOutput {
-            await Self.pump(input: audioInput, from: audioOutput,
-                            totalDuration: totalDuration, progress: nil, meter: sink,
-                            voiceCleanup: cleanup)
-        } else if canAddAudio {
-            audioInput.markAsFinished()
-        }
-
-        // A reader that failed mid-pump leaves the writer with a truncated
-        // stream. Surface the read error instead of letting `finishWriting`
-        // complete a silently-broken file (Gemini review).
-        if reader.status == .failed, let error = reader.error {
-            writer.cancelWriting()
-            throw error
-        }
-
-        if cancelInFlightID == jobID {
-            writer.cancelWriting()
-            return
-        }
-
-        await writer.finishWriting()
-        if writer.status == .failed, let error = writer.error {
-            // cancelWriting() is a no-op after finishWriting(); remove the
-            // partial output file to avoid leaving a broken .mov on disk.
-            try? FileManager.default.removeItem(at: outputURL)
-            throw error
-        }
-    }
-
-    private func makeTimedChapterMetadataInput(
-        writer: AVAssetWriter,
-        markers: [TimelineMarker],
-        chapterDuration: CMTime
-    ) throws -> (input: AVAssetWriterInput, adaptor: AVAssetWriterInputMetadataAdaptor, groups: [AVTimedMetadataGroup])? {
-        guard !markers.isEmpty else { return nil }
-        let groups = ChapterExporter.chapterTimedMetadataGroups(
-            from: markers,
-            projectDuration: chapterDuration)
-        guard !groups.isEmpty else { return nil }
-        guard let formatDescription = ChapterExporter.chapterMetadataFormatDescription() else {
-            throw RenderQueueError.writerInitializationFailed("Could not create chapter metadata format description.")
-        }
-
-        let input = AVAssetWriterInput(
-            mediaType: .metadata,
-            outputSettings: nil,
-            sourceFormatHint: formatDescription)
-        input.expectsMediaDataInRealTime = false
-        guard writer.canAdd(input) else {
-            throw RenderQueueError.writerInitializationFailed("Chapter metadata input was rejected.")
-        }
-        writer.add(input)
-        let adaptor = AVAssetWriterInputMetadataAdaptor(assetWriterInput: input)
-        return (input, adaptor, groups)
-    }
-
-    private func appendTimedChapterMetadata(
-        _ metadata: (input: AVAssetWriterInput, adaptor: AVAssetWriterInputMetadataAdaptor, groups: [AVTimedMetadataGroup]),
-        writer: AVAssetWriter
-    ) async throws {
-        for group in metadata.groups {
-            // Wait briefly for the input to become ready if the writer's
-            // internal buffer is momentarily full. Use async sleep to avoid
-            // blocking the main thread.
-            var waited = 0
-            while !metadata.input.isReadyForMoreMediaData && waited < 10 {
-                try await Task.sleep(for: .milliseconds(10))
-                waited += 1
-            }
-            guard metadata.input.isReadyForMoreMediaData else {
-                throw RenderQueueError.writerInitializationFailed("Chapter metadata input was not ready.")
-            }
-            guard metadata.adaptor.append(group) else {
-                throw RenderQueueError.writerInitializationFailed(
-                    writer.error?.localizedDescription ?? "Chapter metadata append failed.")
-            }
-        }
-        metadata.input.markAsFinished()
-    }
-
-    /// Shared serial queue used by every pump invocation — there's at most
-    /// one writer per job and pumps are sequential, so a single global queue
-    /// is enough and avoids the per-pump allocation (Claude review).
-    private nonisolated static let pumpQueue = DispatchQueue(
-        label: "com.shenghaoc.LocalCutStudio.renderqueue.pump")
-
-    /// Pulls one input dry. The progress callback is `@Sendable` because it's
-    /// invoked on the writer's serial dispatch queue, not the MainActor.
-    private nonisolated static func pump(
-        input: AVAssetWriterInput,
-        from output: AVAssetReaderOutput,
-        totalDuration: Double,
-        progress: (@Sendable (Double) -> Void)?,
-        meter: (@Sendable (AudioMeterSnapshot) -> Void)? = nil,
-        voiceCleanup: VoiceCleanupSettings? = nil
-    ) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let resume = ResumeBox()
-            let voiceCleanupState = VoiceCleanupStateBox()
-            // `requestMediaDataWhenReady`'s block is `@Sendable`, but the writer
-            // input and reader output it touches aren't `Sendable`. They're safe
-            // here because the block only ever runs on the single serial
-            // `pumpQueue` and this pump has sole ownership of both for its
-            // lifetime — `nonisolated(unsafe)` states exactly that confinement.
-            nonisolated(unsafe) let input = input
-            nonisolated(unsafe) let output = output
-            input.requestMediaDataWhenReady(on: pumpQueue) {
-                while input.isReadyForMoreMediaData {
-                    if let sample = output.copyNextSampleBuffer() {
-                        let outputSample: CMSampleBuffer
-                        if let voiceCleanup,
-                           let processed = VoiceCleanupAudioProcessing.process(
-                            sample: sample,
-                            settings: voiceCleanup,
-                            state: &voiceCleanupState.state) {
-                            outputSample = processed
-                        } else {
-                            outputSample = sample
-                        }
-
-                        input.append(outputSample)
-                        if let meter, let snapshot = audioMeterSnapshot(from: outputSample) {
-                            meter(snapshot)
-                        }
-                        if let progress, totalDuration > 0 {
-                            // Guard against non-numeric / invalid PTS so a bad
-                            // sample doesn't propagate NaN into the UI
-                            // (Gemini review).
-                            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-                            if pts.isValid && pts.isNumeric {
-                                let fraction = Swift.max(0, Swift.min(1, pts.seconds / totalDuration))
-                                if fraction.isFinite {
-                                    progress(fraction)
-                                }
-                            }
-                        }
-                    } else {
-                        // `markAsFinished()` signals the writer that no
-                        // more samples will arrive. AVFoundation documents
-                        // that the request block is no longer invoked once
-                        // the input is finished. `ResumeBox` covers any
-                        // in-flight invocation that might race past this
-                        // point.
-                        //
-                        // Note: `stopRequestingMediaData()` does NOT exist
-                        // on `AVAssetWriterInput` — only on
-                        // `AVAssetReaderOutput` subclasses. The previous
-                        // comment claiming otherwise was incorrect
-                        // (confirmed by build: AVAssetWriterInput has no
-                        // such member).
-                        input.markAsFinished()
-                        if resume.tryConsume() {
-                            continuation.resume()
-                        }
-                        return
-                    }
-                }
-            }
-        }
     }
 
     nonisolated static func audioMeterSnapshot(from sample: CMSampleBuffer) -> AudioMeterSnapshot? {
