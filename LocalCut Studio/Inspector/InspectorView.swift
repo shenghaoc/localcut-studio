@@ -636,7 +636,7 @@ struct InspectorView: View {
             KeyframeNavBar(
                 keyframeKind: kind.displayName,
                 canGoToPrevious: model.hasPreviousLookStrengthKeyframe(kind),
-                canAddOrUpdate: model.selectedClipLookLocalPlayheadTime != nil,
+                canAddOrUpdate: model.selectedClipSourceLocalPlayheadTime != nil,
                 canRemove: model.lookStrengthKeyframeAtPlayhead(kind) != nil,
                 canGoToNext: model.hasNextLookStrengthKeyframe(kind),
                 hasKeyframeAtPlayhead: model.lookStrengthKeyframeAtPlayhead(kind) != nil,
@@ -649,7 +649,7 @@ struct InspectorView: View {
     }
 
     private var lookKeyframePlayheadLabel: String {
-        guard let localTime = model.selectedClipLookLocalPlayheadTime else { return "Outside clip" }
+        guard let localTime = model.selectedClipSourceLocalPlayheadTime else { return "Outside clip" }
         return TimeFormatting.timecode(localTime.seconds)
     }
 

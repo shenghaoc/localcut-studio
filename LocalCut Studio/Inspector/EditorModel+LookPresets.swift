@@ -141,8 +141,7 @@ extension EditorModel {
         panel.nameFieldStringValue = "\(defaultLookPresetName(for: clip)).\(LookPreset.fileExtension)"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let export = lookExportPreset(for: clip, to: url)
-        exportLookPreset(export.preset, to: url, lutBookmark: export.lutBookmark)
+        exportLookPreset(to: url)
     }
 
     func exportLookPreset(to url: URL) {
@@ -380,13 +379,6 @@ extension EditorModel {
 
     // MARK: - Look strength keyframes
 
-    /// Source-local playhead time, or nil when the playhead is outside the selected
-    /// clip — mirrors the speed and skin-smoothing keyframe behaviour so authoring
-    /// a clip-local look keyframe is never ambiguous under time remapping.
-    var selectedClipLookLocalPlayheadTime: CMTime? {
-        selectedClipSourceLocalPlayheadTime
-    }
-
     private func selectedClipLookEffect(_ kind: LookEffectKind) -> Effect? {
         selectedClip?.effects.first { $0.lookKind == kind }
     }
@@ -405,27 +397,29 @@ extension EditorModel {
 
     func lookStrengthAtPlayhead(_ kind: LookEffectKind) -> Float {
         selectedClipLookEffect(kind)?
-            .evaluatedLookStrength(at: selectedClipLookLocalPlayheadTime) ?? 0
+            .evaluatedLookStrength(at: selectedClipSourceLocalPlayheadTime) ?? 0
     }
 
     func lookStrengthKeyframeAtPlayhead(_ kind: LookEffectKind) -> Keyframe<Float>? {
-        guard let time = selectedClipLookLocalPlayheadTime else { return nil }
-        return nearestLookKeyframe(kind, to: time)
+        guard let time = selectedClipSourceLocalPlayheadTime else { return nil }
+        return lookStrengthKeyframes(kind).nearest(to: time, tolerance: keyframeTolerance, at: \.time)
     }
 
     func hasPreviousLookStrengthKeyframe(_ kind: LookEffectKind) -> Bool {
-        guard let localTime = selectedClipLookLocalPlayheadTime else { return false }
-        return previousLookStrengthKeyframe(kind, before: localTime) != nil
+        guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        return lookStrengthKeyframes(kind).last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     func hasNextLookStrengthKeyframe(_ kind: LookEffectKind) -> Bool {
-        guard let localTime = selectedClipLookLocalPlayheadTime else { return false }
-        return nextLookStrengthKeyframe(kind, after: localTime) != nil
+        guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        return lookStrengthKeyframes(kind).first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     func addOrUpdateLookStrengthKeyframe(_ kind: LookEffectKind) {
         guard let id = selectedVideoClipID,
-              let localTime = selectedClipLookLocalPlayheadTime else {
+              let localTime = selectedClipSourceLocalPlayheadTime else {
             statusMessage = "Move the playhead over the selected clip to add a keyframe."
             return
         }
@@ -462,55 +456,18 @@ extension EditorModel {
 
     func seekToPreviousLookStrengthKeyframe(_ kind: LookEffectKind) {
         guard let clip = selectedClip,
-              let localTime = selectedClipLookLocalPlayheadTime,
-              let previous = previousLookStrengthKeyframe(
-                kind,
-                before: localTime) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: previous.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+              let localTime = selectedClipSourceLocalPlayheadTime,
+              let previous = lookStrengthKeyframes(kind).last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: previous.time, in: clip)
     }
 
     func seekToNextLookStrengthKeyframe(_ kind: LookEffectKind) {
         guard let clip = selectedClip,
-              let localTime = selectedClipLookLocalPlayheadTime,
-              let next = nextLookStrengthKeyframe(
-                kind,
-                after: localTime) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: next.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
-    }
-
-    private var lookKeyframeHitToleranceSeconds: Double {
-        0.5 / max(1, project.frameRate)
-    }
-
-    private func previousLookStrengthKeyframe(
-        _ kind: LookEffectKind,
-        before localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = lookKeyframeHitToleranceSeconds
-        return selectedClipLookStrength(kind).keyframes.last {
-            $0.time.seconds < localTime.seconds - tolerance
-        }
-    }
-
-    private func nextLookStrengthKeyframe(
-        _ kind: LookEffectKind,
-        after localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = lookKeyframeHitToleranceSeconds
-        return selectedClipLookStrength(kind).keyframes.first {
-            $0.time.seconds > localTime.seconds + tolerance
-        }
-    }
-
-    private func nearestLookKeyframe(_ kind: LookEffectKind, to time: CMTime) -> Keyframe<Float>? {
-        let tolerance = lookKeyframeHitToleranceSeconds
-        return selectedClipLookStrength(kind).keyframes
-            .map { keyframe in (keyframe, abs((keyframe.time - time).seconds)) }
-            .filter { $0.1 <= tolerance }
-            .min { $0.1 < $1.1 }?
-            .0
+              let localTime = selectedClipSourceLocalPlayheadTime,
+              let next = lookStrengthKeyframes(kind).first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: next.time, in: clip)
     }
 
     private func mutateLookStrength(_ kind: LookEffectKind, clipID: Clip.ID,
