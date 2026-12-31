@@ -510,7 +510,7 @@ struct TimelineView: View {
                     get: { renamingMarkerID == marker.id },
                     set: { newValue in if !newValue { commitRenameIfActive(); renamingMarkerID = nil } }
                 )) {
-                    markerRenamePopover(marker)
+                    markerRenamePopover
                 }
                 .accessibilityLabel("Marker \(marker.name) at \(TimeFormatting.timecode(marker.time.seconds))")
                 .accessibilityAddTraits(.isButton)
@@ -521,7 +521,7 @@ struct TimelineView: View {
     }
 
     @ViewBuilder
-    private func markerRenamePopover(_ marker: TimelineMarker) -> some View {
+    private var markerRenamePopover: some View {
         HStack(spacing: 8) {
             TextField("Name", text: $renameDraft)
                 .textFieldStyle(.roundedBorder)

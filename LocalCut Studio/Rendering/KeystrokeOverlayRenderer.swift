@@ -121,7 +121,7 @@ nonisolated enum KeystrokeOverlayRenderer {
                 displayMode: frame.displayMode,
                 opacity: frame.opacity * effectiveOverlayOpacity,
                 position: frame.position)
-            drawKeystroke(frame: adjustedFrame, style: style, context: context, renderSize: renderSize)
+            drawKeystroke(frame: adjustedFrame, style: style, context: context)
         }
 
         guard let cgImage = context.makeImage() else { return nil }
@@ -133,8 +133,7 @@ nonisolated enum KeystrokeOverlayRenderer {
     private static func drawKeystroke(
         frame: KeystrokeFrame,
         style: KeystrokeOverlayStyle,
-        context: CGContext,
-        renderSize: CGSize
+        context: CGContext
     ) {
         let fontSize = CGFloat(style.fontSize)
         let fontName = style.fontName as CFString
