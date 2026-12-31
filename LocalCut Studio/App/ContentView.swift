@@ -239,7 +239,7 @@ struct DocumentCommands: Commands {
         // inside Edit (after pasteboard) keeps the menu bar conventional.
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("Split at Playhead") { model.splitSelectedClipAtPlayhead() }
+            Button("Split at Playhead") { model.timeline.splitSelectedClipAtPlayhead() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.selectedClipID == nil)
             Button("Analyse Beats for Selection") { model.beats.analyzeSelection() }
@@ -248,18 +248,18 @@ struct DocumentCommands: Commands {
                 .disabled(!model.beats.canCutSelectedClip)
             Button("Align Selected Clip to Beat") { model.beats.alignSelectedClip() }
                 .disabled(!model.beats.canAlignSelectedClip)
-            Button("Add Transition at Selected Cut") { model.addTransitionToSelectedClip() }
+            Button("Add Transition at Selected Cut") { model.timeline.addTransitionToSelectedClip() }
                 .keyboardShortcut("t", modifiers: .command)
-                .disabled(!model.canAddTransitionAtSelection)
-            Button("Delete Transition") { model.removeSelectedTransition() }
+                .disabled(!model.timeline.canAddTransitionAtSelection)
+            Button("Delete Transition") { model.timeline.removeSelectedTransition() }
                 .disabled(model.selectedTransitionClipID == nil)
             // Mirror the destructive toolbar button so deleting a clip/transition
             // has a menu home; the scoped timeline handler owns the Delete key.
             Button("Delete Selected Clip") {
                 if model.selectedTransitionClipID != nil {
-                    model.removeSelectedTransition()
+                    model.timeline.removeSelectedTransition()
                 } else {
-                    model.deleteSelectedClip()
+                    model.timeline.deleteSelectedClip()
                 }
             }
             .disabled(model.selectedClipID == nil && model.selectedTransitionClipID == nil)
@@ -447,7 +447,7 @@ struct EditorView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup {
             Button {
-                model.splitSelectedClipAtPlayhead()
+                model.timeline.splitSelectedClipAtPlayhead()
             } label: {
                 Label("Split", systemImage: "scissors")
             }
@@ -457,20 +457,20 @@ struct EditorView: View {
             .accessibilityLabel("Split clip at playhead")
 
             Button {
-                model.addTransitionToSelectedClip()
+                model.timeline.addTransitionToSelectedClip()
             } label: {
                 Label("Add Transition", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
             }
             .labelStyle(.iconOnly)
-            .disabled(!model.canAddTransitionAtSelection)
+            .disabled(!model.timeline.canAddTransitionAtSelection)
             .help("Add transition at selected cut")
             .accessibilityLabel("Add transition at selected cut")
 
             Button(role: .destructive) {
                 if model.selectedTransitionClipID != nil {
-                    model.removeSelectedTransition()
+                    model.timeline.removeSelectedTransition()
                 } else {
-                    model.deleteSelectedClip()
+                    model.timeline.deleteSelectedClip()
                 }
             } label: {
                 Label("Delete", systemImage: "trash")

@@ -181,7 +181,7 @@ final class PreviewPlayer {
             // so the compositor can decode overlay frames during rendering.
             let result = try await CompositionBuilder.build(
                 project: editor.project,
-                showSkinMask: editor.showSkinMask,
+                showSkinMask: editor.effects.showSkinMask,
                 overlaySourceRegistryID: overlaySourceRegistryID)
             guard !Task.isCancelled else { return }
             guard let built = result else {

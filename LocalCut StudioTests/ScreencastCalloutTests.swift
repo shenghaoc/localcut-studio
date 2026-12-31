@@ -114,7 +114,7 @@ struct ScreencastCalloutTransformKeyframeTests {
         model.selectedClipID = clip.id
         model.preview.currentTime = 1
 
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         #expect(clips.count == 2)

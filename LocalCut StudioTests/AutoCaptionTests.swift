@@ -179,7 +179,7 @@ struct AutoCaptionWorkflowTests {
         let model = makeModel(.returning([]))
         await transcribeAndApply(model, Self.results)
         model.preview.currentTime = 5.5
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         let parts = model.project.audioTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         try #require(parts.count == 2)
         // Captions stay where they are when a clip moves, and still belong to it.

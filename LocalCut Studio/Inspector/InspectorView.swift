@@ -71,7 +71,7 @@ struct InspectorView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                model.importLUT(url: url)
+                model.effects.importLUT(url: url)
             case .failure(let error):
                 guard let message = FileImporterErrorPresentation.statusMessage(
                     summary: "Could not open LUT",
@@ -90,7 +90,7 @@ struct InspectorView: View {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 Task { [weak model] in
-                    await model?.importLookPreset(url: url)
+                    await model?.effects.importLookPreset(url: url)
                 }
             case .failure(let error):
                 guard let message = FileImporterErrorPresentation.statusMessage(
@@ -104,6 +104,6 @@ struct InspectorView: View {
     }
 
     private func clipIsVideo(_ clip: Clip) -> Bool {
-        model.track(for: clip.id)?.kind == .video
+        model.timeline.track(for: clip.id)?.kind == .video
     }
 }

@@ -130,7 +130,7 @@ extension EditorModel {
                     defaultStyle: $0.defaultStyle, lines: $0.lines)
             },
             markers: project.markers,
-            lutDisplayNames: lutDisplayNames,
+            lutDisplayNames: effects.lutDisplayNames,
             masterGain: project.masterGain,
             trackInputs: project.trackInputs,
             voiceCleanup: project.voiceCleanup,
@@ -231,8 +231,8 @@ extension EditorModel {
         selectedMarkerID = state.selectedMarkerID
         selectedOverlayID = state.selectedOverlayID
         selectedCalloutID = state.selectedCalloutID
-        rebuildClipIndex()
-        restoreLUTDisplayNames(state.lutDisplayNames)
+        timeline.rebuildIndex()
+        effects.restoreLUTDisplayNames(state.lutDisplayNames)
         document.reconcileAccess()
     }
 

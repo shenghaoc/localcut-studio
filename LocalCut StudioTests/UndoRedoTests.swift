@@ -39,8 +39,8 @@ struct UndoRedoTests {
 
         await model.rebuild()
 
-        #expect(model.clip(for: clip.id)?.id == clip.id)
-        #expect(model.track(for: clip.id)?.id == model.project.videoTracks[0].id)
+        #expect(model.timeline.clip(for: clip.id)?.id == clip.id)
+        #expect(model.timeline.track(for: clip.id)?.id == model.project.videoTracks[0].id)
     }
 
     @Test("EditorModel: applyState refreshes the clip lookup index")
@@ -48,13 +48,13 @@ struct UndoRedoTests {
         let (model, clipID) = makeModel()
         let state = model.captureState()
         model.project.videoTracks[0].clips.removeAll()
-        model.rebuildClipIndex()
-        #expect(model.clip(for: clipID) == nil)
+        model.timeline.rebuildIndex()
+        #expect(model.timeline.clip(for: clipID) == nil)
 
         model.applyState(state)
 
-        #expect(model.clip(for: clipID)?.id == clipID)
-        #expect(model.track(for: clipID)?.id == model.project.videoTracks[0].id)
+        #expect(model.timeline.clip(for: clipID)?.id == clipID)
+        #expect(model.timeline.track(for: clipID)?.id == model.project.videoTracks[0].id)
     }
 
     @Test("EditorModel: stale clip-index offsets validate IDs and fall back to a scan")
@@ -67,14 +67,14 @@ struct UndoRedoTests {
         let third = Clip(mediaID: UUID(), sourceStart: .zero,
                          duration: time(1), timelineStart: time(2))
         model.project.videoTracks[0].clips = [first, target, third]
-        model.rebuildClipIndex()
+        model.timeline.rebuildIndex()
 
         // Direct mutation shifts `target` to index 0 while its cached entry
         // still points at index 1, which now contains a different clip.
         model.project.videoTracks[0].clips.removeFirst()
 
-        #expect(model.clip(for: target.id)?.id == target.id)
-        #expect(model.track(for: target.id)?.id == model.project.videoTracks[0].id)
+        #expect(model.timeline.clip(for: target.id)?.id == target.id)
+        #expect(model.timeline.track(for: target.id)?.id == model.project.videoTracks[0].id)
     }
 
     // MARK: - Discrete edits (R3.1, R3.3)
@@ -84,7 +84,7 @@ struct UndoRedoTests {
         let (model, clipID) = makeModel()
         model.selectedClipID = clipID
 
-        model.deleteSelectedClip()
+        model.timeline.deleteSelectedClip()
         #expect(videoClips(model).isEmpty)
         #expect(model.history.canUndo)
         #expect(model.document.isDirty)
@@ -105,7 +105,7 @@ struct UndoRedoTests {
         model.selectedMediaID = media.id
         model.selectedClipID = clipID
 
-        model.removeMedia(itemID: media.id)
+        model.timeline.removeMedia(itemID: media.id)
         #expect(model.project.mediaItems.isEmpty)
         #expect(videoClips(model).isEmpty)
         #expect(model.selectedMediaID == nil)
@@ -132,11 +132,11 @@ struct UndoRedoTests {
         model.project.mediaItems.append(contentsOf: [first, second])
         model.document.accessedURLs.insert(url)
 
-        model.removeMedia(itemID: first.id)
+        model.timeline.removeMedia(itemID: first.id)
         #expect(model.project.mediaItems.map(\.id) == [second.id])
         #expect(model.document.accessedURLs.contains(url))
 
-        model.removeMedia(itemID: second.id)
+        model.timeline.removeMedia(itemID: second.id)
         #expect(model.project.mediaItems.isEmpty)
         #expect(!model.document.accessedURLs.contains(url))
     }
@@ -166,7 +166,7 @@ struct UndoRedoTests {
     func undoLabel() {
         let (model, clipID) = makeModel()
         model.selectedClipID = clipID
-        model.deleteSelectedClip()
+        model.timeline.deleteSelectedClip()
         #expect(model.history.undoTitle.contains("Delete Clip"))
         model.history.undo()
         #expect(model.history.redoTitle.contains("Delete Clip"))
@@ -178,7 +178,7 @@ struct UndoRedoTests {
         model.selectedClipID = clipID
         model.preview.currentTime = 4
 
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         #expect(videoClips(model).count == 2)
 
         model.history.undo()
@@ -206,9 +206,9 @@ struct UndoRedoTests {
         let original = videoClips(model)[0]
 
         // Simulate a drag: several trim updates in one gesture.
-        model.trimClip(id: clipID, edge: .right, to: time(8))
-        model.trimClip(id: clipID, edge: .right, to: time(6))
-        model.trimClip(id: clipID, edge: .right, to: time(5))
+        model.timeline.trim(id: clipID, edge: .right, to: time(8))
+        model.timeline.trim(id: clipID, edge: .right, to: time(6))
+        model.timeline.trim(id: clipID, edge: .right, to: time(5))
         #expect(videoClips(model)[0].duration == time(5))
 
         // One undo reverts the whole gesture (undo() flushes the coalesced step).
@@ -228,8 +228,8 @@ struct UndoRedoTests {
 
         func clip(_ id: Clip.ID) -> Clip { videoClips(model).first { $0.id == id }! }
 
-        model.trimClip(id: clipB.id, edge: .right, to: time(15))   // gesture on B
-        model.trimClip(id: clipA, edge: .right, to: time(5))       // different target → ends B's gesture
+        model.timeline.trim(id: clipB.id, edge: .right, to: time(15))   // gesture on B
+        model.timeline.trim(id: clipA, edge: .right, to: time(5))       // different target → ends B's gesture
         #expect(clip(clipA).duration == time(5))
         #expect(clip(clipB.id).duration == time(5))
 
@@ -246,8 +246,8 @@ struct UndoRedoTests {
         let (model, clipID) = makeModel()
         model.selectedClipID = clipID
 
-        model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = 0.8 }
-        model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = 0.5 }
+        model.timeline.updateSelectedClip("Adjust Opacity") { $0.opacity = 0.8 }
+        model.timeline.updateSelectedClip("Adjust Opacity") { $0.opacity = 0.5 }
         #expect(videoClips(model)[0].opacity == 0.5)
 
         model.history.undo()
@@ -261,14 +261,14 @@ struct UndoRedoTests {
         #expect(!model.document.isDirty)
 
         // Right-trim to the clip's existing end: clamps to no net change.
-        model.trimClip(id: clipID, edge: .right, to: time(10))
+        model.timeline.trim(id: clipID, edge: .right, to: time(10))
         model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(10))
         #expect(!model.document.isDirty)        // no change → not dirty
         #expect(!model.history.canUndo)        // and no undo step registered
 
         // A gesture that actually changes the clip does dirty the document.
-        model.trimClip(id: clipID, edge: .right, to: time(6))
+        model.timeline.trim(id: clipID, edge: .right, to: time(6))
         model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(6))
         #expect(model.document.isDirty)
@@ -284,7 +284,7 @@ struct UndoRedoTests {
 
         model.setRenderSize(CGSize(width: 1280, height: 720))   // step 1
         model.preview.currentTime = 5
-        model.splitSelectedClipAtPlayhead()                     // step 2
+        model.timeline.splitSelectedClipAtPlayhead()                     // step 2
         #expect(videoClips(model).count == 2)
         #expect(model.project.renderSize.width == 1280)
 
@@ -311,7 +311,7 @@ struct UndoRedoTests {
         model.selectedClipID = clipID
 
         // The delete's `before` snapshot must capture the relink queue...
-        model.deleteSelectedClip()
+        model.timeline.deleteSelectedClip()
         #expect(model.document.unresolvedMedia == [ref])
 
         // ...so that undoing a later, unrelated change can never silently drop it.
@@ -331,14 +331,14 @@ struct UndoRedoTests {
         model.project.videoTracks.first!.clips.append(clipB)
 
         model.selectedClipID = clipB.id
-        model.addTransitionToSelectedClip()
-        #expect(model.clip(for: clipB.id)?.transition != nil)
+        model.timeline.addTransitionToSelectedClip()
+        #expect(model.timeline.clip(for: clipB.id)?.transition != nil)
 
         model.selectedTransitionClipID = clipB.id
-        model.removeSelectedTransition()
-        #expect(model.clip(for: clipB.id)?.transition == nil)
+        model.timeline.removeSelectedTransition()
+        #expect(model.timeline.clip(for: clipB.id)?.transition == nil)
 
         model.history.undo()   // undo the removal
-        #expect(model.clip(for: clipB.id)?.transition != nil)
+        #expect(model.timeline.clip(for: clipB.id)?.transition != nil)
     }
 }

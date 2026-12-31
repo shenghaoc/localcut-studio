@@ -145,7 +145,7 @@ final class AudioEditing {
             do {
                 guard let built = try await CompositionBuilder.build(
                     project: editor.project,
-                    showSkinMask: editor.showSkinMask,
+                    showSkinMask: editor.effects.showSkinMask,
                     includeLoudnessGainInAudioMix: false) else {
                     guard token == measurementToken else { return }
                     applyLoudnessAnalysis(LoudnessAnalysisResult(
@@ -193,11 +193,7 @@ final class AudioEditing {
                            coalesced: Bool = false) {
         let target = AnyHashable("audio.clip.envelope.\(clipID.uuidString)")
         let mutate: () -> Void = { [self] in
-            for track in editor.project.videoTracks + editor.project.audioTracks {
-                guard let i = track.clips.firstIndex(where: { $0.id == clipID }) else { continue }
-                track.clips[i].volumeEnvelope = envelope
-                return
-            }
+            editor.timeline.updateClip(clipID) { $0.volumeEnvelope = envelope }
         }
         if coalesced {
             editor.history.performCoalesced("Adjust Clip Volume",

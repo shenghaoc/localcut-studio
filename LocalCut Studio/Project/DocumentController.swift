@@ -48,7 +48,7 @@ final class DocumentController {
 
     /// Runs after a save has captured the project and before it writes the file.
     /// Tests use it to hold a save open.
-    var didCaptureSave: (@MainActor () async -> Void)?
+    @ObservationIgnored var didCaptureSave: (@MainActor () async -> Void)?
 
     /// The most recently requested project write, while it is unfinished.
     @ObservationIgnored private var pendingWrite: Task<Void, Never>?
@@ -426,6 +426,13 @@ final class DocumentController {
             url.stopAccessingSecurityScopedResource()
         } else {
             accessedURLs.insert(url)
+        }
+    }
+
+    func releaseAccessIfUnused(_ url: URL) {
+        guard !editor.project.mediaItems.contains(where: { $0.url == url }) else { return }
+        if accessedURLs.remove(url) != nil {
+            url.stopAccessingSecurityScopedResource()
         }
     }
 

@@ -405,7 +405,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = clip.id
 
         model.preview.currentTime = 4.0
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips
         #expect(clips.count == 2)
@@ -433,7 +433,7 @@ struct TimeRemappingKeyframeRebaseTests {
         let originalOutput = clip.outputDuration
 
         model.preview.currentTime = originalOutput.seconds * 0.5
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips
         #expect(clips.count == 2)
@@ -462,7 +462,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.project.videoTracks[0].clips = [clip]
         let originalEnd = clip.timelineEnd
 
-        model.trimClip(id: clip.id, edge: .left, to: trTime(3))
+        model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
 
         let trimmed = model.project.videoTracks[0].clips[0]
         // Dragging the head 2 s earlier reveals the 2 s of trimmed-in source.
@@ -482,7 +482,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = a.id
 
         // 0.5x doubles A's output length from 4 s to 8 s, so B must ripple +4 s.
-        model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 0.5 }
+        model.timeline.retimeSelectedClip { $0.speedCurve.defaultValue = 0.5 }
 
         let clips = model.project.videoTracks[0].clips
         let aNow = clips.first { $0.id == a.id }!
@@ -509,7 +509,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.project.audioTracks[0].clips = [audioClip]
         model.selectedClipID = videoClip.id
 
-        model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 2 }
+        model.timeline.retimeSelectedClip { $0.speedCurve.defaultValue = 2 }
 
         // The audio clip must follow so it doesn't drift past the picture.
         #expect(model.project.audioTracks[0].clips[0].speedCurve.defaultValue == 2)
@@ -533,12 +533,12 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = videoClip.id
 
         model.preview.currentTime = 2
-        model.addOrUpdateSelectedClipSpeedKeyframe()
-        model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 3 }
+        model.timeline.addOrUpdateSpeedKeyframe()
+        model.timeline.retimeSelectedClip { $0.speedCurve.defaultValue = 3 }
         model.history.commitCoalesced()
 
         model.preview.currentTime = 2
-        model.addOrUpdateSelectedClipSpeedKeyframe()
+        model.timeline.addOrUpdateSpeedKeyframe()
 
         let videoKeyframes = model.project.videoTracks[0].clips[0].speedCurve.keyframes
         let audioKeyframes = model.project.audioTracks[0].clips[0].speedCurve.keyframes
@@ -549,7 +549,7 @@ struct TimeRemappingKeyframeRebaseTests {
 
         let updatedVideo = model.project.videoTracks[0].clips[0]
         model.preview.currentTime = updatedVideo.outputOffset(forSourceOffset: trTime(2)).seconds
-        model.removeSelectedClipSpeedKeyframe()
+        model.timeline.removeSpeedKeyframe()
 
         #expect(model.project.videoTracks[0].clips[0].speedCurve.keyframes.isEmpty)
         #expect(model.project.audioTracks[0].clips[0].speedCurve.keyframes.isEmpty)
@@ -571,7 +571,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = clip.id
         model.preview.currentTime = 1.5
 
-        model.addOrUpdateLookStrengthKeyframe(.grain)
+        model.effects.addOrUpdateLookStrengthKeyframe(.grain)
 
         let keyframes = model.project.videoTracks[0].clips[0].effects
             .compactMap(\.lookStrength)
@@ -597,7 +597,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.preview.totalDuration = model.project.duration.seconds
 
         model.preview.currentTime = 4.2
-        model.seekToNextSelectedClipSpeedKeyframe()
+        model.timeline.seekToNextSpeedKeyframe()
 
         #expect(approx(trTime(model.preview.currentTime), trTime(5)))
     }
@@ -613,7 +613,7 @@ struct TimeRemappingKeyframeRebaseTests {
         let track = model.project.videoTracks[0]
         track.clips = [retimed, blocker]
 
-        model.moveClip(id: retimed.id, toTrack: track.id, start: trTime(2))
+        model.timeline.move(id: retimed.id, toTrack: track.id, start: trTime(2))
 
         let moved = track.clips.first { $0.id == retimed.id }!
         #expect(approx(moved.timelineStart, trTime(1)))
@@ -638,7 +638,7 @@ struct TimeRemappingKeyframeRebaseTests {
         clip.effects = [.skinSmooth(smooth)]
         model.project.videoTracks[0].clips = [clip]
 
-        model.trimClip(id: clip.id, edge: .left, to: trTime(3))
+        model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
 
         let trimmed = model.project.videoTracks[0].clips[0]
         guard case .skinSmooth(let s) = trimmed.effects.first(where: {
@@ -701,7 +701,7 @@ struct TimeRemappingKeyframeRebaseTests {
         ]
         model.project.videoTracks[0].clips = [clip]
 
-        model.trimClip(id: clip.id, edge: .left, to: trTime(4))
+        model.timeline.trim(id: clip.id, edge: .left, to: trTime(4))
 
         let trimmed = try #require(model.project.videoTracks[0].clips.first)
         let localSample = trTime(3)
@@ -725,7 +725,7 @@ struct TimeRemappingKeyframeRebaseTests {
                     - scalarTrack.bezierValue(at: originalSample)) < 0.002)
         }
 
-        model.trimClip(id: clip.id, edge: .right, to: trTime(8))
+        model.timeline.trim(id: clip.id, edge: .right, to: trTime(8))
 
         let tailTrimmed = try #require(model.project.videoTracks[0].clips.first)
         #expect(tailTrimmed.transformKeyframes.keyframes.allSatisfy { $0.time <= trTime(4) })
@@ -771,7 +771,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = clip.id
         model.preview.currentTime = 1
 
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         let left = try #require(clips.first)
@@ -814,7 +814,7 @@ struct TimeRemappingKeyframeRebaseTests {
             clip.speedCurve = constantSpeedCurve([2, 5])
             model.project.videoTracks[0].clips = [clip]
 
-            model.trimClip(id: clip.id, edge: .left, to: trTime(3))
+            model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
 
             let trimmed = model.project.videoTracks[0].clips[0]
             #expect(trimmed.sourceStart == trTime(3))
@@ -832,7 +832,7 @@ struct TimeRemappingKeyframeRebaseTests {
             let trimTime = clip.outputOffset(forSourceOffset: trTime(5))
             model.project.videoTracks[0].clips = [clip]
 
-            model.trimClip(id: clip.id, edge: .left, to: trimTime)
+            model.timeline.trim(id: clip.id, edge: .left, to: trimTime)
 
             let trimmed = model.project.videoTracks[0].clips[0]
             let first = try #require(trimmed.speedCurve.keyframes.first)
@@ -845,7 +845,7 @@ struct TimeRemappingKeyframeRebaseTests {
             clip.speedCurve = constantSpeedCurve([2, 8])
             model.project.videoTracks[0].clips = [clip]
 
-            model.trimClip(id: clip.id, edge: .right, to: trTime(5))
+            model.timeline.trim(id: clip.id, edge: .right, to: trTime(5))
 
             let trimmed = model.project.videoTracks[0].clips[0]
             #expect(trimmed.duration == trTime(5))

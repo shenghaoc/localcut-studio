@@ -320,9 +320,9 @@ struct BeatToolsEditorTests {
     func snapTargetsIncludeBeatsWhenEnabled() {
         let (model, _, _, videoClip) = makeModel()
 
-        #expect(!model.snapTargets(excluding: videoClip.id).contains(time(2)))
+        #expect(!model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
         model.beats.isSnapping = true
-        #expect(model.snapTargets(excluding: videoClip.id).contains(time(2)))
+        #expect(model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
     }
 
     @Test("resolveSnap (the actual drag path) snaps to beats when the toggle is on")
@@ -330,9 +330,9 @@ struct BeatToolsEditorTests {
         let (model, _, _, videoClip) = makeModel()
         let candidate = time(1.97) // 0.03 s from beat 2.0, inside the 0.1 s threshold
 
-        #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == candidate)
+        #expect(model.timeline.resolveSnap(candidate: candidate, excluding: videoClip.id) == candidate)
         model.beats.isSnapping = true
-        #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == time(2))
+        #expect(model.timeline.resolveSnap(candidate: candidate, excluding: videoClip.id) == time(2))
     }
 
     @Test("Cut at beats splits the selected clip in one undoable edit")

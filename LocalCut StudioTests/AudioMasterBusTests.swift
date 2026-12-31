@@ -627,7 +627,7 @@ struct AudioBusRegressionTests {
 
         // Park the playhead at 2 s and split.
         model.preview.currentTime = 2.0
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.audioTracks[0].clips
         #expect(clips.count == 2)

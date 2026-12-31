@@ -23,10 +23,10 @@ struct ClipInspectorSection: View {
                 display: "\(Int(clip.opacity * 100))%",
                 value: Binding(
                     get: { Double(clip.opacity) },
-                    set: { newValue in model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = Float(newValue) } }),
+                    set: { newValue in model.timeline.updateSelectedClip("Adjust Opacity") { $0.opacity = Float(newValue) } }),
                 range: 0...1,
                 resetAction: {
-                    model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = 1 }
+                    model.timeline.updateSelectedClip("Adjust Opacity") { $0.opacity = 1 }
                     model.history.commitCoalesced()
                 })
         }

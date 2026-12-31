@@ -534,12 +534,12 @@ struct AppIntentsTests {
         #expect(model.statusMessage == "Ready to export.")
     }
 
-    @Test func exportCoordinatorPropagatesQueueRejection() async {
+    @Test func exportPropagatesQueueRejection() async {
         let model = EditorModel()
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("app-intents-export-queue-rejection-\(UUID()).mov")
         defer { try? FileManager.default.removeItem(at: outputURL) }
-        let outcome = await ExportCoordinator().export(to: outputURL, model: model) { _ in
+        let outcome = model.queueExport(to: outputURL) { _ in
             .failed("Output destination unavailable.")
         }
 

@@ -160,23 +160,23 @@ func lutDisplayNameCachePrunesStaleEntries() {
     effected.effects = [.lut(bookmark: first)]
     model.project.videoTracks.first!.clips = [effected]
     model.selectedClipID = clip.id
-    model._testCacheLUTDisplayName("first.cube", for: first)
-    model._testPruneLUTDisplayNames()
-    #expect(model.selectedClipLUTName == "first.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    model.effects.lutDisplayNames[first] = "first.cube"
+    model.effects.pruneLUTDisplayNames()
+    #expect(model.effects.lutName == "first.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 
-    model._testCacheLUTDisplayName("second.cube", for: second)
+    model.effects.lutDisplayNames[second] = "second.cube"
     model.project.videoTracks.first!.clips[0].effects =
         model.project.videoTracks.first!.clips[0].effects.replacingLUT(bookmark: second)
-    model._testPruneLUTDisplayNames()
-    #expect(model.selectedClipLUTName == "second.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    model.effects.pruneLUTDisplayNames()
+    #expect(model.effects.lutName == "second.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 
     model.project.videoTracks.first!.clips[0].effects =
         model.project.videoTracks.first!.clips[0].effects.removingLUT()
-    model._testPruneLUTDisplayNames()
-    #expect(model.selectedClipLUTName == nil)
-    #expect(model._testLUTDisplayNameCacheCount == 0)
+    model.effects.pruneLUTDisplayNames()
+    #expect(model.effects.lutName == nil)
+    #expect(model.effects.lutDisplayNames.count == 0)
 }
 
 @MainActor
@@ -195,37 +195,37 @@ func lutDisplayNameCacheRestoresWithUndoRedo() {
     effected.effects = [.lut(bookmark: first)]
     model.project.videoTracks.first!.clips = [effected]
     model.selectedClipID = clip.id
-    model._testCacheLUTDisplayName("first.cube", for: first)
-    model._testPruneLUTDisplayNames()
+    model.effects.lutDisplayNames[first] = "first.cube"
+    model.effects.pruneLUTDisplayNames()
 
     model.history.perform("Replace LUT") {
-        model._testCacheLUTDisplayName("second.cube", for: second)
+        model.effects.lutDisplayNames[second] = "second.cube"
         model.project.videoTracks.first!.clips[0].effects =
             model.project.videoTracks.first!.clips[0].effects.replacingLUT(bookmark: second)
-        model._testPruneLUTDisplayNames()
+        model.effects.pruneLUTDisplayNames()
     }
-    #expect(model.selectedClipLUTName == "second.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    #expect(model.effects.lutName == "second.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 
     model.history.undo()
-    #expect(model.selectedClipLUTName == "first.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    #expect(model.effects.lutName == "first.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 
     model.history.redo()
-    #expect(model.selectedClipLUTName == "second.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    #expect(model.effects.lutName == "second.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 
     model.history.perform("Remove LUT") {
         model.project.videoTracks.first!.clips[0].effects =
             model.project.videoTracks.first!.clips[0].effects.removingLUT()
-        model._testPruneLUTDisplayNames()
+        model.effects.pruneLUTDisplayNames()
     }
-    #expect(model.selectedClipLUTName == nil)
-    #expect(model._testLUTDisplayNameCacheCount == 0)
+    #expect(model.effects.lutName == nil)
+    #expect(model.effects.lutDisplayNames.count == 0)
 
     model.history.undo()
-    #expect(model.selectedClipLUTName == "second.cube")
-    #expect(model._testLUTDisplayNameCacheCount == 1)
+    #expect(model.effects.lutName == "second.cube")
+    #expect(model.effects.lutDisplayNames.count == 1)
 }
 
 @MainActor
@@ -243,7 +243,7 @@ func lutOnlyClipHasExportableLookPreset() {
     model.project.videoTracks.first!.clips = [clip]
     model.selectedClipID = clip.id
 
-    #expect(model.selectedClipHasLookEffects)
+    #expect(model.effects.hasLookEffects)
 }
 
 @Test("Look preset LUT resolver rejects unsafe sidecar paths")
@@ -256,10 +256,10 @@ func lookPresetLUTResolverRejectsUnsafePaths() throws {
     try Data("{}".utf8).write(to: presetURL, options: .atomic)
     let unsafe = LookPresetLUTReference(relativePath: "../evil.cube", displayName: "evil.cube")
 
-    #expect(EditorModel.resolvePresetLUT(unsafe, sourceURL: presetURL) == nil)
-    #expect(!EditorModel.isSafeLookPresetLUTPath("assets/../evil.cube"))
-    #expect(!EditorModel.isSafeLookPresetLUTPath("assets/luts/not-a-lut.png"))
-    #expect(EditorModel.isSafeLookPresetLUTPath("assets/luts/look.cube"))
+    #expect(ClipEffects.resolvePresetLUT(unsafe, sourceURL: presetURL) == nil)
+    #expect(!ClipEffects.isSafeLookPresetLUTPath("assets/../evil.cube"))
+    #expect(!ClipEffects.isSafeLookPresetLUTPath("assets/luts/not-a-lut.png"))
+    #expect(ClipEffects.isSafeLookPresetLUTPath("assets/luts/look.cube"))
 }
 
 @Test("Clip has empty effects by default")
@@ -439,11 +439,11 @@ func exportedLookPresetCopiesLUTUnderAssetsLuts() async throws {
                     ])
     model.project.videoTracks.first!.clips = [clip]
     model.selectedClipID = clip.id
-    model._testCacheLUTDisplayName("warm.cube", for: lutBookmark)
+    model.effects.lutDisplayNames[lutBookmark] = "warm.cube"
 
     let presetURL = tmp.appendingPathComponent("Warm Look.lclook")
     let copiedLUT = tmp.appendingPathComponent("assets/luts/Warm Look.cube")
-    model.exportLookPreset(to: presetURL)
+    model.effects.exportLookPreset(to: presetURL)
     for _ in 0..<300 {
         if FileManager.default.fileExists(atPath: presetURL.path),
            FileManager.default.fileExists(atPath: copiedLUT.path) {
@@ -589,9 +589,9 @@ func resetPreservesNonTargetEffects(scenario: ResetPreservationCase) {
 
     switch scenario.resetMethod {
     case .colour:
-        model.resetClipColourEffects()
+        model.effects.resetColour()
     case .looks:
-        model.resetClipLooks()
+        model.effects.resetLooks()
     }
 
     let remaining = model.project.videoTracks.first!.clips.first!.effects

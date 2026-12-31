@@ -44,7 +44,7 @@ struct ClipCuttingTests {
     func splitKeepsGeometry() {
         let (model, clip) = makeModel()
         model.preview.currentTime = 2
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.audioTracks[0].clips
         #expect(clips.count == 2)
@@ -91,7 +91,7 @@ struct ClipCuttingTests {
         let whole = try await renderLevels(model.project)
 
         model.preview.currentTime = position
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 2)
         let cut = try await renderLevels(model.project)
 
@@ -124,7 +124,7 @@ struct ClipCuttingTests {
 
         model.selectedClipID = model.project.audioTracks[0].clips[position < 4 ? 0 : 1].id
         model.preview.currentTime = position
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 3)
         let cut = try await renderLevels(model.project)
         for time in stride(from: 0.04, to: 8.9, by: 0.1) {
@@ -141,14 +141,14 @@ struct ClipCuttingTests {
         let (model, _) = makeModel(url: url)
         model.project.audioTracks[0].clips[0].volumeEnvelope = VolumeEnvelope(fadeOut: cm(2))
         model.preview.currentTime = 4
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         model.project.audioTracks[0].clips[1].volumeEnvelope.fadeIn = cm(0.5)
         let whole = try await renderLevels(model.project)
         #expect(abs(whole[Int(4.5 * 48_000)] - 0.125) < 0.01)
 
         model.selectedClipID = model.project.audioTracks[0].clips[1].id
         model.preview.currentTime = 4 + position
-        model.splitSelectedClipAtPlayhead()
+        model.timeline.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 3)
         let cut = try await renderLevels(model.project)
         for time in stride(from: 0.04, to: 5, by: 0.1) {

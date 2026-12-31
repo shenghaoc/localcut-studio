@@ -234,33 +234,33 @@ func skinSmoothStrengthKeyframeAuthoringAtPlayhead() {
     model.selectedClipID = clipID
     model.preview.currentTime = 5
 
-    model.updateSelectedClipSkinSmooth { smooth in
+    model.effects.updateSkinSmooth { smooth in
         smooth.strength.defaultValue = 0.4
     }
     model.history.commitCoalesced()
-    model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+    model.effects.addOrUpdateSkinSmoothKeyframe()
 
-    #expect(model.selectedClipSourceLocalPlayheadTime?.seconds == 3)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].time.seconds == 3)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.4)
-    #expect(model.selectedClipSkinSmoothStrengthKeyframeAtPlayhead != nil)
+    #expect(model.timeline.sourceTimeAtPlayhead?.seconds == 3)
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].time.seconds == 3)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.4)
+    #expect(model.effects.skinSmoothKeyframeAtPlayhead != nil)
 
-    model.updateSelectedClipSkinSmooth { smooth in
+    model.effects.updateSkinSmooth { smooth in
         smooth.strength.defaultValue = 0.8
     }
     model.history.commitCoalesced()
-    model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+    model.effects.addOrUpdateSkinSmoothKeyframe()
 
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.8)
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.8)
 
-    model.removeSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.isEmpty)
+    model.effects.removeSkinSmoothKeyframe()
+    #expect(model.effects.skinSmooth.strength.keyframes.isEmpty)
 
     model.history.undo()
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.8)
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.8)
 }
 
 @MainActor
@@ -272,19 +272,19 @@ func skinSmoothStrengthKeyframeNavigation() {
 
     for (globalTime, value) in [(3.0, 0.2 as Float), (5.0, 0.5 as Float), (7.0, 0.9 as Float)] {
         model.preview.currentTime = globalTime
-        model.updateSelectedClipSkinSmooth { smooth in
+        model.effects.updateSkinSmooth { smooth in
             smooth.strength.defaultValue = value
         }
         model.history.commitCoalesced()
-        model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+        model.effects.addOrUpdateSkinSmoothKeyframe()
     }
 
     model.preview.currentTime = 6
-    model.seekToPreviousSelectedClipSkinSmoothStrengthKeyframe()
+    model.effects.seekToPreviousSkinSmoothKeyframe()
     #expect(model.preview.currentTime == 5)
 
     model.preview.currentTime = 6
-    model.seekToNextSelectedClipSkinSmoothStrengthKeyframe()
+    model.effects.seekToNextSkinSmoothKeyframe()
     #expect(model.preview.currentTime == 7)
 }
 

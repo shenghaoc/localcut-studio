@@ -12,7 +12,7 @@ struct SpeedInspectorSection: View {
                 clip: clip,
                 frameRate: model.project.frameRate,
                 onChange: { curve in
-                    model.updateSelectedClipTimeRemap { clip in
+                    model.timeline.retimeSelectedClip { clip in
                         clip.speedCurve = curve
                     }
                 },
@@ -20,7 +20,7 @@ struct SpeedInspectorSection: View {
                     model.history.commitCoalesced()
                 },
                 onReset: {
-                    model.updateSelectedClipTimeRemapDiscrete("Reset Speed Curve") { clip in
+                    model.timeline.retimeSelectedClip("Reset Speed Curve") { clip in
                         clip.speedCurve = TimeRemapping.identitySpeedCurve
                     }
                 })
@@ -40,7 +40,7 @@ struct SpeedInspectorSection: View {
                 })
 
             LabeledContent("Output") {
-                Text(TimeFormatting.timecode(model.selectedClipOutputDuration.seconds))
+                Text(TimeFormatting.timecode((model.selectedClip?.outputDuration ?? .zero).seconds))
                     .monospacedDigit()
             }
 
@@ -57,24 +57,24 @@ struct SpeedInspectorSection: View {
             KeyframeTrackGroup(
                 title: "Speed Keyframes",
                 timeTitle: "Source Time",
-                localTime: model.selectedClipSourceLocalPlayheadTime,
+                localTime: model.timeline.sourceTimeAtPlayhead,
                 valueTitle: "Speed",
-                value: String(format: "%.2fx", model.selectedClipSpeedAtPlayhead),
+                value: String(format: "%.2fx", model.timeline.speedAtPlayhead),
                 count: clip.speedCurve.keyframes.count,
                 navigation: KeyframeNavBar(
                     keyframeKind: "speed",
-                    canGoToPrevious: model.hasPreviousSelectedClipSpeedKeyframe,
-                    canAddOrUpdate: model.selectedClipSourceLocalPlayheadTime != nil,
-                    canRemove: model.selectedClipSpeedKeyframeAtPlayhead != nil,
-                    canGoToNext: model.hasNextSelectedClipSpeedKeyframe,
-                    hasKeyframeAtPlayhead: model.selectedClipSpeedKeyframeAtPlayhead != nil,
-                    onPrevious: { model.seekToPreviousSelectedClipSpeedKeyframe() },
-                    onAddOrUpdate: { model.addOrUpdateSelectedClipSpeedKeyframe() },
-                    onRemove: { model.removeSelectedClipSpeedKeyframe() },
-                    onNext: { model.seekToNextSelectedClipSpeedKeyframe() }))
+                    canGoToPrevious: model.timeline.hasPreviousSpeedKeyframe,
+                    canAddOrUpdate: model.timeline.sourceTimeAtPlayhead != nil,
+                    canRemove: model.timeline.speedKeyframeAtPlayhead != nil,
+                    canGoToNext: model.timeline.hasNextSpeedKeyframe,
+                    hasKeyframeAtPlayhead: model.timeline.speedKeyframeAtPlayhead != nil,
+                    onPrevious: { model.timeline.seekToPreviousSpeedKeyframe() },
+                    onAddOrUpdate: { model.timeline.addOrUpdateSpeedKeyframe() },
+                    onRemove: { model.timeline.removeSpeedKeyframe() },
+                    onNext: { model.timeline.seekToNextSpeedKeyframe() }))
 
             HStack {
-                Button("Reset") { model.resetSelectedClipSpeed() }
+                Button("Reset") { model.timeline.resetSpeed() }
                     .controlSize(.small)
                 Spacer()
             }
@@ -85,7 +85,7 @@ struct SpeedInspectorSection: View {
         Binding(
             get: { Double(model.selectedClip?.speedCurve.defaultValue ?? TimeRemapping.identitySpeed) },
             set: { newValue in
-                model.updateSelectedClipTimeRemap { clip in
+                model.timeline.retimeSelectedClip { clip in
                     clip.speedCurve.defaultValue = Float(newValue)
                 }
             })
@@ -95,7 +95,7 @@ struct SpeedInspectorSection: View {
         Binding(
             get: { model.selectedClip?.preservePitch ?? true },
             set: { newValue in
-                model.updateSelectedClipTimeRemap("Change Pitch Preservation") {
+                model.timeline.retimeSelectedClip("Change Pitch Preservation") {
                     $0.preservePitch = newValue
                 }
                 model.history.commitCoalesced()
@@ -106,7 +106,7 @@ struct SpeedInspectorSection: View {
         Binding(
             get: { model.selectedClip?.pitchAlgorithm ?? .timeDomain },
             set: { newValue in
-                model.updateSelectedClipTimeRemap("Change Pitch Algorithm") {
+                model.timeline.retimeSelectedClip("Change Pitch Algorithm") {
                     $0.pitchAlgorithm = newValue
                 }
                 model.history.commitCoalesced()

@@ -317,22 +317,22 @@ struct TransitionsTests {
     func canAddTransitionGating() {
         let (model, aID, bID) = makeModel()
         model.selectedClipID = bID
-        #expect(model.canAddTransitionAtSelection)
+        #expect(model.timeline.canAddTransitionAtSelection)
         model.selectedClipID = aID
-        #expect(!model.canAddTransitionAtSelection) // no predecessor
+        #expect(!model.timeline.canAddTransitionAtSelection) // no predecessor
     }
 
     @Test("Adding a transition attaches it to the trailing clip and selects it")
     func addTransitionSelectsIt() {
         let (model, _, bID) = makeModel()
         model.selectedClipID = bID
-        model.addTransitionToSelectedClip()
+        model.timeline.addTransitionToSelectedClip()
 
-        #expect(model.clip(for: bID)?.transition != nil)
+        #expect(model.timeline.clip(for: bID)?.transition != nil)
         #expect(model.selectedTransitionClipID == bID)
         #expect(model.selectedClipID == nil)
         // Default 0.5s fits within the 5s overlap.
-        #expect(model.clip(for: bID)?.transition?.duration == Transition.defaultDuration)
+        #expect(model.timeline.clip(for: bID)?.transition?.duration == Transition.defaultDuration)
     }
 
     @Test("Default transition duration clamps to a short overlap")
@@ -348,17 +348,17 @@ struct TransitionsTests {
         track.clips = [a, b]
 
         model.selectedClipID = b.id
-        model.addTransitionToSelectedClip()
+        model.timeline.addTransitionToSelectedClip()
         // 0.5s default clamps to the 0.3s available overlap.
-        #expect(model.clip(for: b.id)?.transition?.duration == time(0.3))
+        #expect(model.timeline.clip(for: b.id)?.transition?.duration == time(0.3))
     }
 
     @Test("Selected transition max duration is the shorter neighbour")
     func selectedTransitionMaxDuration() {
         let (model, _, bID) = makeModel()
         model.selectedClipID = bID
-        model.addTransitionToSelectedClip()
-        #expect(model.selectedTransitionMaxDuration == time(5))
+        model.timeline.addTransitionToSelectedClip()
+        #expect(model.timeline.selectedTransitionMaxDuration == time(5))
     }
 
     struct TransitionClearCase: Sendable, CustomTestStringConvertible {
@@ -374,22 +374,22 @@ struct TransitionsTests {
     func transitionClearedByMutation(_ cs: TransitionClearCase) {
         let (model, aID, bID) = makeModel()
         model.selectedClipID = bID
-        model.addTransitionToSelectedClip()
+        model.timeline.addTransitionToSelectedClip()
 
         switch cs.name {
         case "remove transition":
-            model.removeSelectedTransition()
+            model.timeline.removeSelectedTransition()
         case "delete predecessor":
             model.selectedClipID = aID
-            model.deleteSelectedClip()
+            model.timeline.deleteSelectedClip()
         case "move clip":
             let trackID = model.project.videoTracks.first!.id
-            model.moveClip(id: bID, toTrack: trackID, start: time(20))
+            model.timeline.move(id: bID, toTrack: trackID, start: time(20))
         default:
             break
         }
 
-        #expect(model.clip(for: bID)?.transition == nil)
+        #expect(model.timeline.clip(for: bID)?.transition == nil)
         #expect(model.selectedTransitionClipID == nil)
     }
 
@@ -397,15 +397,15 @@ struct TransitionsTests {
     func editSelectedTransition() {
         let (model, _, bID) = makeModel()
         model.selectedClipID = bID
-        model.addTransitionToSelectedClip()
+        model.timeline.addTransitionToSelectedClip()
 
-        model.updateSelectedTransition { $0.type = .wipe }
-        model.updateSelectedTransition { $0.duration = self.time(2) }
-        model.updateSelectedTransition { $0.wipeAngle = Transition.radians(fromDegrees: 45) }
+        model.timeline.updateSelectedTransition { $0.type = .wipe }
+        model.timeline.updateSelectedTransition { $0.duration = self.time(2) }
+        model.timeline.updateSelectedTransition { $0.wipeAngle = Transition.radians(fromDegrees: 45) }
 
-        #expect(model.clip(for: bID)?.transition?.type == .wipe)
-        #expect(model.clip(for: bID)?.transition?.duration == time(2))
-        #expect(model.clip(for: bID)?.transition?.wipeAngle == Transition.radians(fromDegrees: 45))
+        #expect(model.timeline.clip(for: bID)?.transition?.type == .wipe)
+        #expect(model.timeline.clip(for: bID)?.transition?.duration == time(2))
+        #expect(model.timeline.clip(for: bID)?.transition?.wipeAngle == Transition.radians(fromDegrees: 45))
     }
 
 }

@@ -4,7 +4,7 @@ import AVFoundation
 import LocalCutCore
 
 /// The multi-track timeline: a time ruler, one lane per track, clip blocks, and a
-/// draggable playhead. Zoom is controlled by `model.pixelsPerSecond`.
+/// draggable playhead. Zoom is controlled by `model.timeline.pixelsPerSecond`.
 struct TimelineView: View {
     @Bindable var model: EditorModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +33,7 @@ struct TimelineView: View {
     /// buttons, or the inspector.
     @State private var didRequestInitialTimelineFocus = false
 
-    private var pps: CGFloat { CGFloat(model.pixelsPerSecond) }
+    private var pps: CGFloat { CGFloat(model.timeline.pixelsPerSecond) }
 
     /// Content width in points, with headroom past the last clip *or* the
     /// last marker — markers don't extend `Project.duration`, but they still
@@ -44,7 +44,7 @@ struct TimelineView: View {
     }
 
     private var tracks: [Track] {
-        model.project.videoTracks + model.project.audioTracks
+        model.project.clipTracks
     }
 
     private var captionTracks: [CaptionTrack] {
@@ -158,11 +158,11 @@ struct TimelineView: View {
     @discardableResult
     private func deleteSelectedClipOrTransitionIfAny() -> Bool {
         if model.selectedTransitionClipID != nil {
-            model.removeSelectedTransition()
+            model.timeline.removeSelectedTransition()
             return true
         }
         guard model.selectedClipID != nil else { return false }
-        model.deleteSelectedClip()
+        model.timeline.deleteSelectedClip()
         return true
     }
 
@@ -206,7 +206,7 @@ struct TimelineView: View {
             Image(systemName: "minus.magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Slider(value: $model.pixelsPerSecond, in: 20...300)
+            Slider(value: Bindable(model.timeline).pixelsPerSecond, in: 20...300)
                 .frame(width: zoomSliderWidth)
                 .help("Zoom timeline")
                 .accessibilityLabel("Timeline zoom")
