@@ -566,6 +566,13 @@ func chapterMergeRepairRemovesFollowingBoundary() {
     #expect(YouTubeChapterValidator.validate(chapters, projectDuration: time(45)).isEmpty)
 }
 
+@Test("Repairs keep the only chapter", arguments: ChapterShortSpanRepairStrategy.allCases)
+func chapterRepairKeepsOnlyChapter(strategy: ChapterShortSpanRepairStrategy) {
+    let markers = [TimelineMarker(time: time(0), name: "Intro", kind: .chapter)]
+    #expect(YouTubeChapterValidator.repairedMarkers(
+        from: markers, projectDuration: time(5), strategy: strategy) == markers)
+}
+
 @Test("Chapter drop repair removes the short chapter while preserving the zero marker")
 func chapterDropRepairRemovesShortChapter() {
     let shortChapterID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-000000000012")!
