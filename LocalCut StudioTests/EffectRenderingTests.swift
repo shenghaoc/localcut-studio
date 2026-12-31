@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import Foundation
 import LocalCutCore
+import LocalCutPlatform
 import Testing
 @testable import LocalCut_Studio
 
@@ -178,25 +179,28 @@ struct EffectRenderingTests {
             videoTracks: built.composition.tracks(withMediaType: .video),
             videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)])
         output.videoComposition = built.videoComposition
-        let provider = reader.outputProvider(for: output)
+        // Nothing else uses the provider.
+        nonisolated(unsafe) let provider = reader.outputProvider(for: output)
         try reader.start()
-        var frames: [Frame] = []
-        while let sample = try await provider.next() {
-            frames.append(try sample.withUnsafeSampleBuffer { sample in
-                let buffer = try #require(sample.imageBuffer)
-                CVPixelBufferLockBaseAddress(buffer, .readOnly)
-                defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-                let base = try #require(CVPixelBufferGetBaseAddress(buffer))
-                let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
-                var bytes: [UInt8] = []
-                for row in 0..<height {
-                    bytes += UnsafeRawBufferPointer(
-                        start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
-                }
-                return Frame(width: width, height: height, bytes: bytes)
-            })
+        return try await withTaskExecutorPreference(MediaReadExecutor()) {
+            var frames: [Frame] = []
+            while let sample = try await provider.next() {
+                frames.append(try sample.withUnsafeSampleBuffer { sample in
+                    let buffer = try #require(sample.imageBuffer)
+                    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+                    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+                    let base = try #require(CVPixelBufferGetBaseAddress(buffer))
+                    let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
+                    var bytes: [UInt8] = []
+                    for row in 0..<height {
+                        bytes += UnsafeRawBufferPointer(
+                            start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
+                    }
+                    return Frame(width: width, height: height, bytes: bytes)
+                })
+            }
+            return frames
         }
-        return frames
     }
 
     // MARK: - Fixtures
