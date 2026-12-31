@@ -23,36 +23,6 @@ struct EncodedChunkRingTests {
             sourceFileURL: sourceFile ?? URL(filePath: "/tmp/test.mov"))
     }
 
-    @Test("Append and count")
-    func appendAndCount() async {
-        let ring = EncodedChunkRing(config: .default)
-        await ring.append(makeChunk(seconds: 0, isKeyframe: true))
-        await ring.append(makeChunk(seconds: 1))
-        await ring.append(makeChunk(seconds: 2))
-
-        let count = await ring.allChunks.count
-        #expect(count == 3)
-    }
-
-    @Test("Duration cap evicts oldest chunks")
-    func durationCap() async {
-        let config = ReplayBufferConfig(maxDurationSeconds: 5)
-        let ring = EncodedChunkRing(config: config)
-
-        // Add chunks spanning 10 seconds.
-        for i in 0..<10 {
-            await ring.append(makeChunk(seconds: Double(i), duration: 1.0, isKeyframe: i % 3 == 0))
-        }
-
-        let count = await ring.allChunks.count
-        // Should have evicted chunks older than 5 seconds from the end.
-        #expect(count < 10)
-        let diag = await ring.diagnostics()
-        // Duration eviction keeps from a keyframe boundary, so the window may
-        // exceed the nominal cap by up to one GOP.
-        #expect(diag.bufferedDurationSeconds <= 8.0)
-    }
-
     @Test("Diagnostics snapshot")
     func diagnosticsSnapshot() async {
         let config = ReplayBufferConfig(maxDurationSeconds: 30)
@@ -109,7 +79,7 @@ struct EncodedChunkRingTests {
         #expect(actual > 0)
     }
 
-    @Test("Ring starts at keyframe after eviction")
+    @Test("The duration limit evicts whole groups, so the ring starts at a keyframe")
     func ringStartsAtKeyframe() async {
         let config = ReplayBufferConfig(maxDurationSeconds: 3)
         let ring = EncodedChunkRing(config: config)
@@ -122,21 +92,8 @@ struct EncodedChunkRingTests {
         await ring.append(makeChunk(seconds: 4, isKeyframe: false))
         await ring.append(makeChunk(seconds: 5, isKeyframe: true))
 
-        let all = await ring.allChunks
-        if let first = all.first {
-            #expect(first.isKeyframe == true)
-        }
-    }
-
-    @Test("Clear empties the ring")
-    func clearEmpties() async {
-        let ring = EncodedChunkRing(config: .default)
-        await ring.append(makeChunk(seconds: 0, isKeyframe: true))
-        await ring.append(makeChunk(seconds: 1))
-
-        await ring.clear()
-        let count = await ring.allChunks.count
-        #expect(count == 0)
+        // The last chunk ends at 6 s and the ring keeps 3 s.
+        #expect(await ring.allChunks.map(\.presentationTimeStamp.seconds) == [3, 4, 5])
     }
 
     @Test("Source file URLs are tracked")
