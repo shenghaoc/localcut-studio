@@ -7,7 +7,7 @@ extension RenderQueue {
     /// user data, a partial encode, or a completed movie. Any job with a now-
     /// unresolvable `outputBookmark` also flips to `failed`. A stale but
     /// resolvable bookmark is refreshed in-place.
-    static func reconcile(
+    nonisolated static func reconcile(
         loaded: [QueueJob],
         resolver: (Data) -> BookmarkResolution? = resolveSecurityScopedBookmark
     ) -> [QueueJob] {

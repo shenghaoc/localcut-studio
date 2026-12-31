@@ -586,6 +586,46 @@ struct RenderQueueTests {
         #expect(queue.statusMessage?.contains("Injected queue write failure") == true)
     }
 
+    @Test("A queue file that can't be read is kept beside the new one")
+    func unreadableQueueFileIsKept() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("queue.json")
+        try Data("not a queue".utf8).write(to: file)
+        let queue = RenderQueue(persistsToDisk: true, queueFileURLProvider: { file })
+
+        await queue.load()?.value
+        queue.enqueue(makeJob(name: "A"), autoStart: false)
+        await queue.waitForPendingPersistenceForTesting()
+
+        #expect(try String(contentsOf: folder.appendingPathComponent("queue-unreadable.json"), encoding: .utf8)
+                == "not a queue")
+        #expect(try JSONDecoder().decode([QueueJob].self, from: Data(contentsOf: file)) == queue.jobs)
+        #expect(queue.statusMessage?.contains("queue-unreadable.json") == true)
+    }
+
+    @Test("A job added while the queue file is read joins the saved jobs")
+    func enqueueDuringLoadKeepsSavedJobs() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var saved = makeJob(name: "Saved")
+        saved.status = .completed
+        try JSONEncoder().encode([saved]).write(to: file)
+        let queue = RenderQueue(persistsToDisk: true, outputBookmarkResolver: { _ in nil },
+                                queueFileURLProvider: { file })
+
+        let load = queue.load()
+        let added = makeJob(name: "Added")
+        queue.enqueue(added, autoStart: false)
+        await load?.value
+        await queue.waitForPendingPersistenceForTesting()
+
+        #expect(queue.jobs.map(\.id) == [saved.id, added.id])
+        #expect(try JSONDecoder().decode([QueueJob].self, from: Data(contentsOf: file)).map(\.id)
+                == [saved.id, added.id])
+    }
+
     @Test("Runner cleanup restarts when a job is enqueued after drain")
     func runnerCleanupRestartsAfterDrainEnqueue() async throws {
         let queue = RenderQueue(persistsToDisk: false, outputBookmarkResolver: { _ in nil })

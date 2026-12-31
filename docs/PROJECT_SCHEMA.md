@@ -37,7 +37,7 @@ Documents have no size limit. The open panel and Open Recent reject a file that 
 
 ## Compatibility
 
-Project files have no version number. The app reads only what the same build writes, so a project from an earlier build may not open. It then reports that it can't read the project and leaves the file alone. This also applies to look presets, caption presets, capture manifests and event logs. A saved render queue that can't be read is not kept: the next save of the queue replaces it.
+Project files have no version number. The app reads only what the same build writes, so a project from an earlier build may not open. It then reports that it can't read the project and leaves the file alone. This also applies to look presets, caption presets, capture manifests and event logs. A saved render queue that can't be read is renamed to `queue-unreadable.json` and kept, and the app starts with an empty queue.
 
 Before the first release, decide how later versions will read the files of that release.
 
