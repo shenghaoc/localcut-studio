@@ -157,6 +157,8 @@ final class ProgramPanelState {
                     await publishEncoderBudget(model.encoderBudget)
                     return
                 }
+                // The program monitor takes the place of the preview.
+                if model.preview.isPlaying { model.preview.togglePlayPause() }
                 isRunning = true
                 statusMessage = ["Program session recording.", encoderWarning]
                     .compactMap(\.self).joined(separator: " ")

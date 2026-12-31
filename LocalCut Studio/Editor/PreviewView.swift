@@ -85,14 +85,16 @@ struct PreviewView: View {
                 // rather than being swallowed (or read twice) inside the preview
                 // container.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Preview")
+                .accessibilityLabel(program == nil ? Text("Preview") : Text("Program monitor"))
                 .accessibilityValue(previewAccessibilityValue)
                 .overlay {
                     emptyPreviewState
                 }
                 .overlay(alignment: .bottom) {
-                    TransportOverlay(model: model)
-                        .padding(.bottom, 16)
+                    if program == nil {
+                        TransportOverlay(model: model)
+                            .padding(.bottom, 16)
+                    }
                 }
                 .overlay(alignment: .topTrailing) {
                     formatBadge.padding(12)
@@ -114,7 +116,10 @@ struct PreviewView: View {
     private var videoCanvas: some View {
         ZStack {
             Color.black
-            if model.preview.hasItem {
+            if let program {
+                ProgramMonitorView(session: program)
+                    .id(ObjectIdentifier(program))
+            } else if model.preview.hasItem {
                 PreviewPlayerView(player: model.preview.player)
             }
             if model.showSafeZones,
@@ -126,13 +131,15 @@ struct PreviewView: View {
                     profile: profile,
                     renderSize: model.project.renderSize)
             }
-            SmartReframeOverlay(model: model)
+            if program == nil {
+                SmartReframeOverlay(model: model)
+            }
         }
     }
 
     @ViewBuilder
     private var emptyPreviewState: some View {
-        if !model.preview.hasItem {
+        if program == nil, !model.preview.hasItem {
             ContentUnavailableView {
                 Label("No Preview", systemImage: "film.stack")
                     .foregroundStyle(.secondary)
@@ -207,7 +214,15 @@ struct PreviewView: View {
         }
     }
 
+    /// The Program session whose output is on screen in place of the timeline.
+    private var program: ProgramSession? {
+        model.programPanel.isRunning ? model.programSession : nil
+    }
+
     private var previewAccessibilityValue: String {
+        if program != nil {
+            return String(localized: "Showing the live program.")
+        }
         if !model.preview.hasItem {
             return String(localized: "No preview. Import media, then double-click it to add it to the timeline.")
         }

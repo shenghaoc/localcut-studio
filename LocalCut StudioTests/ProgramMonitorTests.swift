@@ -97,4 +97,17 @@ struct ProgramMonitorTests {
             #expect(pixel[0] > 240)
         }
     }
+
+    @MainActor
+    @Test("The view shows frames and ends with the session", .timeLimit(.minutes(1)))
+    func view() async throws {
+        let first = scene(.colour(hex: "#0000FF"))
+        try await withSession([first]) { session in
+            let view = ProgramMonitorNSView(session: session)
+            while view.frameOnScreen == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(try middle(view.frameOnScreen) == [0, 0, 255])
+            #expect(view.layer?.contents != nil)
+            view.stop()
+        }
+    }
 }
