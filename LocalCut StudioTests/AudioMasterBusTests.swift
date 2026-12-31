@@ -930,7 +930,7 @@ func exportSmokeFixtureLoudness() async throws {
     var settings = project.voiceCleanup
     settings.loudness.appliedGainDB = 0
     settings.loudness.enabled = false
-    let result = try VoiceCleanupAudioProcessing.measureLoudness(
+    let result = try await VoiceCleanupAudioProcessing.measureLoudness(
         composition: built.composition,
         audioMix: built.audioMix,
         duration: built.duration,
@@ -969,7 +969,7 @@ func exportSmokeFixtureLoudness() async throws {
         of: sourceAudio,
         at: .zero)
 
-    let measuredExport = try VoiceCleanupAudioProcessing.measureLoudness(
+    let measuredExport = try await VoiceCleanupAudioProcessing.measureLoudness(
         composition: exportedComposition,
         audioMix: nil,
         duration: exportedDuration.seconds,

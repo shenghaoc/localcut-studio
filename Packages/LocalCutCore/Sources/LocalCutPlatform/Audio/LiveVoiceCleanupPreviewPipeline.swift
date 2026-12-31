@@ -182,32 +182,25 @@ public enum LiveVoiceCleanupPreviewPipeline: Sendable {
                 AVLinearPCMIsNonInterleaved: false,
             ])
         output.audioMix = audioMix
-        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else {
             throw VoiceCleanupError.readerOutputRejected
         }
-        reader.add(output)
+        let provider = reader.outputProvider(for: output)
         if startTime > .zero {
             reader.timeRange = CMTimeRange(start: startTime, end: composition.duration)
         }
-        guard reader.startReading() else {
-            throw reader.error ?? VoiceCleanupError.readerStartFailed
-        }
+        try reader.start()
 
         var processorState = VoiceCleanupProcessorState()
         var rampState = BypassRampState()
-        while reader.status == .reading {
+        while let sample = try await provider.next() {
             try Task.checkCancellation()
             while queuedFrames.value > maxQueuedFrames {
                 try Task.checkCancellation()
                 try await Task.sleep(for: .milliseconds(5))
             }
 
-            guard let sample = output.copyNextSampleBuffer() else {
-                try await Task.sleep(for: .milliseconds(5))
-                continue
-            }
-            guard var block = VoiceCleanupAudioProcessing.floatBlock(from: sample),
+            guard var block = sample.withUnsafeSampleBuffer({ VoiceCleanupAudioProcessing.floatBlock(from: $0) }),
                   !block.samples.isEmpty else {
                 continue
             }
