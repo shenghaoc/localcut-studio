@@ -28,7 +28,7 @@ public enum LookPresetNode: Hashable, Codable, Sendable {
         case .grain(let grain): self = .grain(grain)
         case .halation(let halation): self = .halation(halation)
         case .vignette(let vignette): self = .vignette(vignette)
-        case .colourGrade, .lut, .skinSmooth, .portraitMatte: return nil
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte, .faceBeauty: return nil
         }
     }
 

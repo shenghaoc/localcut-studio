@@ -30,6 +30,7 @@ struct CompositorLayer {
             case .skinSmooth(let skin): skin.strength.isAnimated
             case .halation(let halation): halation.strength.isAnimated
             case .vignette(let vignette): vignette.amount.isAnimated
+            case .faceBeauty(let beauty): beauty.isAnimated
             case .colourGrade, .lut, .portraitMatte: false
             }
         }

@@ -1,4 +1,5 @@
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import CoreMedia
 import os
 import LocalCutCore
@@ -79,14 +80,16 @@ extension EffectCompositor {
     /// Applies skin smoothing using a chroma-based skin-tone mask and masked Gaussian blur proxy.
     /// Internal (not private) so the render-path test can exercise the compiled MSL kernels
     /// directly — a missing `metallib` or renamed kernel makes this return `nil`.
-    nonisolated func applySkinSmooth(_ image: CIImage, params: SkinSmoothEffect, at time: CMTime) -> CIImage? {
+    nonisolated func applySkinSmooth(_ image: CIImage, params: SkinSmoothEffect, at time: CMTime,
+                                     faceMask: CIImage? = nil) -> CIImage? {
         guard !params.bypass else { return nil }
 
         let strength = params.strength(at: time)
         guard strength > 0 else { return nil }
 
         // Step 1: Generate skin-tone probability mask
-        guard let mask = skinMask(image: image, warmthBias: params.maskWarmthBias, luminanceGate: params.maskLuminanceGate) else {
+        guard let mask = skinMask(image: image, warmthBias: params.maskWarmthBias,
+                                  luminanceGate: params.maskLuminanceGate, faceMask: faceMask) else {
             return nil
         }
 
@@ -98,12 +101,19 @@ extension EffectCompositor {
         return smoothed
     }
 
-    /// Generates a single-channel skin-tone probability mask in [0,1].
-    nonisolated func skinMask(image: CIImage, warmthBias: Float, luminanceGate: Float) -> CIImage? {
+    /// Generates a single-channel skin-tone probability mask in [0,1]. With a
+    /// `faceMask`, only the skin of a face counts.
+    nonisolated func skinMask(image: CIImage, warmthBias: Float, luminanceGate: Float,
+                              faceMask: CIImage? = nil) -> CIImage? {
         guard let kernel = Self.skinMaskKernel else { return nil }
         let bias = CGFloat(warmthBias)
         let gate = CGFloat(luminanceGate)
-        return kernel.apply(extent: image.extent, arguments: [image, bias, gate])
+        let mask = kernel.apply(extent: image.extent, arguments: [image, bias, gate])
+        guard let mask, let faceMask else { return mask }
+        let both = CIFilter.multiplyCompositing()
+        both.inputImage = mask
+        both.backgroundImage = faceMask
+        return both.outputImage?.cropped(to: image.extent)
     }
 
     /// Applies the masked Gaussian blur proxy to the selected skin region.

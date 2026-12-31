@@ -148,9 +148,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         // A frame without its mask would show what the user wanted hidden, so an
         // export has to stop here.
-        let masks: [CMPersistentTrackID: CIImage]
+        let people: [CMPersistentTrackID: PeopleInFrame]
         do {
-            masks = try await personMasks(for: instruction.units, request: request)
+            people = try await self.people(in: instruction.units, request: request)
         } catch {
             finishPendingRequest(requestID) { request.finish(with: error) }
             return
@@ -162,7 +162,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         var foregroundResult: CIImage?
         for unit in instruction.units {
-            guard let image = renderedImage(for: unit, request: request, masks: masks,
+            guard let image = renderedImage(for: unit, request: request, people: people,
                                             renderSize: renderSize, pixelScale: pixelScale,
                                             frameRate: instruction.frameRate) else { continue }
             if paddedBackgroundImage != nil {
@@ -302,14 +302,14 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for unit: RenderUnit,
         request: AVAsynchronousVideoCompositionRequest,
-        masks: [CMPersistentTrackID: CIImage],
+        people: [CMPersistentTrackID: PeopleInFrame],
         renderSize: CGSize,
         pixelScale: CGFloat,
         frameRate: Double = 24) -> CIImage? {
 
         switch unit {
         case .layer(let layer):
-            return renderedImage(for: layer, request: request, mask: masks[layer.trackID],
+            return renderedImage(for: layer, request: request, people: people[layer.trackID],
                                  renderSize: renderSize, pixelScale: pixelScale,
                                  frameRate: frameRate)
 
@@ -317,10 +317,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return renderedImage(for: layer, renderSize: renderSize)
 
         case .transition(let outgoing, let incoming, let type, let wipeAngle, let overlap):
-            let out = renderedImage(for: outgoing, request: request, mask: masks[outgoing.trackID],
+            let out = renderedImage(for: outgoing, request: request, people: people[outgoing.trackID],
                                     renderSize: renderSize, pixelScale: pixelScale,
                                     frameRate: frameRate)
-            let into = renderedImage(for: incoming, request: request, mask: masks[incoming.trackID],
+            let into = renderedImage(for: incoming, request: request, people: people[incoming.trackID],
                                      renderSize: renderSize, pixelScale: pixelScale,
                                      frameRate: frameRate)
             // If a source frame is missing, fall back to whichever is available.
@@ -356,7 +356,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for layer: CompositorLayer,
         request: AVAsynchronousVideoCompositionRequest,
-        mask personMask: CIImage?,
+        people: PeopleInFrame?,
         renderSize: CGSize,
         pixelScale: CGFloat,
         frameRate: Double = 24) -> CIImage? {
@@ -370,6 +370,11 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         let sourceTime = layer.sourceTime(at: request.compositionTime)
         let clipLocalTime = sourceTime - layer.clipSourceStart
 
+        var faceMask: CIImage?
+        if let faces = people?.faces, layer.effects.faceBeauty?.smoothsOnlyFaces == true {
+            faceMask = self.faceMask(for: faces, extent: image.extent, transform: layer.transform)
+        }
+
         if layer.showSkinMask,
            let skinSmooth = layer.effects.first(where: {
                if case .skinSmooth = $0 { return true }; return false
@@ -379,19 +384,24 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             // smoothed frame.
             if let mask = skinMask(image: image,
                                    warmthBias: params.maskWarmthBias,
-                                   luminanceGate: params.maskLuminanceGate) {
+                                   luminanceGate: params.maskLuminanceGate,
+                                   faceMask: faceMask) {
                 image = mask
             }
         } else {
             image = applyEffectChain(image, effects: layer.effects,
                                      at: clipLocalTime,
                                      grainCadenceTime: request.compositionTime,
-                                     frameRate: frameRate)
+                                     frameRate: frameRate,
+                                     faceMask: faceMask)
         }
 
         image = image.transformed(by: layer.transform)
-        if let personMask, let matte = layer.effects.portraitMatte {
-            image = applyMatte(matte, mask: personMask, to: image)
+        if let mask = people?.mask, let matte = layer.effects.portraitMatte {
+            image = applyMatte(matte, mask: mask, to: image)
+        }
+        if let faces = people?.faces, let beauty = layer.effects.faceBeauty {
+            image = applyFaceBeauty(beauty.amounts(at: clipLocalTime), faces: faces, to: image)
         }
 
         // Phase 43: apply keyframed transform (zoom-n-pan) relative to the

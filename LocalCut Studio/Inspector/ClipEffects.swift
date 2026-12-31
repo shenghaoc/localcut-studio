@@ -13,6 +13,8 @@ final class ClipEffects {
 
     /// Whether Vision can find people on this Mac. Nil until it was asked.
     var canFindPeople: Bool?
+    /// The same for faces.
+    var canFindFaces: Bool?
 
     /// File names of the LUTs in use, by bookmark. Resolving a bookmark can block
     /// on a slow volume, so the inspector reads the name from here; a LUT from a
@@ -55,7 +57,7 @@ final class ClipEffects {
                 effects.removeAll { effect in
                     switch effect {
                     case .colourGrade, .lut: true
-                    case .skinSmooth, .grain, .halation, .vignette, .portraitMatte: false
+                    case .skinSmooth, .grain, .halation, .vignette, .portraitMatte, .faceBeauty: false
                     }
                 }
             }
