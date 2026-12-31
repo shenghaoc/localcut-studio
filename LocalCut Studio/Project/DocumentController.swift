@@ -160,6 +160,7 @@ final class DocumentController {
         editor.autoZoomProposals.removeAll()
         editor.silence.reset()
         editor.autoCaptions.reset()
+        editor.languageTools.reset()
         editor.reframe.reset()
         unresolvedMedia = []
         unresolvedEventLogs = []

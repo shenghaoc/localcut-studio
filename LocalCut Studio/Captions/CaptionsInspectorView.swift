@@ -85,6 +85,8 @@ struct CaptionsInspectorView: View {
                 model.statusMessage = message
             }
         }
+
+        LanguageToolsSection(model: model)
     }
 
     @ViewBuilder
