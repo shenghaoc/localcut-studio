@@ -45,7 +45,8 @@ struct ClipSlicingTests {
             ], defaultValue: .identity),
             speedCurve: scalar([(0, 1), (4, 2), (8, 1)], default: 1),
             preservePitch: false,
-            pitchAlgorithm: .spectral)
+            pitchAlgorithm: .spectral,
+            smoothMotion: true)
     }
 
     // MARK: Fields
@@ -55,7 +56,7 @@ struct ClipSlicingTests {
         // A new stored property fails this test until someone decides whether a
         // cut has to change it. A copied slice keeps it either way; a field that
         // depends on time also needs handling in `Clip.slice(from:to:)`.
-        let constant: Set = ["mediaID", "opacity", "geometry", "preservePitch", "pitchAlgorithm"]
+        let constant: Set = ["mediaID", "opacity", "geometry", "preservePitch", "pitchAlgorithm", "smoothMotion"]
         let timeDependent: Set = ["id", "sourceStart", "duration", "timelineStart", "effects", "transition",
                                   "volumeEnvelope", "transformKeyframes", "speedCurve"]
         let clip = fullClip()

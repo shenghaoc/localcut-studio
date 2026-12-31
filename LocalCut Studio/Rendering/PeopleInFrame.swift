@@ -12,15 +12,16 @@ struct PeopleInFrame {
 }
 
 extension EffectCompositor {
-    /// Looks for people in the source frame of every layer that has an effect for them.
+    /// Looks for people in the frame of every layer that has an effect for them.
     nonisolated func people(in units: [RenderUnit],
-                            request: AVAsynchronousVideoCompositionRequest) async throws -> [CMPersistentTrackID: PeopleInFrame] {
+                            frames: [CMPersistentTrackID: CVReadOnlyPixelBuffer],
+                            at time: CMTime) async throws -> [CMPersistentTrackID: PeopleInFrame] {
         var result: [CMPersistentTrackID: PeopleInFrame] = [:]
         for layer in units.flatMap(\.layers) {
             let matte = layer.effects.portraitMatte
-            let needsFaces = layer.needsFaces(at: request.compositionTime)
+            let needsFaces = layer.needsFaces(at: time)
             guard matte != nil || needsFaces,
-                  let frame = request.sourceReadOnlyPixelBuffer(byTrackID: layer.trackID) else { continue }
+                  let frame = frames[layer.trackID] else { continue }
             let orientation = PersonMatte.orientation(of: layer.transform)
             var people = PeopleInFrame()
             if let matte {

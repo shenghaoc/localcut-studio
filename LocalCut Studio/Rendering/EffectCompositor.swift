@@ -148,9 +148,11 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         // A frame without its mask would show what the user wanted hidden, so an
         // export has to stop here.
+        let frames: [CMPersistentTrackID: CVReadOnlyPixelBuffer]
         let people: [CMPersistentTrackID: PeopleInFrame]
         do {
-            people = try await self.people(in: instruction.units, request: request)
+            frames = try await sourceFrames(for: instruction.units, request: request, context: ciContext)
+            people = try await self.people(in: instruction.units, frames: frames, at: request.compositionTime)
         } catch {
             finishPendingRequest(requestID) { request.finish(with: error) }
             return
@@ -162,7 +164,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         var foregroundResult: CIImage?
         for unit in instruction.units {
-            guard let image = renderedImage(for: unit, request: request, people: people,
+            guard let image = renderedImage(for: unit, request: request, frames: frames, people: people,
                                             renderSize: renderSize, pixelScale: pixelScale,
                                             frameRate: instruction.frameRate) else { continue }
             if paddedBackgroundImage != nil {
@@ -302,6 +304,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for unit: RenderUnit,
         request: AVAsynchronousVideoCompositionRequest,
+        frames: [CMPersistentTrackID: CVReadOnlyPixelBuffer],
         people: [CMPersistentTrackID: PeopleInFrame],
         renderSize: CGSize,
         pixelScale: CGFloat,
@@ -309,7 +312,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
         switch unit {
         case .layer(let layer):
-            return renderedImage(for: layer, request: request, people: people[layer.trackID],
+            return renderedImage(for: layer, request: request, frame: frames[layer.trackID],
+                                 people: people[layer.trackID],
                                  renderSize: renderSize, pixelScale: pixelScale,
                                  frameRate: frameRate)
 
@@ -317,10 +321,12 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return renderedImage(for: layer, renderSize: renderSize)
 
         case .transition(let outgoing, let incoming, let type, let wipeAngle, let overlap):
-            let out = renderedImage(for: outgoing, request: request, people: people[outgoing.trackID],
+            let out = renderedImage(for: outgoing, request: request, frame: frames[outgoing.trackID],
+                                    people: people[outgoing.trackID],
                                     renderSize: renderSize, pixelScale: pixelScale,
                                     frameRate: frameRate)
-            let into = renderedImage(for: incoming, request: request, people: people[incoming.trackID],
+            let into = renderedImage(for: incoming, request: request, frame: frames[incoming.trackID],
+                                     people: people[incoming.trackID],
                                      renderSize: renderSize, pixelScale: pixelScale,
                                      frameRate: frameRate)
             // If a source frame is missing, fall back to whichever is available.
@@ -356,14 +362,15 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for layer: CompositorLayer,
         request: AVAsynchronousVideoCompositionRequest,
+        frame: CVReadOnlyPixelBuffer?,
         people: PeopleInFrame?,
         renderSize: CGSize,
         pixelScale: CGFloat,
         frameRate: Double = 24) -> CIImage? {
 
-        guard let sourceBuffer = request.sourceReadOnlyPixelBuffer(byTrackID: layer.trackID) else { return nil }
+        guard let frame else { return nil }
 
-        var image = sourceBuffer.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
+        var image = frame.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
 
         // Per-clip effect keyframes are authored in source-local time so retimed
         // segments still evaluate the effect at the frame's real media timestamp.

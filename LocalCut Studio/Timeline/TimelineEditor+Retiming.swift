@@ -134,6 +134,15 @@ extension TimelineEditor {
         editor.seek(toSourceOffset: next.time, in: clip)
     }
 
+    /// Has no effect on the clip's sound, so a paired audio clip stays as it is.
+    func setSmoothMotion(_ isOn: Bool) {
+        guard let id = editor.selectedVideoClipID, editor.selectedClip?.smoothMotion != isOn else { return }
+        editor.history.perform(isOn ? "Turn On Smooth Motion" : "Turn Off Smooth Motion") {
+            updateClip(id) { $0.smoothMotion = isOn }
+            editor.scheduleRebuild()
+        }
+    }
+
     func resetSpeed() {
         retimeSelectedClip("Reset Speed", coalesced: false) { clip in
             clip.speedCurve = TimeRemapping.identitySpeedCurve
