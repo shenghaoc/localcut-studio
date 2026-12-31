@@ -22,9 +22,18 @@ public struct ClipGeometry: Hashable, Codable, Sendable {
     public init(positionOffset: CGSize = .zero,
                 scale: CGFloat = 1,
                 mask: ClipMaskShape = .none) {
-        self.positionOffset = positionOffset
+        self.positionOffset = positionOffset.limited
         self.scale = min(10, max(0.01, scale))
         self.mask = mask
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            positionOffset: container.decode(CGSize.self, forKey: .positionOffset),
+            scale: container.decode(CGFloat.self, forKey: .scale),
+            mask: container.decode(ClipMaskShape.self, forKey: .mask))
     }
 }
 
