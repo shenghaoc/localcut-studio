@@ -593,6 +593,7 @@ private func serializeEffects(_ effects: [Effect]) -> [[String: Any]] {
                 "strength": serializeKeyframedFloat(ss.strength),
                 "maskWarmthBias": ss.maskWarmthBias,
                 "maskLuminanceGate": ss.maskLuminanceGate,
+                "bypass": ss.bypass,
             ]
             return dict
         case .grain(let g):
@@ -601,6 +602,8 @@ private func serializeEffects(_ effects: [Effect]) -> [[String: Any]] {
                 "amount": serializeKeyframedFloat(g.amount),
                 "size": g.size,
                 "monochrome": g.monochrome,
+                // A string, because readers of OTIO keep numbers as signed 64-bit.
+                "seed": String(g.seed),
             ] as [String: Any]
         case .halation(let h):
             return [

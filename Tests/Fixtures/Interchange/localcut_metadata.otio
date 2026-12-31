@@ -133,8 +133,18 @@
                       "defaultValue" : 0.30000001192092896
                     },
                     "monochrome" : true,
+                    "seed" : "42",
                     "size" : 2,
                     "type" : "grain"
+                  },
+                  {
+                    "bypass" : true,
+                    "maskLuminanceGate" : 0.10000000149011612,
+                    "maskWarmthBias" : 0,
+                    "strength" : {
+                      "defaultValue" : 0
+                    },
+                    "type" : "skinSmooth"
                   }
                 ],
                 "opacity" : 0.80000001192092896,
