@@ -32,6 +32,7 @@ struct InspectorView: View {
                     ColourInspectorSection(model: model, showLUTImporter: $showLUTImporter)
                     LooksInspectorSection(model: model, showLookImporter: $showLookImporter)
                     BeautyInspectorSection(model: model)
+                    FaceBeautySection(model: model)
                     PortraitMatteSection(model: model)
                     SmartReframeSection(model: model, clip: clip)
                 } else {
