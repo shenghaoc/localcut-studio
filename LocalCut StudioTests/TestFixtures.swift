@@ -71,8 +71,12 @@ func makeVideoFixture(
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
             draw(context, CGSize(width: w, height: h))
         }
-        try await receiver.append(CVReadOnlyPixelBuffer(buffer),
-                                  with: CMTime(value: CMTimeValue(frame), timescale: fps))
+        // Not the async `append`: on macOS 27.0 it sometimes never returns, although
+        // the writer is idle.
+        let image = CVReadOnlyPixelBuffer(buffer)
+        while try !receiver.appendImmediately(image, with: CMTime(value: CMTimeValue(frame), timescale: fps)) {
+            try await Task.sleep(for: .milliseconds(1))
+        }
     }
     receiver.finish()
     await writer.finishWriting()
