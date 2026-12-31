@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMedia
 import os
 import LocalCutCore
+import LocalCutPlatform
 
 /// Finalises encoded chunks from the replay buffer into a playable `.mov`
 /// file using AVAssetReader on the original recording source files.
@@ -56,12 +57,9 @@ enum ReplayBufferFinalizer: Sendable {
 
             let asset = AVURLAsset(url: sourceURL)
             if sourceChunks.contains(where: { $0.mediaType == .video }) {
-                let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-                if let videoTrack = videoTracks.first {
-                    sourceStart = await alignedVideoStart(
-                        asset: asset,
-                        track: videoTrack,
-                        requestedStart: sourceStart)
+                let requestedStart = sourceStart
+                sourceStart = await withTaskExecutorPreference(MediaReadExecutor()) {
+                    await alignedVideoStart(asset: asset, requestedStart: requestedStart)
                 }
             }
 
@@ -127,7 +125,7 @@ enum ReplayBufferFinalizer: Sendable {
             // cannot run ahead of the others.
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for pipe in pipes {
-                    group.addTask { try await pipe.copy() }
+                    group.addTask(executorPreference: MediaReadExecutor()) { try await pipe.copy() }
                 }
                 try await group.waitForAll()
             }
@@ -189,10 +187,11 @@ enum ReplayBufferFinalizer: Sendable {
         }
     }
 
+    @concurrent
     nonisolated private static func alignedVideoStart(asset: AVAsset,
-                                                       track: AVAssetTrack,
-                                                       requestedStart: CMTime) async -> CMTime {
-        guard requestedStart > .zero else { return requestedStart }
+                                                      requestedStart: CMTime) async -> CMTime {
+        guard requestedStart > .zero,
+              let track = try? await asset.loadTracks(withMediaType: .video).first else { return requestedStart }
         // Limit the scan window to 10 seconds before requestedStart to
         // avoid a linear scan from .zero on long recordings.
         let lookback = CMTime(seconds: 10, preferredTimescale: 600)

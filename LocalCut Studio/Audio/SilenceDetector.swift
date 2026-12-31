@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import CoreMedia
 import LocalCutCore
+import LocalCutPlatform
 
 // MARK: - Silence Detector
 
@@ -27,7 +28,9 @@ actor SilenceDetector {
                 parameters: SilenceDetectionParameters = SilenceDetectionParameters(),
                 timeRange: CMTimeRange? = nil
     ) async throws -> ([DetectedSilence], [ProposedCut]) {
-        let samples = try await decodeMonoSamples(from: url, timeRange: timeRange)
+        let samples = try await withTaskExecutorPreference(MediaReadExecutor()) {
+            try await decodeMonoSamples(from: url, timeRange: timeRange)
+        }
         guard !samples.isEmpty else {
             throw SilenceDetectionError.emptyAudio
         }

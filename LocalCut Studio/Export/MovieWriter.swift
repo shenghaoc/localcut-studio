@@ -60,7 +60,7 @@ enum MovieWriter {
             // is behind, so all of them have to be fed at the same time.
             try await withThrowingTaskGroup(of: Void.self) { group in
                 if let video {
-                    group.addTask(executorPreference: FeederExecutor()) {
+                    group.addTask(executorPreference: MediaReadExecutor()) {
                         var reporter = ProgressReporter(duration: duration, report: progress)
                         try await write(from: video) { sample in
                             await reporter.update(sample.presentationTimeStamp)
@@ -71,7 +71,7 @@ enum MovieWriter {
                 if let audio {
                     // Only a project without pictures reports the progress of its audio.
                     let progress = video == nil ? progress : nil
-                    group.addTask(executorPreference: FeederExecutor()) {
+                    group.addTask(executorPreference: MediaReadExecutor()) {
                         var reporter = ProgressReporter(duration: duration, report: progress)
                         var state = VoiceCleanupProcessorState()
                         try await write(from: audio) { sample in
@@ -190,19 +190,6 @@ enum MovieWriter {
     }
 
     // MARK: - Feeding the writer
-
-    /// Runs a task on a queue of its own. `Provider.next()` is async but blocks its
-    /// thread until the frame is there, and AVFoundation needs one of the threads
-    /// that Swift tasks share to draw it. The queue is serial because a
-    /// concurrent one doesn't get threads beyond those.
-    private nonisolated final class FeederExecutor: TaskExecutor {
-        private let queue = DispatchQueue(label: "com.shenghaoc.LocalCutStudio.movieWriter", qos: .userInitiated)
-
-        func enqueue(_ job: consuming ExecutorJob) {
-            let job = UnownedJob(job)
-            queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
-        }
-    }
 
     // A waiting `append` doesn't react to cancellation; it returns when the
     // writer wants data again. So each of these finishes its input however it
