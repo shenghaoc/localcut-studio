@@ -325,7 +325,7 @@ func writerPathSampleBufferMeter() throws {
         Int16.min, 0,
     ]
     let sampleBuffer = try makePCMInt16SampleBuffer(samples: samples, channels: 2)
-    let snapshot = try #require(RenderQueue.audioMeterSnapshot(from: sampleBuffer))
+    let snapshot = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
     #expect(snapshot.peakLeft > 0.99)
     #expect(snapshot.rmsLeft > 0.99)
     #expect(snapshot.peakRight == 0)
@@ -341,7 +341,7 @@ func writerPathSampleBufferMeterCopiesFragmentedBlockBuffer() throws {
         Int16.min, 0,
     ]
     let sampleBuffer = try makeFragmentedPCMInt16SampleBuffer(samples: samples, channels: 2)
-    let snapshot = try #require(RenderQueue.audioMeterSnapshot(from: sampleBuffer))
+    let snapshot = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
     #expect(snapshot.peakLeft > 0.99)
     #expect(snapshot.rmsLeft > 0.99)
     #expect(snapshot.peakRight == 0)
@@ -352,7 +352,7 @@ func writerPathSampleBufferMeterCopiesFragmentedBlockBuffer() throws {
 func writerPathVoiceCleanupProcessAppliesLoudnessGain() throws {
     let samples = Array<Int16>(repeating: 8_192, count: 2_048)
     let sampleBuffer = try makePCMInt16SampleBuffer(samples: samples, channels: 2)
-    let dry = try #require(RenderQueue.audioMeterSnapshot(from: sampleBuffer))
+    let dry = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
 
     var settings = VoiceCleanupSettings()
     settings.loudness.enabled = true
@@ -363,7 +363,7 @@ func writerPathVoiceCleanupProcessAppliesLoudnessGain() throws {
         sample: sampleBuffer,
         settings: settings,
         state: &state))
-    let wet = try #require(RenderQueue.audioMeterSnapshot(from: processed))
+    let wet = try #require(AudioMeterSnapshot.measuring(processed))
     #expect(wet.rmsLeft > dry.rmsLeft * 1.8)
     #expect(wet.rmsRight > dry.rmsRight * 1.8)
 }
@@ -404,7 +404,7 @@ func voiceCleanupSourceDurationTakesPrecedence() {
 @Test("RenderQueue: offline meter ignores non-Int16 PCM sample buffers")
 func writerPathSampleBufferMeterRejectsUnsupportedPCM() throws {
     let sampleBuffer = try makePCMFloat32SampleBuffer(samples: [1, 0, -1, 0], channels: 2)
-    #expect(RenderQueue.audioMeterSnapshot(from: sampleBuffer) == nil)
+    #expect(AudioMeterSnapshot.measuring(sampleBuffer) == nil)
 }
 
 // MARK: - R6.5 — regression guard: defaults are bit-identical

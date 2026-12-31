@@ -46,6 +46,30 @@ nonisolated enum ChapterExporter {
         }
     }
 
+    /// Throws if YouTube would not accept the chapters. No chapters are valid.
+    static func validate(_ markers: [TimelineMarker], projectDuration: CMTime) throws {
+        guard !markers.isEmpty else { return }
+        try check(YouTubeChapterValidator.validate(
+            YouTubeChapterValidator.chapters(from: markers), projectDuration: projectDuration))
+    }
+
+    /// Writes the sidecar of an export, if it has chapters. The sidecar is part
+    /// of the promised output, so a failure throws.
+    static func writeSidecar(markers: [TimelineMarker], projectDuration: CMTime, outputURL: URL) throws {
+        guard !markers.isEmpty else { return }
+        let result = writeYouTubeSidecar(markers: markers, projectDuration: projectDuration, outputURL: outputURL)
+        try check(result.issues)
+        guard result.sidecarPath != nil else {
+            throw RenderQueueError.chapterSidecarWriteFailed(result.embeddedChapterNote ?? "unknown write error")
+        }
+    }
+
+    private static func check(_ issues: [ChapterExportIssue]) throws {
+        guard issues.isEmpty else {
+            throw RenderQueueError.chapterValidationFailed(issues.map(\.localizedDescription).joined(separator: " "))
+        }
+    }
+
     /// Generates `AVMutableMetadataItem` entries for chapter metadata.
     ///
     /// - Parameters:
