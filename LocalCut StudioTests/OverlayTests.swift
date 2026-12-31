@@ -347,6 +347,50 @@ func renderQueueExportsAllOverlayKinds() async throws {
 }
 
 @MainActor
+@Test("The render queue exports an overlay whose file moved after the bookmark was made")
+func renderQueueExportsMovedOverlay() async throws {
+    let tmp = try makeOverlayTempDirectory("stale")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let videoURL = try await makeVideoFixture(seconds: 1, in: tmp)
+    let media = try await loadedMedia(from: videoURL)
+    media.bookmark = try videoURL.bookmarkData(options: .withSecurityScope)
+
+    let green = tmp.appendingPathComponent("green.png")
+    try #require(pngBytes(CIImage(color: CIColor(red: 0, green: 1, blue: 0)), size: CGSize(width: 64, height: 64)))
+        .write(to: green)
+    let bookmark = try green.bookmarkData(options: .withSecurityScope)
+    try FileManager.default.moveItem(at: green, to: tmp.appendingPathComponent("moved.png"))
+    var isStale = false
+    _ = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, bookmarkDataIsStale: &isStale)
+    try #require(isStale)
+
+    let second = CMTime(value: 1, timescale: 1)
+    let project = Project()
+    project.renderSize = CGSize(width: 64, height: 64)
+    project.mediaItems = [media]
+    project.videoTracks[0].clips = [Clip(mediaID: media.id, sourceStart: .zero, duration: second, timelineStart: .zero)]
+    let overlay = OverlayClip(sourceType: .animatedImage, timelineStart: .zero, duration: second)
+    project.overlays = [overlay]
+    project.overlayBookmarks[overlay.id] = bookmark
+
+    let outputURL = tmp.appendingPathComponent("moved-overlay.mov")
+    try Data().write(to: outputURL)
+    let queue = RenderQueue(persistsToDisk: false)
+    queue.enqueue(QueueJob(
+        preset: BuiltInExportPresets.defaultPreset,
+        outputBookmark: try outputURL.bookmarkData(options: .withSecurityScope),
+        outputDisplayName: outputURL.lastPathComponent,
+        projectSnapshot: ProjectDocument(project: project, queueSessionLocation: .unsaved)))
+    let job = try await waitForFinishedOverlayJob(queue)
+    #expect(job.status == .completed, "\(job.errorMessage ?? "")")
+
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: outputURL))
+    let frame = NSBitmapImageRep(cgImage: try await generator.image(at: CMTime(value: 1, timescale: 2)).image)
+    let colour = try #require(frame.colorAt(x: frame.pixelsWide / 2, y: frame.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+    #expect(colour.greenComponent > colour.redComponent + 0.3)
+}
+
+@MainActor
 @Test("Overlay keyframe add, update, and clear round-trip")
 func overlayKeyframeAddUpdateClear() {
     let model = EditorModel()
