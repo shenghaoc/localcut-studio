@@ -39,6 +39,7 @@ final class EditorModel {
     // Each owner keeps its own state and reaches the project through the editor.
     // An owner's async method holds the editor until it returns, because only
     // the editor keeps the owner's `unowned` reference valid.
+    @ObservationIgnored private(set) lazy var history = EditHistory(editor: self)
     @ObservationIgnored private(set) lazy var recorder = Recorder(editor: self)
     @ObservationIgnored private(set) lazy var take = RecordedTake(editor: self)
     @ObservationIgnored private(set) lazy var replay = ReplayBuffer(editor: self)
@@ -196,27 +197,6 @@ final class EditorModel {
     /// Ignored: internal bookkeeping for bundle save optimisation; never rendered.
     @ObservationIgnored var lastBundleFingerprints = FingerprintIndex()
 
-    // MARK: Undo state
-    @ObservationIgnored let undoManager = UndoManager()
-    var canUndo = false
-    var canRedo = false
-    var undoTitle = "Undo"
-    var redoTitle = "Redo"
-    // Undo coalescing plumbing — ignored: user-visible state (canUndo, canRedo,
-    // undoTitle, redoTitle, isDirty) is observed; these are gesture-internal snapshots.
-    @ObservationIgnored var coalescedUndoBefore: ProjectState?
-    @ObservationIgnored var coalescedUndoName: String?
-    @ObservationIgnored var coalescedUndoTarget: AnyHashable?
-    /// Whether a text field has focus. Its typing stays one open undo step until
-    /// it loses focus, because the field undoes its own typing: a step committed
-    /// earlier would bring back text that the user has already undone there.
-    @ObservationIgnored var isEditingText = false {
-        didSet { if oldValue, !isEditingText { commitCoalescedUndo() } }
-    }
-    @ObservationIgnored var coalescedCommitTask: Task<Void, Never>?
-    /// `isDirty` at the start of the current coalesced gesture, restored if the
-    /// gesture settles with no net change (so a no-op edit doesn't prompt to save).
-    @ObservationIgnored var coalescedUndoWasDirty = false
 
     /// Monotonically increases on every mutation; lets an async save tell whether
     /// the project changed between snapshotting its data and finishing the write.
@@ -256,10 +236,6 @@ final class EditorModel {
             activity: { active in
                 audioBus.setOfflineMeteringActive(active)
             })
-
-        // Each editor action manages its own undo group explicitly, so disable
-        // run-loop-based coalescing (see registerUndo).
-        undoManager.groupsByEvent = false
 
         // The diagnostics agent needs to read the project's frame rate (for the
         // GPU-utilisation proxy) and the player's dropped-frame counter. We
@@ -305,7 +281,6 @@ final class EditorModel {
 
     isolated deinit {
         previewRebuildCoordinator.cancelAll()
-        coalescedCommitTask?.cancel()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         EffectCompositor.releaseOverlaySources(for: activeOverlaySourceRegistryID)
@@ -394,7 +369,7 @@ final class EditorModel {
         }
         set {
             guard let id = selectedClipID else { return }
-            performCoalescedUndoable("Adjust Colour", target: id, rebuild: .debounced) {
+            history.performCoalesced("Adjust Colour", target: id, rebuild: .debounced) {
                 for track in allTracks {
                     guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                     var grade = newValue
@@ -420,7 +395,7 @@ final class EditorModel {
     /// `resetClipSkinSmooth()`.
     func resetClipColourEffects() {
         guard let id = selectedClipID else { return }
-        performUndoable("Reset Colour") {
+        history.perform("Reset Colour") {
             for track in allTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects.removeAll { effect in
@@ -455,7 +430,7 @@ final class EditorModel {
             return
         }
 
-        performUndoable("Import LUT") {
+        history.perform("Import LUT") {
             for track in allTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 // Remember the filename now (we already hold the URL) so the
@@ -497,7 +472,7 @@ final class EditorModel {
     /// grade and skin-smooth effects in place.
     func removeLUT() {
         guard let id = selectedClipID else { return }
-        performUndoable("Remove LUT") {
+        history.perform("Remove LUT") {
             for track in allTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.removingLUT()
@@ -594,7 +569,7 @@ final class EditorModel {
     func updateSelectedClipTimeRemap(_ actionName: String = "Adjust Speed",
                                      _ transform: @escaping (inout Clip) -> Void) {
         guard let id = selectedClipID else { return }
-        performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
+        history.performCoalesced(actionName, target: id, rebuild: .debounced) {
             mutateClip(id: id, transform)
             self.beats.invalidateProjection()
         }
@@ -603,7 +578,7 @@ final class EditorModel {
     func updateSelectedClipTimeRemapDiscrete(_ actionName: String,
                                              _ transform: (inout Clip) -> Void) {
         guard let id = selectedClipID else { return }
-        performUndoable(actionName) {
+        history.perform(actionName) {
             mutateClip(id: id, transform)
             self.beats.invalidateProjection()
             scheduleRebuild()
@@ -776,7 +751,7 @@ final class EditorModel {
         }
         set {
             guard let id = selectedClipID else { return }
-            performCoalescedUndoable("Adjust Skin Smooth", target: id, rebuild: .debounced) {
+            history.performCoalesced("Adjust Skin Smooth", target: id, rebuild: .debounced) {
                 for track in project.videoTracks {
                     guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                     var smooth = newValue
@@ -797,7 +772,7 @@ final class EditorModel {
     /// Updates the skin smooth effect on the selected clip.
     func updateSelectedClipSkinSmooth(_ transform: @escaping (inout SkinSmoothEffect) -> Void) {
         guard let id = selectedClipID else { return }
-        performCoalescedUndoable("Adjust Skin Smooth", target: id, rebuild: .debounced) {
+        history.performCoalesced("Adjust Skin Smooth", target: id, rebuild: .debounced) {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 if let effectIndex = track.clips[index].effects.firstIndex(where: {
@@ -856,7 +831,7 @@ final class EditorModel {
 
         let existingID = selectedClipSkinSmoothStrengthKeyframeAtPlayhead?.id
         let value = selectedClipSkinSmoothDefaultStrength
-        performUndoable(existingID == nil ? "Add Skin Smooth Keyframe" : "Update Skin Smooth Keyframe") {
+        history.perform(existingID == nil ? "Add Skin Smooth Keyframe" : "Update Skin Smooth Keyframe") {
             mutateSelectedSkinSmooth(clipID: id) { smooth in
                 if let existingID {
                     smooth.strength.updateKeyframe(id: existingID, time: localTime, value: value)
@@ -875,7 +850,7 @@ final class EditorModel {
             return
         }
 
-        performUndoable("Remove Skin Smooth Keyframe") {
+        history.perform("Remove Skin Smooth Keyframe") {
             mutateSelectedSkinSmooth(clipID: id) { smooth in
                 smooth.strength.removeKeyframe(id: keyframe.id)
             }
@@ -925,7 +900,7 @@ final class EditorModel {
     /// Removes the skin smooth effect from the selected clip.
     func resetClipSkinSmooth() {
         guard let id = selectedClipID else { return }
-        performUndoable("Reset Skin Smooth") {
+        history.perform("Reset Skin Smooth") {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects.removeAll { if case .skinSmooth = $0 { return true }; return false }
@@ -1096,7 +1071,7 @@ final class EditorModel {
             return
         }
         let duration = CMTimeMinimum(Transition.defaultDuration, chainedAvailableOverlap(forClip: id))
-        performUndoable("Add Transition") {
+        history.perform("Add Transition") {
             setTransition(Transition(duration: duration), onClip: id)
             selectedClipID = nil
             selectedMediaID = nil
@@ -1112,11 +1087,11 @@ final class EditorModel {
     func updateSelectedTransition(coalesced: Bool = false, _ body: (inout Transition) -> Void) {
         guard let id = selectedTransitionClipID else { return }
         if coalesced {
-            performCoalescedUndoable("Adjust Transition", target: id, rebuild: .debounced) {
+            history.performCoalesced("Adjust Transition", target: id, rebuild: .debounced) {
                 applyToSelectedTransition(id: id, body)
             }
         } else {
-            performUndoable("Change Transition") {
+            history.perform("Change Transition") {
                 applyToSelectedTransition(id: id, body)
                 scheduleRebuild()
             }
@@ -1136,7 +1111,7 @@ final class EditorModel {
     /// Removes the selected transition, restoring the plain cut (R3.3).
     func removeSelectedTransition() {
         guard let id = selectedTransitionClipID else { return }
-        performUndoable("Delete Transition") {
+        history.perform("Delete Transition") {
             setTransition(nil, onClip: id)
             selectedTransitionClipID = nil
             statusMessage = "Deleted the transition."

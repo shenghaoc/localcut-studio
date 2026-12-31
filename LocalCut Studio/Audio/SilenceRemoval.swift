@@ -121,7 +121,7 @@ final class SilenceRemoval {
         // Apply in reverse time order so earlier offsets remain valid.
         let reversed = coalesced.sorted { $0.silenceRange.start > $1.silenceRange.start }
 
-        editor.performUndoable("Remove Silences") {
+        editor.history.perform("Remove Silences") {
             for proposal in reversed {
                 editor.project.rippleDelete(proposal.silenceRange)
             }

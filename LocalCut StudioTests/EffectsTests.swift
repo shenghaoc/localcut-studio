@@ -198,7 +198,7 @@ func lutDisplayNameCacheRestoresWithUndoRedo() {
     model._testCacheLUTDisplayName("first.cube", for: first)
     model._testPruneLUTDisplayNames()
 
-    model.performUndoable("Replace LUT") {
+    model.history.perform("Replace LUT") {
         model._testCacheLUTDisplayName("second.cube", for: second)
         model.project.videoTracks.first!.clips[0].effects =
             model.project.videoTracks.first!.clips[0].effects.replacingLUT(bookmark: second)
@@ -207,15 +207,15 @@ func lutDisplayNameCacheRestoresWithUndoRedo() {
     #expect(model.selectedClipLUTName == "second.cube")
     #expect(model._testLUTDisplayNameCacheCount == 1)
 
-    model.undo()
+    model.history.undo()
     #expect(model.selectedClipLUTName == "first.cube")
     #expect(model._testLUTDisplayNameCacheCount == 1)
 
-    model.redo()
+    model.history.redo()
     #expect(model.selectedClipLUTName == "second.cube")
     #expect(model._testLUTDisplayNameCacheCount == 1)
 
-    model.performUndoable("Remove LUT") {
+    model.history.perform("Remove LUT") {
         model.project.videoTracks.first!.clips[0].effects =
             model.project.videoTracks.first!.clips[0].effects.removingLUT()
         model._testPruneLUTDisplayNames()
@@ -223,7 +223,7 @@ func lutDisplayNameCacheRestoresWithUndoRedo() {
     #expect(model.selectedClipLUTName == nil)
     #expect(model._testLUTDisplayNameCacheCount == 0)
 
-    model.undo()
+    model.history.undo()
     #expect(model.selectedClipLUTName == "second.cube")
     #expect(model._testLUTDisplayNameCacheCount == 1)
 }

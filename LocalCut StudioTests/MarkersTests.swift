@@ -127,14 +127,14 @@ struct MarkersEditorTests {
     func deleteUndoRestoresMarker() {
         let (model, markerID) = makeModelWithMarker()
         #expect(model.project.markers.count == 1)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
         model.removeMarker(id: markerID)
         #expect(model.project.markers.isEmpty)
         #expect(model.selectedMarkerID == nil)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers.count == 1)
         #expect(model.project.markers[0].id == markerID, "Undo must restore the original UUID")
     }
@@ -146,11 +146,11 @@ struct MarkersEditorTests {
         model.addMarkerAtPlayhead()
         let id = model.project.markers[0].id
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers.isEmpty)
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
         #expect(model.project.markers.count == 1)
         #expect(model.project.markers[0].id == id)
     }
@@ -164,10 +164,10 @@ struct MarkersEditorTests {
         for prefix in ["B", "Be", "Bea", "Beat"] {
             model.updateMarkerCoalesced(id: markerID, name: prefix)
         }
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
 
         #expect(model.project.markers[0].name == "Beat")
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers[0].name == originalName)
     }
 
@@ -176,7 +176,7 @@ struct MarkersEditorTests {
         let (model, markerID) = makeModelWithMarker()
         model.renameMarker(id: markerID, to: "Hook")
         #expect(model.project.markers[0].name == "Hook")
-        #expect(model.undoTitle.contains("Rename Marker"))
+        #expect(model.history.undoTitle.contains("Rename Marker"))
     }
 
     @Test("seekToMarker moves the playhead and selects the marker")

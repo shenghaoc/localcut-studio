@@ -58,7 +58,7 @@ struct CoverInspectorView: View {
             TextField("Title", text: coverTitleBinding)
                 .help("Optional title text drawn onto the cover image")
                 .accessibilityLabel("Cover title text")
-                .onSubmit { model.commitCoalescedUndo() }
+                .onSubmit { model.history.commitCoalesced() }
             HStack {
                 Button {
                     exportCoverTapped()

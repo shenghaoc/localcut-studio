@@ -123,7 +123,7 @@ final class ReplayBuffer {
         let playheadTime = CMTime(seconds: editor.currentTime, preferredTimescale: 600)
         let actionName = prepared.count == 1 ? "Insert Replay Clip" : "Insert Replay Clips"
 
-        editor.performUndoable(actionName) {
+        editor.history.perform(actionName) {
             editor.project.mediaItems.append(contentsOf: prepared.map(\.mediaItem))
 
             for candidate in prepared {

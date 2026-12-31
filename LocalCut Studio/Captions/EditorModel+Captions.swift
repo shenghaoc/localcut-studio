@@ -17,7 +17,7 @@ extension EditorModel {
         let name = url.deletingPathExtension().lastPathComponent
         do {
             let lines = try await Self.readCaptionLines(from: url, isVTT: isVTT)
-            performUndoable("Import Captions") {
+            history.perform("Import Captions") {
                 let track = CaptionTrack(name: name, lines: lines)
                 project.captionTracks.append(track)
                 statusMessage = "Imported \(lines.count) caption line(s) from \(url.lastPathComponent)."
@@ -40,7 +40,7 @@ extension EditorModel {
 
     /// Creates an empty caption track with a sensible default name.
     func addEmptyCaptionTrack() {
-        performUndoable("Add Caption Track") {
+        history.perform("Add Caption Track") {
             let name = "C\(project.captionTracks.count + 1)"
             project.captionTracks.append(CaptionTrack(name: name))
             statusMessage = "Added caption track."
@@ -50,7 +50,7 @@ extension EditorModel {
 
     /// Removes a caption track and refreshes preview.
     func removeCaptionTrack(id: CaptionTrack.ID) {
-        performUndoable("Remove Caption Track") {
+        history.perform("Remove Caption Track") {
             project.captionTracks.removeAll { $0.id == id }
             scheduleRebuild()
         }
@@ -59,7 +59,7 @@ extension EditorModel {
     /// Adds a placeholder caption line at the playhead with default duration 2 s.
     func addCaptionLine(in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
-        performUndoable("Add Caption Line") {
+        history.perform("Add Caption Line") {
             let start = CMTime(seconds: currentTime, preferredTimescale: 600)
             let line = CaptionLine(
                 range: CMTimeRange(start: start, duration: CMTime(seconds: 2, preferredTimescale: 600)),
@@ -72,7 +72,7 @@ extension EditorModel {
     /// Removes one line from a caption track.
     func removeCaptionLine(_ lineID: CaptionLine.ID, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
-        performUndoable("Remove Caption Line") {
+        history.perform("Remove Caption Line") {
             track.removeLine(id: lineID)
             scheduleRebuild()
         }
@@ -85,7 +85,7 @@ extension EditorModel {
     func updateCaptionLine(_ updated: CaptionLine, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
         let typing = track.lines.first { $0.id == updated.id }?.text != updated.text
-        performCoalescedUndoable("Edit Caption", target: updated.id, rebuild: .debounced, typing: typing) {
+        history.performCoalesced("Edit Caption", target: updated.id, rebuild: .debounced, typing: typing) {
             track.updateLine(updated)
         }
     }
@@ -127,7 +127,7 @@ extension EditorModel {
     func setCaptionTrackMuted(_ muted: Bool, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }),
               track.isMuted != muted else { return }
-        performUndoable(muted ? "Mute Caption Track" : "Unmute Caption Track") {
+        history.perform(muted ? "Mute Caption Track" : "Unmute Caption Track") {
             track.isMuted = muted
             scheduleRebuild()
         }
@@ -140,7 +140,7 @@ extension EditorModel {
     func renameCaptionTrack(_ name: String, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }),
               track.name != name else { return }
-        performCoalescedUndoable("Rename Caption Track", target: trackID, rebuild: .skip, typing: true) {
+        history.performCoalesced("Rename Caption Track", target: trackID, rebuild: .skip, typing: true) {
             track.name = name
         }
     }
@@ -148,7 +148,7 @@ extension EditorModel {
     /// Updates the default style for a track. Used by the inspector preset picker.
     func updateCaptionTrackDefaultStyle(_ style: CaptionStyle, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
-        performUndoable("Change Caption Style") {
+        history.perform("Change Caption Style") {
             var clamped = style
             clamped.clamp()
             track.defaultStyle = clamped
@@ -221,10 +221,10 @@ extension EditorModel {
             track.updateLine(updated)
         }
         if coalesced {
-            performCoalescedUndoable("Animate Caption Style", target: lineID,
+            history.performCoalesced("Animate Caption Style", target: lineID,
                                      rebuild: .debounced, mutate: mutation)
         } else {
-            performUndoable("Animate Caption Style") {
+            history.perform("Animate Caption Style") {
                 mutation()
                 scheduleRebuild()
             }
@@ -242,7 +242,7 @@ extension EditorModel {
             statusMessage = "No caption style keyframe at the playhead."
             return
         }
-        performUndoable("Remove Caption Style Keyframe") {
+        history.perform("Remove Caption Style Keyframe") {
             var updated = line
             keyframes.removeKeyframes(at: resolvedTime)
             updated.styleKeyframes = keyframes.isEmpty ? nil : keyframes
@@ -256,7 +256,7 @@ extension EditorModel {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }),
               let line = track.lines.first(where: { $0.id == lineID }),
               line.styleKeyframes != nil else { return }
-        performUndoable("Clear Caption Style Keyframes") {
+        history.perform("Clear Caption Style Keyframes") {
             var updated = line
             updated.styleKeyframes = nil
             track.updateLine(updated)

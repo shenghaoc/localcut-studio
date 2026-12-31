@@ -24,7 +24,7 @@ extension EditorModel {
 
     func setCoverTimeToPlayhead() {
         let time = CMTime(seconds: max(0, currentTime), preferredTimescale: 600)
-        performUndoable("Set Cover Frame") {
+        history.perform("Set Cover Frame") {
             var cover = currentCoverFrame(defaultTime: time.seconds)
             cover.time = CMTimeCode(time)
             project.coverFrame = cover
@@ -37,7 +37,7 @@ extension EditorModel {
         let frameStep = Double(frames) / fps
         let lastFrame = max(0, totalDuration - (1.0 / fps))
         let seconds = min(max(0, current + frameStep), lastFrame)
-        performUndoable("Nudge Cover Frame") {
+        history.perform("Nudge Cover Frame") {
             var cover = currentCoverFrame(defaultTime: current)
             cover.time = CMTimeCode(CMTime(seconds: seconds, preferredTimescale: 600))
             project.coverFrame = cover
@@ -45,7 +45,7 @@ extension EditorModel {
     }
 
     func setCoverFormat(_ format: CoverFormat) {
-        performUndoable("Set Cover Format") {
+        history.perform("Set Cover Format") {
             var cover = currentCoverFrame()
             cover.format = format
             project.coverFrame = cover
@@ -54,7 +54,7 @@ extension EditorModel {
 
     func setCoverTitle(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        performCoalescedUndoable("Set Cover Title", target: "cover-title", rebuild: .skip, typing: true) {
+        history.performCoalesced("Set Cover Title", target: "cover-title", rebuild: .skip, typing: true) {
             var cover = currentCoverFrame()
             cover.title = trimmed.isEmpty ? nil : CoverTitleDoc(text: trimmed)
             project.coverFrame = cover

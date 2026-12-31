@@ -32,7 +32,7 @@ struct LooksInspectorSection: View {
                     value: grainBinding(\.amount.defaultValue),
                     range: 0...1,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetGrain(\.amount.defaultValue, to: 0))
                 lookKeyframeEditor(.grain)
                 LabeledSliderRow(
@@ -41,7 +41,7 @@ struct LooksInspectorSection: View {
                     value: grainBinding(\.size),
                     range: 0.25...8,
                     step: 0.05,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetGrain(\.size, to: 1))
                 Toggle("Monochrome", isOn: Binding(
                     get: { model.selectedClipGrain.monochrome },
@@ -57,7 +57,7 @@ struct LooksInspectorSection: View {
                     value: halationBinding(\.strength.defaultValue),
                     range: 0...1,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetHalation(\.strength.defaultValue, to: 0))
                 lookKeyframeEditor(.halation)
                 LabeledSliderRow(
@@ -66,7 +66,7 @@ struct LooksInspectorSection: View {
                     value: halationBinding(\.threshold),
                     range: 0...1,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetHalation(\.threshold, to: 0.72))
                 LabeledSliderRow(
                     label: "Radius",
@@ -74,7 +74,7 @@ struct LooksInspectorSection: View {
                     value: halationBinding(\.radius),
                     range: 0...80,
                     step: 1,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetHalation(\.radius, to: 16))
                 LabeledSliderRow(
                     label: "Red Boost",
@@ -83,7 +83,7 @@ struct LooksInspectorSection: View {
                     value: halationBinding(\.redBoost),
                     range: 0...2,
                     step: 0.05,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetHalation(\.redBoost, to: 0.85))
                     .help("Red/orange colour bias of the halation glow.")
             }
@@ -95,7 +95,7 @@ struct LooksInspectorSection: View {
                     value: vignetteBinding(\.amount.defaultValue),
                     range: -1...1,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetVignette(\.amount.defaultValue, to: 0))
                 lookKeyframeEditor(.vignette)
                 LabeledSliderRow(
@@ -104,7 +104,7 @@ struct LooksInspectorSection: View {
                     value: vignetteBinding(\.radius),
                     range: 0.05...2,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetVignette(\.radius, to: 0.65))
                 LabeledSliderRow(
                     label: "Softness",
@@ -112,7 +112,7 @@ struct LooksInspectorSection: View {
                     value: vignetteBinding(\.softness),
                     range: 0.01...1,
                     step: 0.01,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: resetVignette(\.softness, to: 0.35))
             }
 
@@ -137,21 +137,21 @@ struct LooksInspectorSection: View {
     private func resetGrain(_ keyPath: WritableKeyPath<GrainEffect, Float>, to neutral: Float) -> () -> Void {
         {
             grainBinding(keyPath).wrappedValue = neutral
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
         }
     }
 
     private func resetHalation(_ keyPath: WritableKeyPath<HalationEffect, Float>, to neutral: Float) -> () -> Void {
         {
             halationBinding(keyPath).wrappedValue = neutral
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
         }
     }
 
     private func resetVignette(_ keyPath: WritableKeyPath<VignetteEffect, Float>, to neutral: Float) -> () -> Void {
         {
             vignetteBinding(keyPath).wrappedValue = neutral
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
         }
     }
 

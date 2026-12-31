@@ -17,7 +17,7 @@ struct SpeedInspectorSection: View {
                     }
                 },
                 onCommit: {
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 },
                 onReset: {
                     model.updateSelectedClipTimeRemapDiscrete("Reset Speed Curve") { clip in
@@ -33,10 +33,10 @@ struct SpeedInspectorSection: View {
                 value: speedDefaultBinding,
                 range: Double(TimeRemapping.minSpeed)...Double(TimeRemapping.maxSpeed),
                 step: 0.05,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     speedDefaultBinding.wrappedValue = Double(TimeRemapping.identitySpeed)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
 
             LabeledContent("Output") {
@@ -98,7 +98,7 @@ struct SpeedInspectorSection: View {
                 model.updateSelectedClipTimeRemap("Change Pitch Preservation") {
                     $0.preservePitch = newValue
                 }
-                model.commitCoalescedUndo()
+                model.history.commitCoalesced()
             })
     }
 
@@ -109,7 +109,7 @@ struct SpeedInspectorSection: View {
                 model.updateSelectedClipTimeRemap("Change Pitch Algorithm") {
                     $0.pitchAlgorithm = newValue
                 }
-                model.commitCoalescedUndo()
+                model.history.commitCoalesced()
             })
     }
 }

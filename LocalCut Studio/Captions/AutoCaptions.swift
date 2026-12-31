@@ -206,7 +206,7 @@ final class AutoCaptions {
             editor.statusMessage = "The clip no longer contains the transcribed audio. No captions were added."
             return
         }
-        editor.performUndoable("Add Auto Captions") {
+        editor.history.perform("Add Auto Captions") {
             for track in editor.project.captionTracks where track.lines.contains(where: { replaced.contains($0.id) }) {
                 track.replaceLines(track.lines.filter { !replaced.contains($0.id) })
             }

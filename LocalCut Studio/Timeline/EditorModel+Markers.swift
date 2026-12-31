@@ -17,7 +17,7 @@ extension EditorModel {
     /// Selecting the new marker clears clip / transition selection so Delete
     /// and the inspector act on the marker that just got focus.
     func addMarkerAtPlayhead() {
-        performUndoable("Add Marker") {
+        history.perform("Add Marker") {
             let time = CMTime(seconds: currentTime, preferredTimescale: 600)
             let marker = TimelineMarker(time: time, name: defaultMarkerName())
             insertMarkerSorted(marker)
@@ -30,7 +30,7 @@ extension EditorModel {
     /// the selected one.
     func removeMarker(id: TimelineMarker.ID) {
         guard project.markers.contains(where: { $0.id == id }) else { return }
-        performUndoable("Remove Marker") {
+        history.perform("Remove Marker") {
             project.markers.removeAll { $0.id == id }
             if selectedMarkerID == id { selectedMarkerID = nil }
         }
@@ -41,7 +41,7 @@ extension EditorModel {
     func renameMarker(id: TimelineMarker.ID, to name: String) {
         guard let index = project.markers.firstIndex(where: { $0.id == id }),
               project.markers[index].name != name else { return }
-        performUndoable("Rename Marker") {
+        history.perform("Rename Marker") {
             project.markers[index].name = name
         }
     }
@@ -53,7 +53,7 @@ extension EditorModel {
                                name: String? = nil,
                                colour: RGBAColour? = nil) {
         guard let index = project.markers.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Edit Marker", target: id, rebuild: .skip, typing: name != nil) {
+        history.performCoalesced("Edit Marker", target: id, rebuild: .skip, typing: name != nil) {
             if let name { project.markers[index].name = name }
             if let colour { project.markers[index].colour = colour }
         }

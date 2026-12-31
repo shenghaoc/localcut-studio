@@ -27,7 +27,7 @@ struct ClipInspectorSection: View {
                 range: 0...1,
                 resetAction: {
                     model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = 1 }
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
         }
     }

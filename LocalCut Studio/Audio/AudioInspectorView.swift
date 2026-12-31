@@ -52,11 +52,11 @@ struct AudioInspectorView: View {
                 step: AudioGainMapping.sliderStepDecibels,
                 captionStyle: .leadingTrailing,
                 onEditingChanged: { editing in
-                    if !editing { model.commitCoalescedUndo() }
+                    if !editing { model.history.commitCoalesced() }
                 },
                 resetAction: {
                     model.audio.setMasterGain(1, coalesced: true)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
 
             // SwiftUI.TimelineView (fully qualified — the repo also defines
@@ -130,14 +130,14 @@ struct AudioInspectorView: View {
                     value: voiceCleanupBinding(\.denoiser.reduction, target: "audio.voiceCleanup.denoiser.reduction"),
                     range: 0...1,
                     step: 0.05,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(
                     label: "Noise Floor",
                     display: String(format: "%.0f dB", model.project.voiceCleanup.denoiser.noiseFloorDB),
                     value: voiceCleanupBinding(\.denoiser.noiseFloorDB, target: "audio.voiceCleanup.denoiser.floor"),
                     range: -90 ... -20,
                     step: 1,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
             }
 
             Divider()
@@ -154,7 +154,7 @@ struct AudioInspectorView: View {
                     value: customTargetBinding,
                     range: -36 ... -6,
                     step: 1,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
             }
             LabeledSliderRow(
                 label: "Applied Gain",
@@ -162,7 +162,7 @@ struct AudioInspectorView: View {
                 value: appliedGainBinding,
                 range: -30 ... 30,
                 step: 0.5,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.audio.updateVoiceCleanup("Reset Loudness Normalisation") {
                         $0.loudness.enabled = false
@@ -203,22 +203,22 @@ struct AudioInspectorView: View {
                                  display: String(format: "%.0f dB", model.project.voiceCleanup.gate.thresholdDB),
                                  value: voiceCleanupBinding(\.gate.thresholdDB, target: "audio.voiceCleanup.gate.threshold"),
                                  range: -80 ... 0, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Range",
                                  display: String(format: "%.0f dB", model.project.voiceCleanup.gate.rangeDB),
                                  value: voiceCleanupBinding(\.gate.rangeDB, target: "audio.voiceCleanup.gate.range"),
                                  range: -80 ... 0, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Attack",
                                  display: String(format: "%.1f ms", model.project.voiceCleanup.gate.attackMS),
                                  value: voiceCleanupBinding(\.gate.attackMS, target: "audio.voiceCleanup.gate.attack"),
                                  range: 0.1 ... 100, step: 0.1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Release",
                                  display: String(format: "%.0f ms", model.project.voiceCleanup.gate.releaseMS),
                                  value: voiceCleanupBinding(\.gate.releaseMS, target: "audio.voiceCleanup.gate.release"),
                                  range: 1 ... 1000, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
             }
 
             Toggle("Compressor", isOn: insertEnabledBinding(\.compressor.bypass, target: "audio.voiceCleanup.compressor.bypass"))
@@ -228,27 +228,27 @@ struct AudioInspectorView: View {
                                  display: String(format: "%.0f dB", model.project.voiceCleanup.compressor.thresholdDB),
                                  value: voiceCleanupBinding(\.compressor.thresholdDB, target: "audio.voiceCleanup.compressor.threshold"),
                                  range: -60 ... 0, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Ratio",
                                  display: String(format: "%.1f:1", model.project.voiceCleanup.compressor.ratio),
                                  value: voiceCleanupBinding(\.compressor.ratio, target: "audio.voiceCleanup.compressor.ratio"),
                                  range: 1 ... 20, step: 0.5,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Makeup",
                                  display: String(format: "%+.1f dB", model.project.voiceCleanup.compressor.makeupGainDB),
                                  value: voiceCleanupBinding(\.compressor.makeupGainDB, target: "audio.voiceCleanup.compressor.makeup"),
                                  range: -24 ... 24, step: 0.5,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Attack",
                                  display: String(format: "%.1f ms", model.project.voiceCleanup.compressor.attackMS),
                                  value: voiceCleanupBinding(\.compressor.attackMS, target: "audio.voiceCleanup.compressor.attack"),
                                  range: 0.1 ... 100, step: 0.1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Release",
                                  display: String(format: "%.0f ms", model.project.voiceCleanup.compressor.releaseMS),
                                  value: voiceCleanupBinding(\.compressor.releaseMS, target: "audio.voiceCleanup.compressor.release"),
                                  range: 1 ... 1000, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
             }
 
             Toggle("Limiter", isOn: insertEnabledBinding(\.limiter.bypass, target: "audio.voiceCleanup.limiter.bypass"))
@@ -258,12 +258,12 @@ struct AudioInspectorView: View {
                                  display: String(format: "%.1f dB", model.project.voiceCleanup.limiter.ceilingDB),
                                  value: voiceCleanupBinding(\.limiter.ceilingDB, target: "audio.voiceCleanup.limiter.ceiling"),
                                  range: -9 ... -0.1, step: 0.1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
                 LabeledSliderRow(label: "Release",
                                  display: String(format: "%.0f ms", model.project.voiceCleanup.limiter.releaseMS),
                                  value: voiceCleanupBinding(\.limiter.releaseMS, target: "audio.voiceCleanup.limiter.release"),
                                  range: 1 ... 1000, step: 1,
-                                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                                 onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
             }
         }
     }
@@ -306,12 +306,12 @@ struct AudioInspectorView: View {
             range: AudioGainMapping.minDecibels...AudioGainMapping.maxDecibels,
             step: AudioGainMapping.sliderStepDecibels,
             captionStyle: .leadingTrailing,
-            onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+            onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
             resetAction: {
                 var input = model.project.trackInput(for: track.id)
                 input.gain = 1
                 model.audio.setTrackInput(input, coalesced: true)
-                model.commitCoalescedUndo()
+                model.history.commitCoalesced()
             })
     }
 
@@ -479,7 +479,7 @@ struct AudioClipFadesInspectorView: View {
             range: 0...maxFadeSeconds,
             step: 0.01,
             captionStyle: .leadingTrailing,
-            onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+            onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
     }
 
     /// Binding for one fade edge in seconds, built inline (the same shape as

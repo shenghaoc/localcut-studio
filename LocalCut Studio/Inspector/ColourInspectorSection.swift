@@ -60,7 +60,7 @@ struct ColourInspectorSection: View {
     private func resetColourGrade(_ keyPath: WritableKeyPath<ColourGrade, Float>, to neutral: Float) -> () -> Void {
         {
             colourGradeBinding(keyPath).wrappedValue = neutral
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
         }
     }
 

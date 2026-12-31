@@ -748,12 +748,12 @@ struct ProjectBundleTests {
 
             // Make sure there is at least one undoable action in the stack, then
             // capture the depth. Convert must not throw it away.
-            model.performUndoable("Sample edit") {
+            model.history.perform("Sample edit") {
                 model.project.name = "Convert Sample"
             }
-            #expect(model.canUndo == true)
-            let undoableBefore = model.canUndo
-            let undoTitleBefore = model.undoTitle
+            #expect(model.history.canUndo == true)
+            let undoableBefore = model.history.canUndo
+            let undoTitleBefore = model.history.undoTitle
 
             // 1. Save as legacy single-file `.lcstudio`.
             let lcstudioURL = tmp.appendingPathComponent("Convert Sample.lcstudio")
@@ -771,8 +771,8 @@ struct ProjectBundleTests {
             #expect(lcstudioBytesBefore == lcstudioBytesAfter)
 
             // Undo history preserved (R4.3 — Convert does not clear the stack).
-            #expect(model.canUndo == undoableBefore)
-            #expect(model.undoTitle == undoTitleBefore)
+            #expect(model.history.canUndo == undoableBefore)
+            #expect(model.history.undoTitle == undoTitleBefore)
 
             // After Convert succeeds the live MediaItem in the converted model
             // points at the bundled copy (not the original external file) so a
@@ -826,10 +826,10 @@ struct ProjectBundleTests {
 
         // Drive an undoable mutation, then undo it — applyState calls
         // `reconcileAccessedURLs` along the way.
-        model.performUndoable("Edit") {
+        model.history.perform("Edit") {
             model.project.name = "Edited"
         }
-        model.undo()
+        model.history.undo()
 
         #expect(model.bundleAccessURL == bundleURL)
         #expect(!model.accessedURLs.contains(bundleURL))
@@ -847,7 +847,7 @@ struct ProjectBundleTests {
             model.project.mediaItems.append(media)
 
             // Capture a pre-Convert undoable edit.
-            model.performUndoable("Pre-convert edit") {
+            model.history.perform("Pre-convert edit") {
                 model.project.name = "Edited"
             }
 
@@ -865,7 +865,7 @@ struct ProjectBundleTests {
             // Undo the pre-Convert edit. The captured snapshot restores its
             // original `[media]` reference — and because we never mutated
             // `media.url`, it still points at the external source.
-            model.undo()
+            model.history.undo()
             #expect(model.project.mediaItems.count == 1)
             #expect(model.project.mediaItems.first === media)
             #expect(model.project.mediaItems.first?.url == source)

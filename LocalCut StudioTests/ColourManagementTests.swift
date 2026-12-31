@@ -51,7 +51,7 @@ struct ColourManagementSerialTests {
         model.setWorkingColourSpace(model.project.workingColourSpace)
         // Cache unchanged, no undo registered for a no-op.
         #expect(EffectCompositor.captionRasterCacheCount == beforeCount)
-        #expect(model.canUndo == false)
+        #expect(model.history.canUndo == false)
     }
 
     private func seedRaster() {
@@ -85,7 +85,7 @@ struct ColourManagementSerialTests {
         seedRaster()
         #expect(EffectCompositor.captionRasterCacheCount > 0)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.renderSize == original)
         #expect(EffectCompositor.captionRasterCacheCount == 0)
     }

@@ -89,7 +89,7 @@ final class RecordedTake {
         }
         let recordedClipIDs = Set(slots.map(\.clipID))
         var collapsed = false
-        editor.performUndoable("Collapse Recording Gap") {
+        editor.history.perform("Collapse Recording Gap") {
             for (group, slots) in slotsByGroup {
                 let tracks = group.trackKind == .video ? editor.project.videoTracks : editor.project.audioTracks
                 let groupClipIDs = Set(slots.map(\.clipID))
@@ -490,7 +490,7 @@ final class RecordedTake {
         let actionName = result.wasRecovered
             ? "Add Recovered Recording"
             : retake != nil ? "Retake Recording" : "Add Recording"
-        if editor.registerRecordingImportUndo(
+        if editor.history.registerRecording(
             name: actionName,
             before: projectUndoBefore,
             beforeRecording: takeUndoBefore) {

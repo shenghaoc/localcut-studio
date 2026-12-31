@@ -211,7 +211,7 @@ final class BeatTools {
             return
         }
 
-        editor.performUndoable("Cut at Beats") {
+        editor.history.perform("Cut at Beats") {
             let pieces = clip.cut(
                 atOutputOffsets: cutTimes.map { $0 - clip.timelineStart },
                 crossfades: TransitionLayout.crossfades(
@@ -255,7 +255,7 @@ final class BeatTools {
             return
         }
 
-        editor.performUndoable("Align to Beat") {
+        editor.history.perform("Align to Beat") {
             var moved = context.track.clips.remove(at: context.index)
             if moved.transition != nil {
                 moved.transition = nil

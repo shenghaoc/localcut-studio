@@ -128,7 +128,7 @@ extension DocumentController {
             }
             // End a gesture here so its "no net change" check compares against
             // what this save writes.
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
             await perform()
         }
     }

@@ -27,7 +27,7 @@ extension EditorModel {
         }
 
         let callout = CalloutClip(kind: kind, timeRange: timeRange, stepNumber: stepNumber)
-        performUndoable("Add \(kind.displayName) Callout") {
+        history.perform("Add \(kind.displayName) Callout") {
             project.callouts.append(callout)
         }
         selectedCalloutID = callout.id
@@ -39,7 +39,7 @@ extension EditorModel {
     @MainActor
     func removeCallout(id: UUID) {
         guard project.callouts.contains(where: { $0.id == id }) else { return }
-        performUndoable("Remove Callout") {
+        history.perform("Remove Callout") {
             project.callouts.removeAll { $0.id == id }
             if selectedCalloutID == id {
                 selectedCalloutID = nil
@@ -53,7 +53,7 @@ extension EditorModel {
     @MainActor
     func updateCallout(_ updated: CalloutClip) {
         guard let index = project.callouts.firstIndex(where: { $0.id == updated.id }) else { return }
-        performCoalescedUndoable("Edit Callout", target: updated.id, rebuild: .debounced) {
+        history.performCoalesced("Edit Callout", target: updated.id, rebuild: .debounced) {
             project.callouts[index] = updated
         }
     }
@@ -130,7 +130,7 @@ extension EditorModel {
             ? callout.transformKeyframes.bezierValue(at: localTime)
             : staticTransform(for: callout)
 
-        performUndoable(existingID == nil ? "Add Callout Keyframe" : "Update Callout Keyframe") {
+        history.perform(existingID == nil ? "Add Callout Keyframe" : "Update Callout Keyframe") {
             if let existingID {
                 project.callouts[index].transformKeyframes.updateKeyframe(
                     id: existingID,
@@ -158,7 +158,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Remove Callout Keyframe") {
+        history.perform("Remove Callout Keyframe") {
             project.callouts[index].transformKeyframes.removeKeyframe(id: keyframe.id)
             scheduleRebuild()
         }
@@ -171,7 +171,7 @@ extension EditorModel {
               let index = project.callouts.firstIndex(where: { $0.id == id }),
               let keyframe = selectedCalloutTransformKeyframeAtPlayhead else { return }
 
-        performCoalescedUndoable("Edit Callout Keyframe", target: keyframe.id, rebuild: .immediate) {
+        history.performCoalesced("Edit Callout Keyframe", target: keyframe.id, rebuild: .immediate) {
             project.callouts[index].transformKeyframes.updateKeyframe(id: keyframe.id, value: value)
         }
     }

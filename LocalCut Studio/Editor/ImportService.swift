@@ -62,7 +62,7 @@ final class ImportService {
 
         let before = model.captureState()
         model.project.mediaItems.append(contentsOf: loaded.map { $0.item })
-        model.registerImportUndo(name: "Import Media", before: before)
+        model.history.register(name: "Import Media", before: before)
         model.markDirty()
         let successMessage = loaded.count == 1
             ? "Imported \(loaded[0].item.name)."

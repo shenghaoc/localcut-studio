@@ -535,7 +535,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.currentTime = 2
         model.addOrUpdateSelectedClipSpeedKeyframe()
         model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 3 }
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
 
         model.currentTime = 2
         model.addOrUpdateSelectedClipSpeedKeyframe()

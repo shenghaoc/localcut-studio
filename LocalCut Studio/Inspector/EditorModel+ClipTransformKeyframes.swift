@@ -53,7 +53,7 @@ extension EditorModel {
 
         let existingID = selectedClipTransformKeyframeAtPlayhead?.id
         let value = selectedClipTransformAtPlayhead
-        performUndoable(existingID == nil ? "Add Clip Transform Keyframe" : "Update Clip Transform Keyframe") {
+        history.perform(existingID == nil ? "Add Clip Transform Keyframe" : "Update Clip Transform Keyframe") {
             if let existingID {
                 project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.updateKeyframe(
                     id: existingID,
@@ -78,7 +78,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Remove Clip Transform Keyframe") {
+        history.perform("Remove Clip Transform Keyframe") {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.removeKeyframe(id: keyframe.id)
         }
         statusMessage = "Removed clip transform keyframe."
@@ -90,7 +90,7 @@ extension EditorModel {
         guard let keyframe = selectedClipTransformKeyframeAtPlayhead,
               let (trackIndex, clipIndex) = selectedClipTrackAndIndex() else { return }
 
-        performCoalescedUndoable("Edit Clip Transform Keyframe", target: keyframe.id, rebuild: .immediate) {
+        history.performCoalesced("Edit Clip Transform Keyframe", target: keyframe.id, rebuild: .immediate) {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.updateKeyframe(
                 id: keyframe.id,
                 value: value)
@@ -100,7 +100,7 @@ extension EditorModel {
     @MainActor
     func clearClipTransformKeyframes(clipID: UUID) {
         guard let (trackIndex, clipIndex) = trackAndClipIndex(of: clipID) else { return }
-        performUndoable("Clear Clip Transform Keyframes") {
+        history.perform("Clear Clip Transform Keyframes") {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes =
                 Keyframed(defaultValue: .identity)
         }

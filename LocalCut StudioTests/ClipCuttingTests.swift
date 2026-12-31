@@ -52,7 +52,7 @@ struct ClipCuttingTests {
         #expect(clips.first?.id == clip.id)
         #expect(model.selectedClipID == clip.id)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.audioTracks[0].clips == [clip])
     }
 

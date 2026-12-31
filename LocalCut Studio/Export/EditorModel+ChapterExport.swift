@@ -38,7 +38,7 @@ extension EditorModel {
 
         let beforeCount = project.markers.filter { $0.kind == .chapter }.count
         let afterCount = repaired.filter { $0.kind == .chapter }.count
-        performUndoable(strategy.displayName) {
+        history.perform(strategy.displayName) {
             project.markers = repaired
             if let selectedMarkerID,
                !project.markers.contains(where: { $0.id == selectedMarkerID }) {
@@ -52,7 +52,7 @@ extension EditorModel {
     /// Converts all markers to chapter markers (bulk operation).
     @MainActor
     func convertAllMarkersToChapters() {
-        performUndoable("Convert Markers to Chapters") {
+        history.perform("Convert Markers to Chapters") {
             for i in project.markers.indices {
                 project.markers[i].kind = .chapter
             }

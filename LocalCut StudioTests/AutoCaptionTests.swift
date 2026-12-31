@@ -94,9 +94,9 @@ struct AutoCaptionWorkflowTests {
         #expect(track.lines[0].words?.map(\.word) == ["Hello", "there."])
         #expect(!model.autoCaptions.isReviewPresented)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.captionTracks.isEmpty)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     @Test("Skipped lines are not added, and no selection adds nothing")
@@ -121,7 +121,7 @@ struct AutoCaptionWorkflowTests {
         model.autoCaptions.isReviewPresented = false
         #expect(model.autoCaptions.proposal == nil)
         #expect(model.project.captionTracks.isEmpty)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     private func transcribeAndApply(_ model: EditorModel, _ results: [[TranscribedWord]]) async {
@@ -147,9 +147,9 @@ struct AutoCaptionWorkflowTests {
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Again."])
         #expect(model.statusMessage.contains("Replaced 2"))
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Hello, edited.", "Goodbye."])
-        model.redo()
+        model.history.redo()
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Again."])
     }
 

@@ -70,7 +70,6 @@ final class DocumentController {
         model.isDirty = false
         model.totalDuration = 0
         model.currentTime = 0
-        model.refreshUndoFlags()
         model.statusMessage = "New project."
     }
 
@@ -114,13 +113,9 @@ final class DocumentController {
         model.autoCaptions.reset()
         model.unresolvedMedia = []
         model.unresolvedEventLogs = []
-        model.undoManager.removeAllActions()
-        model.coalescedCommitTask?.cancel()
+        model.history.removeAll()
         model.cancelPreviewRebuilds()
         model.beats.reset()
-        model.coalescedUndoBefore = nil
-        model.coalescedUndoName = nil
-        model.coalescedUndoTarget = nil
         model.audioBus.teardownLive()
         model.lastBundleFingerprints = FingerprintIndex()
         if let bundleURL = model.bundleAccessURL {
@@ -288,8 +283,7 @@ final class DocumentController {
         if let url {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
         }
-        model.undoManager.removeAllActions()
-        model.refreshUndoFlags()
+        model.history.removeAll()
 
         await model.rebuild()
         for item in model.project.mediaItems {
@@ -355,7 +349,7 @@ final class DocumentController {
         retainAccess(url, didStart: access, model: model)
         item.bookmark = bookmark
 
-        model.performUndoable("Relink Media") {
+        model.history.perform("Relink Media") {
             model.project.mediaItems.append(item)
             model.unresolvedMedia.removeAll { $0.id == ref.id }
         }

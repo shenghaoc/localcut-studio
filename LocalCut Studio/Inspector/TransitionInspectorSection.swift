@@ -23,7 +23,7 @@ struct TransitionInspectorSection: View {
                 spokenValue: String(format: "%.2f seconds", min(transition.duration.seconds, maxTransitionSeconds)),
                 value: transitionDurationBinding,
                 range: minTransitionSeconds...maxTransitionSeconds,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
 
             if transition.type == .wipe {
                 LabeledSliderRow(
@@ -34,12 +34,12 @@ struct TransitionInspectorSection: View {
                     value: transitionWipeAngleBinding,
                     range: 0...360,
                     step: 1,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: {
                         model.updateSelectedTransition(coalesced: true) {
                             $0.wipeAngle = Transition.defaultWipeAngle
                         }
-                        model.commitCoalescedUndo()
+                        model.history.commitCoalesced()
                     })
             }
 

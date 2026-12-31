@@ -31,7 +31,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Apply \(kind.displayName)") {
+        history.perform("Apply \(kind.displayName)") {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes =
                 Keyframed(keyframes: keyframes, defaultValue: .identity)
         }
@@ -76,7 +76,7 @@ extension EditorModel {
         // applied proposals are preserved.
         let existing = project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes
         let merged = existing.keyframes + offsetKeyframes
-        performUndoable("Apply Auto-Zoom Proposal") {
+        history.perform("Apply Auto-Zoom Proposal") {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes =
                 Keyframed(keyframes: merged, defaultValue: .identity)
         }
@@ -124,7 +124,7 @@ extension EditorModel {
         let existing = clip.transformKeyframes
         let merged = existing.keyframes + newKeyframes
 
-        performUndoable("Apply All Auto-Zoom Proposals") {
+        history.perform("Apply All Auto-Zoom Proposals") {
             project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes =
                 Keyframed(keyframes: merged, defaultValue: .identity)
         }
@@ -164,7 +164,7 @@ extension EditorModel {
     /// Apply a default padded background preset.
     @MainActor
     func applyPaddedBackground() {
-        performUndoable("Apply Padded Background") {
+        history.perform("Apply Padded Background") {
             project.paddedBackground = PaddedBackgroundPreset()
         }
         statusMessage = "Applied padded background."
@@ -185,7 +185,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Apply Background Image") {
+        history.perform("Apply Background Image") {
             var preset = project.paddedBackground ?? PaddedBackgroundPreset()
             preset.source = .image
             preset.imageBookmark = bookmark
@@ -199,7 +199,7 @@ extension EditorModel {
     /// Mutate the padded background preset with one undo coalescing target.
     @MainActor
     func updatePaddedBackground(_ transform: @escaping (inout PaddedBackgroundPreset) -> Void) {
-        performCoalescedUndoable("Edit Padded Background", target: "padded-background", rebuild: .immediate) {
+        history.performCoalesced("Edit Padded Background", target: "padded-background", rebuild: .immediate) {
             var preset = project.paddedBackground ?? PaddedBackgroundPreset()
             transform(&preset)
             project.paddedBackground = preset
@@ -210,7 +210,7 @@ extension EditorModel {
     @MainActor
     func removePaddedBackground() {
         guard project.paddedBackground != nil else { return }
-        performUndoable("Remove Padded Background") {
+        history.perform("Remove Padded Background") {
             project.paddedBackground = nil
         }
         statusMessage = "Removed padded background."

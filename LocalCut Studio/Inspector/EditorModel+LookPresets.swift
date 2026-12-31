@@ -79,7 +79,7 @@ extension EditorModel {
 
     func resetClipLooks() {
         guard let id = selectedVideoClipID else { return }
-        performUndoable("Reset Looks") {
+        history.perform("Reset Looks") {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.removingLookEffects()
@@ -93,7 +93,7 @@ extension EditorModel {
     private func updateSelectedClipLookEffect(_ effect: Effect, actionName: String) {
         guard let id = selectedVideoClipID,
               effect.isLookEffect else { return }
-        performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
+        history.performCoalesced(actionName, target: id, rebuild: .debounced) {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.replacingLookEffect(effect)
@@ -266,7 +266,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Apply Look Preset") {
+        history.perform("Apply Look Preset") {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 var effects = preset.applying(to: track.clips[index].effects)
@@ -427,7 +427,7 @@ extension EditorModel {
         // Capture the interpolated value at the playhead, not the default.
         // This prevents a visible jump when adding a keyframe mid-animation.
         let value = lookStrengthAtPlayhead(kind)
-        performUndoable(existingID == nil ? "Add \(kind.displayName) Keyframe"
+        history.perform(existingID == nil ? "Add \(kind.displayName) Keyframe"
                                           : "Update \(kind.displayName) Keyframe") {
             mutateLookStrength(kind, clipID: id) { track in
                 if let existingID {
@@ -446,7 +446,7 @@ extension EditorModel {
             statusMessage = "No \(kind.displayName.lowercased()) keyframe at the playhead."
             return
         }
-        performUndoable("Remove \(kind.displayName) Keyframe") {
+        history.perform("Remove \(kind.displayName) Keyframe") {
             mutateLookStrength(kind, clipID: id) { track in
                 track.removeKeyframe(id: keyframe.id)
             }

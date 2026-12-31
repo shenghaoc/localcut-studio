@@ -537,7 +537,7 @@ extension EditorModel {
         // A save that is still running may make the question unnecessary, and it
         // needs this project's state until it is done.
         await documentController.waitForPendingWrites()
-        commitCoalescedUndo()
+        history.commitCoalesced()
         guard isDirty else { return true }
         switch prompt(self) {
         case .save(let url):
@@ -593,7 +593,7 @@ extension EditorModel {
                 }
             })
         }
-        commitCoalescedUndo()
+        history.commitCoalesced()
         guard isDirty else { return .proceed }
         switch prompt(self) {
         case .save(let url):

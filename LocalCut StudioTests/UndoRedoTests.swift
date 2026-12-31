@@ -86,15 +86,15 @@ struct UndoRedoTests {
 
         model.deleteSelectedClip()
         #expect(videoClips(model).isEmpty)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
         #expect(model.isDirty)
 
-        model.undo()
+        model.history.undo()
         #expect(videoClips(model).count == 1)
         #expect(videoClips(model)[0].id == clipID)
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
         #expect(videoClips(model).isEmpty)
     }
 
@@ -111,14 +111,14 @@ struct UndoRedoTests {
         #expect(model.selectedMediaID == nil)
         #expect(model.selectedClipID == nil)
         #expect(model.isDirty)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.mediaItems.map(\.id) == [media.id])
         #expect(videoClips(model).map(\.id) == [clipID])
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
         #expect(model.project.mediaItems.isEmpty)
         #expect(videoClips(model).isEmpty)
     }
@@ -146,18 +146,18 @@ struct UndoRedoTests {
         let model = EditorModel()
         let originalVideoTrackIDs = model.project.videoTracks.map(\.id)
 
-        model.performUndoable("Add Recording") {
+        model.history.perform("Add Recording") {
             let track = Track(name: "Screen", kind: .video)
             model.project.videoTracks.append(track)
         }
         #expect(model.project.videoTracks.count == originalVideoTrackIDs.count + 1)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.videoTracks.map(\.id) == originalVideoTrackIDs)
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
         #expect(model.project.videoTracks.count == originalVideoTrackIDs.count + 1)
         #expect(model.project.videoTracks.last?.name == "Screen")
     }
@@ -167,9 +167,9 @@ struct UndoRedoTests {
         let (model, clipID) = makeModel()
         model.selectedClipID = clipID
         model.deleteSelectedClip()
-        #expect(model.undoTitle.contains("Delete Clip"))
-        model.undo()
-        #expect(model.redoTitle.contains("Delete Clip"))
+        #expect(model.history.undoTitle.contains("Delete Clip"))
+        model.history.undo()
+        #expect(model.history.redoTitle.contains("Delete Clip"))
     }
 
     @Test("Split then undo collapses back to a single clip")
@@ -181,7 +181,7 @@ struct UndoRedoTests {
         model.splitSelectedClipAtPlayhead()
         #expect(videoClips(model).count == 2)
 
-        model.undo()
+        model.history.undo()
         #expect(videoClips(model).count == 1)
         #expect(videoClips(model)[0].duration == time(10))
     }
@@ -194,7 +194,7 @@ struct UndoRedoTests {
         model.setRenderSize(CGSize(width: 1280, height: 720))
         #expect(model.project.renderSize == CGSize(width: 1280, height: 720))
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.renderSize == CGSize(width: 1920, height: 1080))
     }
 
@@ -212,10 +212,10 @@ struct UndoRedoTests {
         #expect(videoClips(model)[0].duration == time(5))
 
         // One undo reverts the whole gesture (undo() flushes the coalesced step).
-        model.undo()
+        model.history.undo()
         #expect(videoClips(model)[0].duration == original.duration)
         #expect(videoClips(model)[0].sourceStart == original.sourceStart)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     @Test("Adjacent coalesced gestures on different clips stay separate undo steps")
@@ -233,11 +233,11 @@ struct UndoRedoTests {
         #expect(clip(clipA).duration == time(5))
         #expect(clip(clipB.id).duration == time(5))
 
-        model.undo()                                               // undoes only A
+        model.history.undo()                                               // undoes only A
         #expect(clip(clipA).duration == time(10))
         #expect(clip(clipB.id).duration == time(5))
 
-        model.undo()                                               // undoes B
+        model.history.undo()                                               // undoes B
         #expect(clip(clipB.id).duration == time(10))
     }
 
@@ -250,9 +250,9 @@ struct UndoRedoTests {
         model.updateSelectedClipCoalesced("Adjust Opacity") { $0.opacity = 0.5 }
         #expect(videoClips(model)[0].opacity == 0.5)
 
-        model.undo()
+        model.history.undo()
         #expect(videoClips(model)[0].opacity == 1)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     @Test("A no-op coalesced gesture leaves the document clean; a real one dirties it")
@@ -262,17 +262,17 @@ struct UndoRedoTests {
 
         // Right-trim to the clip's existing end: clamps to no net change.
         model.trimClip(id: clipID, edge: .right, to: time(10))
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(10))
         #expect(!model.isDirty)        // no change → not dirty
-        #expect(!model.canUndo)        // and no undo step registered
+        #expect(!model.history.canUndo)        // and no undo step registered
 
         // A gesture that actually changes the clip does dirty the document.
         model.trimClip(id: clipID, edge: .right, to: time(6))
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(6))
         #expect(model.isDirty)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
     }
 
     // MARK: - Sequencing
@@ -288,15 +288,15 @@ struct UndoRedoTests {
         #expect(videoClips(model).count == 2)
         #expect(model.project.renderSize.width == 1280)
 
-        model.undo()                                            // undo split
+        model.history.undo()                                            // undo split
         #expect(videoClips(model).count == 1)
         #expect(model.project.renderSize.width == 1280)
 
-        model.undo()                                            // undo render size
+        model.history.undo()                                            // undo render size
         #expect(model.project.renderSize.width == 1920)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
 
-        model.redo()                                            // redo render size
+        model.history.redo()                                            // redo render size
         #expect(model.project.renderSize.width == 1280)
     }
 
@@ -316,7 +316,7 @@ struct UndoRedoTests {
 
         // ...so that undoing a later, unrelated change can never silently drop it.
         model.unresolvedMedia = []
-        model.undo()
+        model.history.undo()
         #expect(model.unresolvedMedia == [ref])
         #expect(videoClips(model).count == 1)
     }
@@ -338,7 +338,7 @@ struct UndoRedoTests {
         model.removeSelectedTransition()
         #expect(model.clip(for: clipB.id)?.transition == nil)
 
-        model.undo()   // undo the removal
+        model.history.undo()   // undo the removal
         #expect(model.clip(for: clipB.id)?.transition != nil)
     }
 }

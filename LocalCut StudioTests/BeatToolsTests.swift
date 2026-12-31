@@ -343,9 +343,9 @@ struct BeatToolsEditorTests {
         model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips.count == 5)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.videoTracks.first!.clips.count == 1)
         #expect(model.project.videoTracks.first!.clips[0].duration == time(5))
     }
@@ -387,7 +387,7 @@ struct BeatToolsEditorTests {
         model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips == [videoClip])
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
         #expect(model.statusMessage == "No analysed beats fall inside the selected clip.")
     }
 
@@ -492,7 +492,7 @@ struct BeatToolsEditorTests {
         let moverNow = try #require(model.project.videoTracks.first!.clips.first { $0.id == mover.id })
         #expect(moverNow.timelineStart == time(2.08)) // unchanged
         #expect(model.statusMessage.contains("blocked"))
-        #expect(!model.canUndo) // nothing was mutated
+        #expect(!model.history.canUndo) // nothing was mutated
     }
 
     @Test("Bundle cache persistence writes beat blobs under Caches/beats")
@@ -527,7 +527,7 @@ struct BeatToolsEditorTests {
         #expect(model.project.videoTracks.first!.clips.count == 5)
 
         // 3. Undo
-        model.undo()
+        model.history.undo()
         #expect(model.project.videoTracks.first!.clips.count == 1)
 
         // 4. Bundle save with beat caches

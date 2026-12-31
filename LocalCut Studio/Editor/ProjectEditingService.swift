@@ -7,7 +7,7 @@ import LocalCutCore
 final class ProjectEditingService {
     func addToTimeline(mediaID: MediaItem.ID, model: EditorModel) {
         guard let media = model.project.media(for: mediaID) else { return }
-        model.performUndoable("Add Clip") {
+        model.history.perform("Add Clip") {
             let insertAt = model.project.duration
             let fullRange = CMTimeRange(start: .zero, duration: media.duration)
 
@@ -30,7 +30,7 @@ final class ProjectEditingService {
 
     func deleteSelectedClip(model: EditorModel) {
         guard let id = model.selectedClipID else { return }
-        model.performUndoable("Delete Clip") {
+        model.history.perform("Delete Clip") {
             for track in allTracks(in: model) {
                 track.clips.removeAll { $0.id == id }
             }
@@ -44,7 +44,7 @@ final class ProjectEditingService {
 
     func removeMedia(itemID: MediaItem.ID, model: EditorModel) {
         guard let media = model.project.media(for: itemID) else { return }
-        model.performUndoable("Remove Media") {
+        model.history.perform("Remove Media") {
             model.project.mediaItems.removeAll { $0.id == itemID }
             releaseAccessIfUnused(for: media.url, model: model)
             for track in allTracks(in: model) {
@@ -92,7 +92,7 @@ final class ProjectEditingService {
             crossfades: TransitionLayout.crossfades(of: clip, among: track.clips, cuts: cuts))
         guard pieces.count == 2 else { return }
 
-        model.performUndoable("Split Clip") {
+        model.history.perform("Split Clip") {
             track.clips.replaceSubrange(index...index, with: pieces)
             model.project.assignAutoCaptions(of: clip.id, to: pieces)
             model.selectedClipID = pieces[0].id
@@ -106,7 +106,7 @@ final class ProjectEditingService {
                                      model: EditorModel,
                                      _ transform: @escaping (inout Clip) -> Void) {
         guard let id = model.selectedClipID else { return }
-        model.performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
+        model.history.performCoalesced(actionName, target: id, rebuild: .debounced) {
             for track in allTracks(in: model) {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 transform(&track.clips[index])
@@ -116,7 +116,7 @@ final class ProjectEditingService {
     }
 
     func trimClip(id: Clip.ID, edge: EditorModel.TrimEdge, to time: CMTime, model: EditorModel) {
-        model.performCoalescedUndoable("Trim Clip", target: id, rebuild: .immediate) {
+        model.history.performCoalesced("Trim Clip", target: id, rebuild: .immediate) {
             for track in allTracks(in: model) {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 var clip = track.clips[index]
@@ -219,7 +219,7 @@ final class ProjectEditingService {
         guard let targetTrack = allTracks(in: model).first(where: { $0.id == targetTrackID }) else { return }
         guard sourceTrack.kind == targetTrack.kind else { return }
 
-        model.performCoalescedUndoable("Move Clip", target: id, rebuild: .immediate) {
+        model.history.performCoalesced("Move Clip", target: id, rebuild: .immediate) {
             var clip = sourceTrack.clips[sourceIndex]
             if clip.transition != nil {
                 clip.transition = nil
@@ -293,7 +293,7 @@ final class ProjectEditingService {
     func setRenderSize(_ size: CGSize, model: EditorModel) {
         let size = Self.sanitizedRenderSize(size)
         guard size != model.project.renderSize else { return }
-        model.performUndoable("Change Resolution") {
+        model.history.perform("Change Resolution") {
             let shouldPreserveCustomAspect = model.project.aspect == .custom
             model.project.renderSize = size
             model.project.aspect = shouldPreserveCustomAspect
@@ -307,7 +307,7 @@ final class ProjectEditingService {
     func setProjectAspect(_ aspect: ProjectAspect, model: EditorModel) {
         let size = aspect == .custom ? model.project.renderSize : aspect.defaultRenderSize
         guard aspect != model.project.aspect || size != model.project.renderSize else { return }
-        model.performUndoable("Change Aspect") {
+        model.history.perform("Change Aspect") {
             model.project.aspect = aspect
             model.project.renderSize = size
             EffectCompositor.purgeCaptionRasterCache()
@@ -317,7 +317,7 @@ final class ProjectEditingService {
 
     func setFrameRate(_ fps: Double, model: EditorModel) {
         guard fps != model.project.frameRate else { return }
-        model.performUndoable("Change Frame Rate") {
+        model.history.perform("Change Frame Rate") {
             model.project.frameRate = fps
             model.scheduleRebuild()
         }
@@ -325,7 +325,7 @@ final class ProjectEditingService {
 
     func setWorkingColourSpace(_ space: WorkingColourSpace, model: EditorModel) {
         guard space != model.project.workingColourSpace else { return }
-        model.performUndoable("Change Working Space") {
+        model.history.perform("Change Working Space") {
             model.project.workingColourSpace = space
             EffectCompositor.purgeCaptionRasterCache()
             model.scheduleRebuild()
