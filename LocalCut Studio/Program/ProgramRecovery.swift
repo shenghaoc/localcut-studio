@@ -17,25 +17,6 @@ enum ProgramRecovery: Sendable {
         !manifest.sceneDocRecords.isEmpty || !manifest.sceneSwitchRecords.isEmpty
     }
 
-    /// Reconstructs layout track data from a recovered manifest.
-    /// Uses the latest preceding scene-doc snapshot for each scene-switch,
-    /// NEVER the user's current scenes (which may have been edited after
-    /// the crash).
-    ///
-    /// Returns nil if the manifest has no scene-switch records.
-    static func reconstructLayout(
-        manifest: CaptureManifest,
-        sessionDuration: CMTime
-    ) -> [LayoutClip]? {
-        let resolved = manifest.resolvedSceneSwitches
-        guard !resolved.isEmpty else { return nil }
-
-        return ProgramLanding.buildLayoutClips(
-            switches: resolved,
-            sessionStartHostTimeUs: manifest.header?.sessionStartHostTimeUs ?? 0,
-            sessionDuration: sessionDuration)
-    }
-
     /// Reconstructs the full recovery result: ISO track URLs + layout
     /// track clips. Durations come from the media files, because a crash leaves
     /// no `source-ended` or `finalize` record to read them from.
