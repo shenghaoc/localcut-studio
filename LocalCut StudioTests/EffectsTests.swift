@@ -320,7 +320,7 @@ func identityPassThrough(testCase: IdentityPassThroughCase) {
     let compositor = EffectCompositor()
     let source = CIImage(color: CIColor(red: 0.4, green: 0.6, blue: 0.8, alpha: 1))
         .cropped(to: CGRect(x: 0, y: 0, width: testCase.size.width, height: testCase.size.height))
-    let result = compositor.applyEffectChain(source, effects: testCase.effects, cacheKey: nil)
+    let result = compositor.applyEffectChain(source, effects: testCase.effects)
     #expect(result.extent == source.extent, "\(testCase.description): extent mismatch")
     #expect(samplePixelEquals(result, source, at: testCase.samplePoint, tolerance: testCase.tolerance),
             "\(testCase.description): pixel mismatch")
@@ -341,14 +341,12 @@ func grainCadenceUsesOutputFrameTime() throws {
     let first = compositor.applyEffectChain(
         source,
         effects: [.grain(grain)],
-        cacheKey: nil,
         at: sourceLocalTime,
         grainCadenceTime: CMTime(seconds: 2, preferredTimescale: 600),
         frameRate: 30)
     let next = compositor.applyEffectChain(
         source,
         effects: [.grain(grain)],
-        cacheKey: nil,
         at: sourceLocalTime,
         grainCadenceTime: CMTime(seconds: 2 + 1.0 / 30.0, preferredTimescale: 600),
         frameRate: 30)
@@ -368,8 +366,7 @@ func activeVignetteChangesEdgePixels() {
         source,
         effects: [.vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.8),
                                            radius: 0.35,
-                                           softness: 0.4))],
-        cacheKey: nil)
+                                           softness: 0.4))])
     #expect(!samplePixelEquals(result, source, at: CGPoint(x: 2, y: 2), tolerance: 0.02))
 }
 
@@ -383,8 +380,7 @@ func negativeVignetteLiftsEdgePixels() throws {
         source,
         effects: [.vignette(VignetteEffect(amount: Keyframed(defaultValue: -0.8),
                                            radius: 0.35,
-                                           softness: 0.4))],
-        cacheKey: nil)
+                                           softness: 0.4))])
 
     let original = try #require(sampleRGBA(source, at: CGPoint(x: 2, y: 2)))
     let lifted = try #require(sampleRGBA(result, at: CGPoint(x: 2, y: 2)))
@@ -404,10 +400,10 @@ func builtInLookPresetSnapshots() throws {
     #expect(LookPresetLibrary.builtInPresets.count >= 10)
     for preset in LookPresetLibrary.builtInPresets {
         let first = compositor.applyEffectChain(
-            source, effects: preset.effects, cacheKey: nil,
+            source, effects: preset.effects,
             at: CMTime(seconds: 0.25, preferredTimescale: 600))
         let second = compositor.applyEffectChain(
-            source, effects: preset.effects, cacheKey: nil,
+            source, effects: preset.effects,
             at: CMTime(seconds: 0.25, preferredTimescale: 600))
         let firstBytes = try #require(rgbaBytes(first, width: 64, height: 64))
         let secondBytes = try #require(rgbaBytes(second, width: 64, height: 64))

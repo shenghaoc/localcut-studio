@@ -35,7 +35,6 @@ enum CompositionBuilder: Sendable {
     /// `transitionRange`/`transitionType` are set on the incoming clip of a
     /// transition so the compositor can blend it with its predecessor.
     private struct VideoSegment {
-        let clipID: UUID
         let mediaID: UUID
         let compTrackID: CMPersistentTrackID
         let timeRange: CMTimeRange
@@ -57,7 +56,7 @@ enum CompositionBuilder: Sendable {
         let transformKeyframes: Keyframed<Transform2D>
 
         func layer(in placement: CanvasPlacement) -> CompositorLayer {
-            CompositorLayer(clipID: clipID, trackID: compTrackID, zOrder: zOrder,
+            CompositorLayer(trackID: compTrackID, zOrder: zOrder,
                             transform: transform.concatenating(placement.transform), opacity: opacity, mask: mask,
                             effects: effects, showSkinMask: showSkinMask,
                             clipSourceStart: clipSourceStart, sourceRange: sourceRange,
@@ -70,7 +69,7 @@ enum CompositionBuilder: Sendable {
 
         func withTimeRange(_ newRange: CMTimeRange) -> VideoSegment {
             VideoSegment(
-                clipID: clipID, mediaID: mediaID, compTrackID: compTrackID,
+                mediaID: mediaID, compTrackID: compTrackID,
                 timeRange: newRange, transform: transform, opacity: opacity,
                 mask: mask, effects: effects,
                 transitionRange: transitionRange, transitionType: transitionType,
@@ -213,7 +212,6 @@ enum CompositionBuilder: Sendable {
                     for remapSegment in remapSegments {
                         let segmentStart = start + (remapSegment.outputOffset - piece.outputOffset)
                         segments.append(VideoSegment(
-                            clipID: clip.id,
                             mediaID: clip.mediaID,
                             compTrackID: compTrack.trackID,
                             timeRange: CMTimeRange(start: segmentStart,
@@ -605,7 +603,6 @@ enum CompositionBuilder: Sendable {
                             // sizes still render at the correct scale.
                             let composedTransform = seg.transform.concatenating(override.transform)
                             newSegments.append(VideoSegment(
-                                clipID: piece.clipID,
                                 mediaID: piece.mediaID,
                                 compTrackID: piece.compTrackID,
                                 timeRange: piece.timeRange,
@@ -625,7 +622,6 @@ enum CompositionBuilder: Sendable {
                         } else if overlapsLayout {
                             // A24: Source not in the active scene — suppress it.
                             newSegments.append(VideoSegment(
-                                clipID: piece.clipID,
                                 mediaID: piece.mediaID,
                                 compTrackID: piece.compTrackID,
                                 timeRange: piece.timeRange,
@@ -726,7 +722,7 @@ enum CompositionBuilder: Sendable {
             let end = CMTimeMinimum(segEnd, clipStart)
             let piece = seg.withTimeRange(CMTimeRange(start: segStart, end: end))
             pieces.append(VideoSegment(
-                clipID: piece.clipID, mediaID: piece.mediaID, compTrackID: piece.compTrackID,
+                mediaID: piece.mediaID, compTrackID: piece.compTrackID,
                 timeRange: piece.timeRange, transform: piece.transform, opacity: piece.opacity,
                 mask: piece.mask, effects: piece.effects,
                 transitionRange: piece.transitionRange, transitionType: piece.transitionType,
@@ -744,7 +740,7 @@ enum CompositionBuilder: Sendable {
         if overlapEnd > overlapStart {
             let piece = seg.withTimeRange(CMTimeRange(start: overlapStart, end: overlapEnd))
             pieces.append(VideoSegment(
-                clipID: piece.clipID, mediaID: piece.mediaID, compTrackID: piece.compTrackID,
+                mediaID: piece.mediaID, compTrackID: piece.compTrackID,
                 timeRange: piece.timeRange, transform: piece.transform, opacity: piece.opacity,
                 mask: piece.mask, effects: piece.effects,
                 transitionRange: piece.transitionRange, transitionType: piece.transitionType,
@@ -761,7 +757,7 @@ enum CompositionBuilder: Sendable {
             let start = CMTimeMaximum(segStart, clipEnd)
             let piece = seg.withTimeRange(CMTimeRange(start: start, end: segEnd))
             pieces.append(VideoSegment(
-                clipID: piece.clipID, mediaID: piece.mediaID, compTrackID: piece.compTrackID,
+                mediaID: piece.mediaID, compTrackID: piece.compTrackID,
                 timeRange: piece.timeRange, transform: piece.transform, opacity: piece.opacity,
                 mask: piece.mask, effects: piece.effects,
                 transitionRange: piece.transitionRange, transitionType: piece.transitionType,
@@ -1107,7 +1103,6 @@ enum CompositionBuilder: Sendable {
                    $0.containsTime(CMTime(seconds: midpoint, preferredTimescale: 600))
                }) {
                 units.append(.layer(CompositorLayer(
-                    clipID: UUID(),  // filler; no real clip
                     trackID: fillerTrackID,
                     zOrder: Int.min,
                     transform: placement.transform,
@@ -1157,9 +1152,12 @@ enum CompositionBuilder: Sendable {
         // Overlay frame sources are registered by EditorModel.registerOverlaySources()
         // before CompositionBuilder.build() is called — do not clear them here.
 
-        var config = try await AVVideoComposition.Configuration(for: composition)
+        // Not `Configuration(for:)`: that takes the frame timing from the first
+        // source track, which overrides the project's frame rate and leaves
+        // animation frozen between the source's frames.
+        var config = AVVideoComposition.Configuration()
         config.renderSize = outputSize
-        config.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, frameRate)))
+        config.frameDuration = timebase(for: max(1, frameRate)).frameDuration
         config.customVideoCompositorClass = EffectCompositor.self
         config.instructions = instructions
         // Declare the working-space tags on the AVVideoComposition itself so the

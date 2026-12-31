@@ -43,18 +43,10 @@ struct MemoryPressureHandlerTests {
         #expect(MemoryPressureHandler.shared.isActive)
     }
 
-    @Test("memory-pressure purge clears render, context, and overlay frame caches")
+    @Test("memory-pressure purge clears context and overlay frame caches")
     func memoryPressurePurgeClearsCaches() throws {
-        RenderCache.shared.purge()
         EffectCompositor.purgeContextCache()
 
-        let cacheKey = RenderCacheKey(
-            clipID: UUID(),
-            effectChainHash: 42,
-            time: .zero,
-            renderSize: CGSize(width: 16, height: 16),
-            workingColourSpace: .sRGB)
-        RenderCache.shared.setImage(memoryPressureTestImage(), for: cacheKey)
         _ = EffectCompositor.context(for: .sRGB)
         let paddedBackgroundImage = try #require(CIContext().createCGImage(
             memoryPressureTestImage(),
@@ -75,12 +67,10 @@ struct MemoryPressureHandlerTests {
         defer {
             EffectCompositor.releaseOverlaySources(for: registryID)
             EffectCompositor.releaseOverlaySources(for: transientRegistryID)
-            RenderCache.shared.purge()
             EffectCompositor.purgeContextCache()
             PaddedBackgroundRenderer.purgeCache()
         }
 
-        #expect(RenderCache.shared.count > 0)
         #expect(EffectCompositor.contextCacheCount > 0)
         #expect(source.cachedFrameCount == 3)
         #expect(transientSource.cachedFrameCount == 2)
@@ -88,8 +78,6 @@ struct MemoryPressureHandlerTests {
 
         MemoryPressureHandler.shared.purgeCachesForMemoryPressure()
 
-        #expect(RenderCache.shared.count == 0)
-        #expect(RenderCache.shared.currentBytes == 0)
         #expect(EffectCompositor.contextCacheCount == 0)
         #expect(source.cachedFrameCount == 0)
         #expect(transientSource.cachedFrameCount == 0)

@@ -49,9 +49,6 @@ nonisolated final class MemoryPressureHandler: Sendable {
     func purgeCachesForMemoryPressure() {
         logger.warning("Memory pressure detected - evicting caches")
 
-        // RenderCache: evict in-memory entries without doing disk I/O.
-        RenderCache.shared.purgeMemory()
-
         // EffectCompositor: evict CIContext cache.
         EffectCompositor.purgeContextCache()
 

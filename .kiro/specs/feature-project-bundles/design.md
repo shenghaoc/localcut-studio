@@ -170,7 +170,7 @@ Lenient decoding is the existing pattern (`decodeIfPresent` everywhere); no beha
 
 ## Non-goals
 
-- **No proxy / render cache yet.** Phase 19's render cache slots cleanly into a future `bundle/Caches/` subdirectory, but is not part of this spec.
+- **No proxies yet.** They slot cleanly into a future `bundle/Caches/` subdirectory, but are not part of this spec.
 - **No per-asset metadata sidecar yet.** A `assets/<id>.<ext>.json` for waveform peaks / thumbnails is reserved but not written here.
 - **No Quick Look bundle preview.** Default Finder behaviour applies; a thumbnail provider is a follow-up.
 - **No automatic .lcstudio cleanup on conversion.** The migration leaves the original alone so the user can verify the bundle first.
