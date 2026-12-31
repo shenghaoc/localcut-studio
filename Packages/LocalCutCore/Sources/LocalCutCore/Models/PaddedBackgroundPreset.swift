@@ -53,10 +53,27 @@ public struct PaddedBackgroundPreset: Hashable, Codable, Sendable {
         self.gradientAngle = gradientAngle
         self.imageBookmark = imageBookmark
         self.imageBundleRelativePath = imageBundleRelativePath
-        self.cornerRadius = max(0, cornerRadius)
+        self.cornerRadius = cornerRadius.limited(to: 0...pixelLimit)
         self.shadowOpacity = max(0, min(1, shadowOpacity))
-        self.shadowRadius = max(0, shadowRadius)
-        self.shadowOffset = shadowOffset
-        self.insetMargin = max(0, insetMargin)
+        self.shadowRadius = shadowRadius.limited(to: 0...pixelLimit)
+        self.shadowOffset = shadowOffset.limited
+        self.insetMargin = insetMargin.limited(to: 0...pixelLimit)
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            source: container.decode(PaddedBackgroundSource.self, forKey: .source),
+            gradientStart: container.decode(SIMD4<Float>.self, forKey: .gradientStart),
+            gradientEnd: container.decode(SIMD4<Float>.self, forKey: .gradientEnd),
+            gradientAngle: container.decode(Float.self, forKey: .gradientAngle),
+            imageBookmark: container.decodeIfPresent(Data.self, forKey: .imageBookmark),
+            imageBundleRelativePath: container.decodeIfPresent(String.self, forKey: .imageBundleRelativePath),
+            cornerRadius: container.decode(Float.self, forKey: .cornerRadius),
+            shadowOpacity: container.decode(Float.self, forKey: .shadowOpacity),
+            shadowRadius: container.decode(Float.self, forKey: .shadowRadius),
+            shadowOffset: container.decode(CGSize.self, forKey: .shadowOffset),
+            insetMargin: container.decode(Float.self, forKey: .insetMargin))
     }
 }

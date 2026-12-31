@@ -72,15 +72,31 @@ public struct KeystrokeOverlayStyle: Hashable, Codable, Sendable {
                 pillPaddingX: Float = 12,
                 pillPaddingY: Float = 6) {
         self.fontName = fontName
-        self.fontSize = max(12, fontSize)
+        self.fontSize = fontSize.limited(to: 12...pixelLimit)
         self.normalizedY = max(0, min(1, normalizedY))
         self.normalizedX = max(0, min(1, normalizedX))
         self.fadeInDuration = max(0, fadeInDuration)
         self.fadeOutDuration = max(0, fadeOutDuration)
         self.holdDuration = max(0, holdDuration)
-        self.pillCornerRadius = max(0, pillCornerRadius)
-        self.pillPaddingX = max(0, pillPaddingX)
-        self.pillPaddingY = max(0, pillPaddingY)
+        self.pillCornerRadius = pillCornerRadius.limited(to: 0...pixelLimit)
+        self.pillPaddingX = pillPaddingX.limited(to: 0...pixelLimit)
+        self.pillPaddingY = pillPaddingY.limited(to: 0...pixelLimit)
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            fontName: container.decode(String.self, forKey: .fontName),
+            fontSize: container.decode(Float.self, forKey: .fontSize),
+            normalizedY: container.decode(Float.self, forKey: .normalizedY),
+            normalizedX: container.decode(Float.self, forKey: .normalizedX),
+            fadeInDuration: container.decode(Float.self, forKey: .fadeInDuration),
+            fadeOutDuration: container.decode(Float.self, forKey: .fadeOutDuration),
+            holdDuration: container.decode(Float.self, forKey: .holdDuration),
+            pillCornerRadius: container.decode(Float.self, forKey: .pillCornerRadius),
+            pillPaddingX: container.decode(Float.self, forKey: .pillPaddingX),
+            pillPaddingY: container.decode(Float.self, forKey: .pillPaddingY))
     }
 }
 
@@ -113,5 +129,17 @@ public struct KeystrokeOverlayClip: Hashable, Codable, Identifiable, Sendable {
         self.events = events
         self.style = style
         self.opacity = max(0, min(1, opacity))
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            sourceSessionID: container.decode(UUID.self, forKey: .sourceSessionID),
+            timeRange: container.decode(CodedTimeRange.self, forKey: .timeRange).wrappedValue,
+            events: container.decode([KeystrokeOverlayEvent].self, forKey: .events),
+            style: container.decode(KeystrokeOverlayStyle.self, forKey: .style),
+            opacity: container.decode(Float.self, forKey: .opacity))
     }
 }
