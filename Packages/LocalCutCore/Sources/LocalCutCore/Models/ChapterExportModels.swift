@@ -226,7 +226,7 @@ public enum YouTubeChapterValidator: Sendable {
                 if shortSpan.index + 1 < chapterMarkers.count {
                     removeIndex = shortSpan.index + 1
                 } else if shortSpan.index > 0 {
-                    removeIndex = shortSpan.index
+                    removeIndex = nil  // The only chapter.
                 } else {
                     removeIndex = nil
                 }
