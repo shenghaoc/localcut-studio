@@ -161,8 +161,9 @@ struct RenderQueueInspectorView: View {
                 }
             }
             // Surface the underlying failure so the user can act on it
-            // rather than guessing why the pill went red (codex P2).
-            if (job.status == .failed || job.status == .cancelled), let message = job.errorMessage {
+            // rather than guessing why the pill went red (codex P2). A completed
+            // movie can have a message about its chapter file.
+            if job.isTerminal, let message = job.errorMessage {
                 Text(message)
                     .font(.caption2)
                     .foregroundStyle(job.status == .failed ? .red : .secondary)

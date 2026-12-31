@@ -117,7 +117,6 @@ nonisolated enum RenderQueueError: Error, LocalizedError {
     case outputDestinationUnavailable
     case compositionEmpty
     case chapterValidationFailed(String)
-    case chapterSidecarWriteFailed(String)
     case exportSessionCreationFailed
     case writerInitializationFailed(String)
     case outputProtectionPersistenceFailed
@@ -134,8 +133,6 @@ nonisolated enum RenderQueueError: Error, LocalizedError {
             "Nothing to export — the project's timeline is empty."
         case .chapterValidationFailed(let detail):
             "Fix chapter markers before export: \(detail)"
-        case .chapterSidecarWriteFailed(let detail):
-            "Chapter sidecar was not written: \(detail)"
         case .exportSessionCreationFailed:
             "Could not create an export session for this preset."
         case .writerInitializationFailed(let detail):

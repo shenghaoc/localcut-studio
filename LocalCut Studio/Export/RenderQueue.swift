@@ -480,11 +480,16 @@ final class RenderQueue {
                 throw RenderQueueError.outputDestinationUnavailable
             }
 
-            // Write YouTube chapter sidecar when chapter markers exist. The
-            // sidecar is part of the promised output, so a write failure must be
-            // visible in the queue instead of completing silently.
-            try ChapterExporter.writeSidecar(
-                markers: chapterMarkers, projectDuration: chapterDuration, outputURL: outputURL)
+            // The save panel gives access to the movie only, so the text file
+            // beside it often can't be written. The movie has the chapters too.
+            var sidecarMessage: String?
+            do {
+                try ChapterExporter.writeSidecar(
+                    markers: chapterMarkers, projectDuration: chapterDuration, outputURL: outputURL)
+            } catch {
+                logger.warning("chapter sidecar not written: \(error.localizedDescription, privacy: .public)")
+                sidecarMessage = "The movie has its chapters, but the chapter text file could not be written. To save it, choose Export Chapter Sidecar in the inspector."
+            }
 
             if cancelInFlightID == id {
                 cancelInFlightID = nil
@@ -497,7 +502,7 @@ final class RenderQueue {
             }
 
             await releaseActiveLease()
-            finish(jobID: id, status: .completed, message: nil, startWall: startWall)
+            finish(jobID: id, status: .completed, message: sidecarMessage, startWall: startWall)
         } catch is CancellationError {
             cancelInFlightID = nil
             let message = cancellationOutputMessage()
@@ -563,7 +568,8 @@ final class RenderQueue {
             jobs[index].outputReservationCreated = false
             jobs[index].applyDestinationProtection(.reusable)
             log("job \(jobID.uuidString.prefix(8)) completed in \(String(format: "%.1f", runtime))s")
-            statusMessage = "Rendered \(displayName) in \(String(format: "%.1f", runtime))s."
+            statusMessage = ["Rendered \(displayName) in \(String(format: "%.1f", runtime))s.", message]
+                .compactMap(\.self).joined(separator: " ")
         case .cancelled:
             log("job \(jobID.uuidString.prefix(8)) cancelled")
             statusMessage = message ?? "Cancelled \(displayName)."

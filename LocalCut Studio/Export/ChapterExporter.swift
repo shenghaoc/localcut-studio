@@ -1,138 +1,99 @@
 import Foundation
 import CoreMedia
-import AVFoundation
 import LocalCutCore
 
-// MARK: - Chapter Exporter
-
-/// Writes YouTube chapter sidecar files and embeds chapter metadata during
-/// export. Operates on `.chapter`-kind timeline markers.
+/// Writes the chapters of an export: a YouTube text file beside the movie, and
+/// the samples of the movie's chapter track. Uses the `.chapter` markers.
 nonisolated enum ChapterExporter {
 
-    /// Writes a YouTube chapter `.txt` sidecar alongside the output file.
-    ///
-    /// - Parameters:
-    ///   - markers: Timeline markers (filtered to `.chapter` kind internally).
-    ///   - projectDuration: Total project duration.
-    ///   - outputURL: The main export output URL. The sidecar is written to the
-    ///     same directory with `.chapters.txt` suffix.
-    /// - Returns: The export result with sidecar path and validation issues.
-    static func writeYouTubeSidecar(
-        markers: [TimelineMarker],
-        projectDuration: CMTime,
-        outputURL: URL
-    ) -> ChapterExportResult {
-        let chapters = YouTubeChapterValidator.chapters(from: markers)
-        let issues = YouTubeChapterValidator.validate(chapters, projectDuration: projectDuration)
-        guard issues.isEmpty else {
-            return ChapterExportResult(issues: issues)
-        }
-
-        let sidecarURL = outputURL.deletingPathExtension()
-            .appendingPathExtension("chapters.txt")
-        let content = YouTubeChapterValidator.format(chapters)
-
-        do {
-            try content.write(to: sidecarURL, atomically: true, encoding: .utf8)
-            return ChapterExportResult(
-                sidecarPath: sidecarURL.path,
-                embeddedChapterNote: nil,
-                issues: issues)
-        } catch {
-            var result = ChapterExportResult(issues: issues)
-            result.sidecarPath = nil
-            result.embeddedChapterNote = "Failed to write sidecar: \(error.localizedDescription)"
-            return result
-        }
-    }
+    // MARK: - Text file
 
     /// Throws if YouTube would not accept the chapters. No chapters are valid.
     static func validate(_ markers: [TimelineMarker], projectDuration: CMTime) throws {
         guard !markers.isEmpty else { return }
-        try check(YouTubeChapterValidator.validate(
-            YouTubeChapterValidator.chapters(from: markers), projectDuration: projectDuration))
-    }
-
-    /// Writes the sidecar of an export, if it has chapters. The sidecar is part
-    /// of the promised output, so a failure throws.
-    static func writeSidecar(markers: [TimelineMarker], projectDuration: CMTime, outputURL: URL) throws {
-        guard !markers.isEmpty else { return }
-        let result = writeYouTubeSidecar(markers: markers, projectDuration: projectDuration, outputURL: outputURL)
-        try check(result.issues)
-        guard result.sidecarPath != nil else {
-            throw RenderQueueError.chapterSidecarWriteFailed(result.embeddedChapterNote ?? "unknown write error")
-        }
-    }
-
-    private static func check(_ issues: [ChapterExportIssue]) throws {
+        let issues = YouTubeChapterValidator.validate(
+            YouTubeChapterValidator.chapters(from: markers), projectDuration: projectDuration)
         guard issues.isEmpty else {
             throw RenderQueueError.chapterValidationFailed(issues.map(\.localizedDescription).joined(separator: " "))
         }
     }
 
-    /// Generates `AVMutableMetadataItem` entries for chapter metadata.
-    ///
-    /// - Parameters:
-    ///   - markers: Timeline markers (filtered to `.chapter` kind internally).
-    ///   - projectDuration: Total project duration.
-    /// - Returns: Metadata items for embedding, or empty if no chapters.
-    static func chapterMetadataItems(
-        from markers: [TimelineMarker],
-        projectDuration: CMTime
-    ) -> [AVMutableMetadataItem] {
+    /// Writes `<movie>.chapters.txt` beside the movie, if there are chapters.
+    static func writeSidecar(markers: [TimelineMarker], projectDuration: CMTime, outputURL: URL) throws {
+        guard !markers.isEmpty else { return }
+        try validate(markers, projectDuration: projectDuration)
+        try YouTubeChapterValidator.format(YouTubeChapterValidator.chapters(from: markers))
+            .write(to: outputURL.deletingPathExtension().appendingPathExtension("chapters.txt"),
+                   atomically: true, encoding: .utf8)
+    }
+
+    // MARK: - Chapter track
+
+    /// The samples of a text track with one title for each chapter. Players only
+    /// read chapters from a text track, not from timed metadata.
+    static func chapterSamples(
+        from markers: [TimelineMarker], projectDuration: CMTime
+    ) throws -> [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] {
         let chapters = YouTubeChapterValidator.chapters(from: markers)
-        guard !chapters.isEmpty,
-              YouTubeChapterValidator.validate(chapters, projectDuration: projectDuration).isEmpty else {
-            return []
-        }
-
-        var items: [AVMutableMetadataItem] = []
-        for (index, chapter) in chapters.enumerated() {
-            // Chapter title item.
-            let titleItem = AVMutableMetadataItem()
-            titleItem.identifier = .commonIdentifierTitle
-            titleItem.value = chapter.title as NSString
-            titleItem.dataType = kCMMetadataBaseDataType_UTF8 as String
-            titleItem.locale = Locale.current
-            titleItem.time = chapter.time
-            let rawDuration = index + 1 < chapters.count
-                ? chapters[index + 1].time - chapter.time
-                : projectDuration - chapter.time
-            // Clamp to non-negative to avoid corrupt metadata when a marker
-            // is placed at or past the project end. Also guard against NaN
-            // from non-numeric CMTime subtraction (max(0, NaN) returns NaN).
-            let clampedSeconds = rawDuration.seconds.isFinite ? max(0, rawDuration.seconds) : 0
-            titleItem.duration = CMTime(seconds: clampedSeconds, preferredTimescale: 600)
-            items.append(titleItem)
-        }
-        return items
-    }
-
-    static func chapterTimedMetadataGroups(
-        from markers: [TimelineMarker],
-        projectDuration: CMTime
-    ) -> [AVTimedMetadataGroup] {
-        chapterMetadataItems(from: markers, projectDuration: projectDuration).compactMap { item in
-            let range = CMTimeRange(start: item.time, duration: item.duration)
-            guard range.duration > .zero else { return nil }
-            return AVTimedMetadataGroup(items: [item], timeRange: range)
+        guard !chapters.isEmpty else { return [] }
+        try validate(markers, projectDuration: projectDuration)
+        let format = try textFormat()
+        let ends = chapters.dropFirst().map(\.time) + [projectDuration]
+        return try zip(chapters, ends).map { chapter, end in
+            // The first chapter may start up to half a second late.
+            let start = chapter.time == chapters[0].time ? .zero : chapter.time
+            return try sample(chapter.title, at: CMTimeRange(start: start, end: end), format: format)
         }
     }
 
-    static func chapterMetadataFormatDescription() -> CMFormatDescription? {
-        let specification: [String: Any] = [
-            kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String:
-                AVMetadataIdentifier.commonIdentifierTitle.rawValue,
-            kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType as String:
-                kCMMetadataBaseDataType_UTF8 as String,
+    /// A 3GPP text sample: the length of the UTF-8 text, then the text.
+    private static func sample(
+        _ title: String, at range: CMTimeRange, format: CMFormatDescription
+    ) throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent> {
+        // Whole characters only, within the 16-bit length.
+        var text = title
+        while text.utf8.count > Int(UInt16.max) { text.removeLast() }
+        let length = UInt16(text.utf8.count)
+        let bytes = [UInt8(length >> 8), UInt8(length & 0xFF)] + Array(text.utf8)
+
+        let block = try CMBlockBuffer(length: bytes.count)
+        try bytes.withUnsafeBytes { try block.replaceDataBytes(with: $0) }
+        let buffer = try CMSampleBuffer(
+            dataBuffer: block, formatDescription: format, numSamples: 1,
+            sampleTimings: [CMSampleTimingInfo(duration: range.duration, presentationTimeStamp: range.start,
+                                               decodeTimeStamp: .invalid)],
+            sampleSizes: [bytes.count])
+        return CMReadySampleBuffer(unsafeBuffer: buffer)
+    }
+
+    /// Players don't draw a chapter track, so the style only has to be valid.
+    static func textFormat() throws -> CMFormatDescription {
+        func colour(_ value: Int) -> [CFString: Any] {
+            [kCMTextFormatDescriptionColor_Red: value, kCMTextFormatDescriptionColor_Green: value,
+             kCMTextFormatDescriptionColor_Blue: value, kCMTextFormatDescriptionColor_Alpha: value]
+        }
+        let extensions: [CFString: Any] = [
+            kCMTextFormatDescriptionExtension_DisplayFlags: 0,
+            kCMTextFormatDescriptionExtension_HorizontalJustification: 0,
+            kCMTextFormatDescriptionExtension_VerticalJustification: 0,
+            kCMTextFormatDescriptionExtension_BackgroundColor: colour(0),
+            kCMTextFormatDescriptionExtension_DefaultTextBox: [
+                kCMTextFormatDescriptionRect_Top: 0, kCMTextFormatDescriptionRect_Left: 0,
+                kCMTextFormatDescriptionRect_Bottom: 0, kCMTextFormatDescriptionRect_Right: 0,
+            ],
+            kCMTextFormatDescriptionExtension_DefaultStyle: [
+                kCMTextFormatDescriptionStyle_StartChar: 0, kCMTextFormatDescriptionStyle_EndChar: 0,
+                kCMTextFormatDescriptionStyle_Font: 1, kCMTextFormatDescriptionStyle_FontFace: 0,
+                kCMTextFormatDescriptionStyle_FontSize: 12,
+                kCMTextFormatDescriptionStyle_ForegroundColor: colour(255),
+            ] as [CFString: Any],
+            kCMTextFormatDescriptionExtension_FontTable: ["1": "Sans-Serif"],
         ]
-        var formatDescription: CMMetadataFormatDescription?
-        let status = CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
-            allocator: kCFAllocatorDefault,
-            metadataType: kCMMetadataFormatType_Boxed,
-            metadataSpecifications: [specification] as CFArray,
-            formatDescriptionOut: &formatDescription)
-        guard status == noErr else { return nil }
-        return formatDescription
+        var format: CMFormatDescription?
+        let status = CMFormatDescriptionCreate(
+            allocator: nil, mediaType: kCMMediaType_Text, mediaSubType: kCMTextFormatType_3GText,
+            extensions: extensions as CFDictionary, formatDescriptionOut: &format)
+        guard let format else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        return format
     }
 }
