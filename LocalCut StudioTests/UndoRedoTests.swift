@@ -176,7 +176,7 @@ struct UndoRedoTests {
     func splitUndo() {
         let (model, clipID) = makeModel()
         model.selectedClipID = clipID
-        model.currentTime = 4
+        model.preview.currentTime = 4
 
         model.splitSelectedClipAtPlayhead()
         #expect(videoClips(model).count == 2)
@@ -283,7 +283,7 @@ struct UndoRedoTests {
         model.selectedClipID = clipID
 
         model.setRenderSize(CGSize(width: 1280, height: 720))   // step 1
-        model.currentTime = 5
+        model.preview.currentTime = 5
         model.splitSelectedClipAtPlayhead()                     // step 2
         #expect(videoClips(model).count == 2)
         #expect(model.project.renderSize.width == 1280)

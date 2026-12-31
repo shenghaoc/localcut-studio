@@ -33,6 +33,6 @@ extension EditorModel {
     /// source times, so a retimed clip needs the mapping to output time.
     func seek(toSourceOffset offset: CMTime, in clip: Clip) {
         let outputOffset = clip.outputOffset(forSourceOffset: offset)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+        preview.seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
     }
 }

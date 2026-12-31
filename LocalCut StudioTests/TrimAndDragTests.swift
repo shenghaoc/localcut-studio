@@ -206,7 +206,7 @@ struct TrimAndDragTests {
     @Test("Snap targets include zero, playhead, and clip boundaries")
     func snapTargetsContents() {
         let (model, _) = makeModel(clipDuration: 10)
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
 
         let targets = model.snapTargets()
 
@@ -253,12 +253,12 @@ struct TrimAndDragTests {
         track.clips = [clip1, clip2]
 
         // After the one-second transition ripple, effective 6s is authored 7s.
-        model.currentTime = 6
+        model.preview.currentTime = 6
         #expect(model.resolveSnap(candidate: time(6.96), excluding: clip2.id, threshold: 0.1) == time(7))
 
         // Inside the transition window, the same effective playhead exposes
         // both authored sides so each neighbour can snap to what the user sees.
-        model.currentTime = 4.5
+        model.preview.currentTime = 4.5
         let targets = model.snapTargets()
         #expect(targets.contains(time(4.5)))
         #expect(targets.contains(time(5.5)))

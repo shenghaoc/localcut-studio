@@ -60,7 +60,7 @@ struct TimelineCaptionLane: View {
             .gesture(dragGesture(line: line))
             .contextMenu {
                 Button("Move to Playhead") {
-                    let start = CMTime(seconds: max(0, model.currentTime), preferredTimescale: 600)
+                    let start = CMTime(seconds: max(0, model.preview.currentTime), preferredTimescale: 600)
                     model.retimeCaptionLine(line.id, in: track.id, start: start)
                     model.history.commitCoalesced()
                 }

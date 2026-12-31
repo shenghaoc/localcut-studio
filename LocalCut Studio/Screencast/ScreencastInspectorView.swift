@@ -481,7 +481,7 @@ struct AutoZoomReviewSheet: View {
     }
 }
 
-/// Isolates high-frequency `@Observable` updates (`model.currentTime` via
+/// Isolates high-frequency `@Observable` updates (`model.preview.currentTime` via
 /// `selectedCalloutLocalPlayheadTime`) from `ScreencastInspectorView.body`, so
 /// only this leaf re-renders during playback when a callout is selected.
 private struct CalloutKeyframeEditorView: View {

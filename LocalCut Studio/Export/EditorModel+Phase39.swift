@@ -23,7 +23,7 @@ extension EditorModel {
     }
 
     func setCoverTimeToPlayhead() {
-        let time = CMTime(seconds: max(0, currentTime), preferredTimescale: 600)
+        let time = CMTime(seconds: max(0, preview.currentTime), preferredTimescale: 600)
         history.perform("Set Cover Frame") {
             var cover = currentCoverFrame(defaultTime: time.seconds)
             cover.time = CMTimeCode(time)
@@ -33,9 +33,9 @@ extension EditorModel {
 
     func nudgeCoverFrame(byFrames frames: Int) {
         let fps = project.frameRate.isFinite && project.frameRate > 0 ? project.frameRate : 30
-        let current = project.coverFrame?.time.cmTime.sanitized.seconds ?? currentTime
+        let current = project.coverFrame?.time.cmTime.sanitized.seconds ?? preview.currentTime
         let frameStep = Double(frames) / fps
-        let lastFrame = max(0, totalDuration - (1.0 / fps))
+        let lastFrame = max(0, preview.totalDuration - (1.0 / fps))
         let seconds = min(max(0, current + frameStep), lastFrame)
         history.perform("Nudge Cover Frame") {
             var cover = currentCoverFrame(defaultTime: current)
@@ -129,7 +129,7 @@ extension EditorModel {
     private func currentCoverFrame(defaultTime: Double? = nil) -> CoverFrameDoc {
         project.coverFrame ?? CoverFrameDoc(
             time: CMTimeCode(CMTime(
-                seconds: max(0, defaultTime ?? currentTime),
+                seconds: max(0, defaultTime ?? preview.currentTime),
                 preferredTimescale: 600)))
     }
 

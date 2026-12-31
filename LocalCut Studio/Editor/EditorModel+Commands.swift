@@ -321,7 +321,7 @@ extension EditorModel {
         presentPanel: @escaping @MainActor () async -> (NSApplication.ModalResponse, URL?),
         exportProject: @escaping @MainActor (URL) async -> EditorCommandOutcome
     ) async -> EditorCommandOutcome {
-        guard totalDuration > 0 else {
+        guard preview.totalDuration > 0 else {
             statusMessage = String(localized: "Add media to the timeline before exporting.")
             return .actionCancelled
         }
@@ -349,7 +349,7 @@ extension EditorModel {
     /// file exporter. Serialization stays in the existing interchange layer;
     /// only destination presentation moves out of the AppKit save panel.
     func makeOtioExportRequest() -> InterchangeExportRequest? {
-        guard totalDuration > 0 else { return nil }
+        guard preview.totalDuration > 0 else { return nil }
         let document = documentController.makeDocumentForSave(forBundle: false, model: self)
         // Snapshot media names before the Sendable closure.
         let mediaNames: [UUID: String] = Dictionary(
@@ -379,7 +379,7 @@ extension EditorModel {
     /// Creates an in-memory CMX3600 EDL document for the focused window's
     /// SwiftUI file exporter after the scene chooses a video track.
     func makeEdlExportRequest(trackIndex: Int) -> InterchangeExportRequest? {
-        guard totalDuration > 0 else { return nil }
+        guard preview.totalDuration > 0 else { return nil }
         guard project.videoTracks.indices.contains(trackIndex) else {
             statusMessage = String(localized: "No video tracks to export.")
             return nil

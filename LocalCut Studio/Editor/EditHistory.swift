@@ -112,7 +112,7 @@ final class EditHistory {
         editor.markDirty()
         switch mode {
         case .immediate: editor.scheduleRebuild()
-        case .debounced: editor.rebuildDebounced()
+        case .debounced: editor.preview.rebuildDebounced()
         case .skip: break
         }
         if typing, isEditingText {

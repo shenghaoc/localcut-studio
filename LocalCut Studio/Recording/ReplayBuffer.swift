@@ -120,7 +120,7 @@ final class ReplayBuffer {
             return
         }
 
-        let playheadTime = CMTime(seconds: editor.currentTime, preferredTimescale: 600)
+        let playheadTime = CMTime(seconds: editor.preview.currentTime, preferredTimescale: 600)
         let actionName = prepared.count == 1 ? "Insert Replay Clip" : "Insert Replay Clips"
 
         editor.history.perform(actionName) {

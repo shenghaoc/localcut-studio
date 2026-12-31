@@ -80,7 +80,7 @@ struct AudioInspectorView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(audioMeterStatus)
                     Button("Start Live Meter") {
-                        model.prepareAudioMetering()
+                        model.preview.prepareMetering()
                     }
                     .controlSize(.small)
                     .accessibilityLabel("Start live audio meter")

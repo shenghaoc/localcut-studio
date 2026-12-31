@@ -28,7 +28,7 @@ struct ScreencastCalloutTransformKeyframeTests {
                 rotation: Float.pi / 6),
         ]
         model.selectedCalloutID = calloutID
-        model.currentTime = 3
+        model.preview.currentTime = 3
 
         model.addOrUpdateSelectedCalloutTransformKeyframe()
 
@@ -57,7 +57,7 @@ struct ScreencastCalloutTransformKeyframeTests {
             timelineStart: .zero)
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.currentTime = 2
+        model.preview.currentTime = 2
 
         model.addOrUpdateSelectedClipTransformKeyframe()
         var edited = Transform2D(translateX: 0.125, translateY: -0.08, scale: 1.4, rotation: 0.1)
@@ -93,7 +93,7 @@ struct ScreencastCalloutTransformKeyframeTests {
         let model = EditorModel()
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.currentTime = 1
+        model.preview.currentTime = 1
 
         let transform = model.selectedClipTransformAtPlayhead
         #expect(abs(transform.tx - 0.1) < 0.002)
@@ -112,7 +112,7 @@ struct ScreencastCalloutTransformKeyframeTests {
         let model = EditorModel()
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.currentTime = 1
+        model.preview.currentTime = 1
 
         model.splitSelectedClipAtPlayhead()
 
@@ -143,7 +143,7 @@ struct ScreencastCalloutTransformKeyframeTests {
         let model = EditorModel()
         model.project.callouts = [callout]
         model.selectedCalloutID = callout.id
-        model.currentTime = 3
+        model.preview.currentTime = 3
 
         let transform = model.selectedCalloutTransformAtPlayhead
         #expect(abs(transform.tx - 0.1) < 0.002)
@@ -162,19 +162,19 @@ struct ScreencastCalloutTransformKeyframeTests {
         model.selectedClipID = clip.id
 
         for time in [1.0, 3.0, 5.0] {
-            model.currentTime = time
+            model.preview.currentTime = time
             model.addOrUpdateSelectedClipTransformKeyframe()
         }
 
-        model.currentTime = 0.5
+        model.preview.currentTime = 0.5
         #expect(!model.hasPreviousSelectedClipTransformKeyframe)
         #expect(model.hasNextSelectedClipTransformKeyframe)
 
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
         #expect(model.hasPreviousSelectedClipTransformKeyframe)
         #expect(model.hasNextSelectedClipTransformKeyframe)
 
-        model.currentTime = 5.5
+        model.preview.currentTime = 5.5
         #expect(model.hasPreviousSelectedClipTransformKeyframe)
         #expect(!model.hasNextSelectedClipTransformKeyframe)
     }
@@ -195,19 +195,19 @@ struct ScreencastCalloutTransformKeyframeTests {
         model.selectedCalloutID = calloutID
 
         for time in [1.0, 3.0, 5.0] {
-            model.currentTime = time
+            model.preview.currentTime = time
             model.addOrUpdateSelectedCalloutTransformKeyframe()
         }
 
-        model.currentTime = 0.5
+        model.preview.currentTime = 0.5
         #expect(!model.hasPreviousSelectedCalloutTransformKeyframe)
         #expect(model.hasNextSelectedCalloutTransformKeyframe)
 
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
         #expect(model.hasPreviousSelectedCalloutTransformKeyframe)
         #expect(model.hasNextSelectedCalloutTransformKeyframe)
 
-        model.currentTime = 5.5
+        model.preview.currentTime = 5.5
         #expect(model.hasPreviousSelectedCalloutTransformKeyframe)
         #expect(!model.hasNextSelectedCalloutTransformKeyframe)
     }
@@ -426,11 +426,11 @@ struct CalloutSelectionBoundaryTests {
 
         // Playhead exactly at callout end (start + duration) should return nil
         // because the boundary is exclusive (<).
-        model.currentTime = 6.0
+        model.preview.currentTime = 6.0
         #expect(model.selectedCalloutLocalPlayheadTime == nil)
 
         // Playhead one tick before end should return a valid local time.
-        model.currentTime = 5.99
+        model.preview.currentTime = 5.99
         let localTime = model.selectedCalloutLocalPlayheadTime
         #expect(localTime != nil)
     }

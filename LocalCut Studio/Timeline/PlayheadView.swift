@@ -23,7 +23,7 @@ struct PlayheadView: View {
     @State private var dragStartSeconds: Double?
 
     var body: some View {
-        let x = CGFloat(model.currentTime) * pps
+        let x = CGFloat(model.preview.currentTime) * pps
         // Both elements are centred on `x` (the head triangle's midpoint and the
         // line's mid-width), so the head cap sits exactly over the scrub line.
         ZStack(alignment: .topLeading) {
@@ -48,18 +48,18 @@ struct PlayheadView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            let start = dragStartSeconds ?? model.currentTime
+                            let start = dragStartSeconds ?? model.preview.currentTime
                             if dragStartSeconds == nil { dragStartSeconds = start }
                             if model.selectedMarkerID != nil { model.selectedMarkerID = nil }
                             // Fast seek (non-zero tolerance) during drag keeps the
                             // scrub at 60 fps; the precise frame-accurate seek
                             // happens on gesture end below.
-                            model.seek(toSeconds: start + Double(value.translation.width / pps),
-                                       tolerance: CMTime(seconds: 0.1, preferredTimescale: 600))
+                            model.preview.seek(toSeconds: start + Double(value.translation.width / pps),
+                                               tolerance: CMTime(seconds: 0.1, preferredTimescale: 600))
                         }
                         .onEnded { value in
-                            let start = dragStartSeconds ?? model.currentTime
-                            model.seek(toSeconds: start + Double(value.translation.width / pps))
+                            let start = dragStartSeconds ?? model.preview.currentTime
+                            model.preview.seek(toSeconds: start + Double(value.translation.width / pps))
                             dragStartSeconds = nil
                         }
                 )

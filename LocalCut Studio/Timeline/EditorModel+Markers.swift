@@ -18,7 +18,7 @@ extension EditorModel {
     /// and the inspector act on the marker that just got focus.
     func addMarkerAtPlayhead() {
         history.perform("Add Marker") {
-            let time = CMTime(seconds: currentTime, preferredTimescale: 600)
+            let time = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
             let marker = TimelineMarker(time: time, name: defaultMarkerName())
             insertMarkerSorted(marker)
             selectMarker(id: marker.id)
@@ -62,16 +62,16 @@ extension EditorModel {
     /// Seeks the playhead to a marker's time. Cheap helper for click-to-seek
     /// in the inspector list. Markers are allowed past `Project.duration`
     /// (they're annotations, not content), so this path bypasses the playback
-    /// clamp in `seek(toSeconds:)` and parks the playhead at the marker time
+    /// clamp in `preview.seek(toSeconds:)` and parks the playhead at the marker time
     /// itself — otherwise selecting a marker at 12s in a 10s project would
     /// silently leave the playhead at 10s while highlighting the 12s glyph
     /// (Codex review #5).
     func seekToMarker(id: TimelineMarker.ID) {
         guard let marker = project.markers.first(where: { $0.id == id }) else { return }
         let seconds = max(0, marker.time.seconds)
-        currentTime = seconds
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: .zero)
+        preview.currentTime = seconds
+        preview.player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
+                            toleranceBefore: .zero, toleranceAfter: .zero)
         selectMarker(id: id)
     }
 
@@ -79,14 +79,14 @@ extension EditorModel {
     /// The marker list is kept sorted by `time`, so the first match is the
     /// nearest one ahead. No-op when nothing lies ahead.
     func selectNextMarker() {
-        let now = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let now = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
         guard let next = project.markers.first(where: { $0.time > now }) else { return }
         seekToMarker(id: next.id)
     }
 
     /// Seeks to (and selects) the last marker strictly before the playhead.
     func selectPreviousMarker() {
-        let now = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let now = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
         guard let previous = project.markers.last(where: { $0.time < now }) else { return }
         seekToMarker(id: previous.id)
     }

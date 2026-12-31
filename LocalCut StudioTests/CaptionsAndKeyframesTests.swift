@@ -176,8 +176,8 @@ func captionStyleKeyframeAuthoringAtPlayhead() {
         text: "Animate me")
     track.addLine(line)
     model.project.captionTracks = [track]
-    model.currentTime = 3
-    model.totalDuration = 10
+    model.preview.currentTime = 3
+    model.preview.totalDuration = 10
 
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.4, offsetX: 24, opacity: 0.6),
@@ -206,13 +206,13 @@ func captionStyleKeyframeAuthoringUsesTolerance() throws {
         text: "Animate me")
     track.addLine(line)
     model.project.captionTracks = [track]
-    model.currentTime = 3
+    model.preview.currentTime = 3
 
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.4),
         lineID: line.id, in: track.id, coalesced: false)
 
-    model.currentTime = 3 + (0.25 / Double(model.project.frameRate))
+    model.preview.currentTime = 3 + (0.25 / Double(model.project.frameRate))
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.8),
         lineID: line.id, in: track.id, coalesced: false)
@@ -232,7 +232,7 @@ func captionStyleKeyframeAuthoringUsesTolerance() throws {
 func skinSmoothStrengthKeyframeAuthoringAtPlayhead() {
     let (model, clipID) = makeSkinSmoothKeyframeModel(timelineStart: 2, duration: 8)
     model.selectedClipID = clipID
-    model.currentTime = 5
+    model.preview.currentTime = 5
 
     model.updateSelectedClipSkinSmooth { smooth in
         smooth.strength.defaultValue = 0.4
@@ -268,10 +268,10 @@ func skinSmoothStrengthKeyframeAuthoringAtPlayhead() {
 func skinSmoothStrengthKeyframeNavigation() {
     let (model, clipID) = makeSkinSmoothKeyframeModel(timelineStart: 2, duration: 8)
     model.selectedClipID = clipID
-    model.totalDuration = 12
+    model.preview.totalDuration = 12
 
     for (globalTime, value) in [(3.0, 0.2 as Float), (5.0, 0.5 as Float), (7.0, 0.9 as Float)] {
-        model.currentTime = globalTime
+        model.preview.currentTime = globalTime
         model.updateSelectedClipSkinSmooth { smooth in
             smooth.strength.defaultValue = value
         }
@@ -279,13 +279,13 @@ func skinSmoothStrengthKeyframeNavigation() {
         model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
     }
 
-    model.currentTime = 6
+    model.preview.currentTime = 6
     model.seekToPreviousSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.currentTime == 5)
+    #expect(model.preview.currentTime == 5)
 
-    model.currentTime = 6
+    model.preview.currentTime = 6
     model.seekToNextSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.currentTime == 7)
+    #expect(model.preview.currentTime == 7)
 }
 
 @MainActor

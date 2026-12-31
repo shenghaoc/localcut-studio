@@ -8,8 +8,8 @@ struct OverlayInspectorSection: View {
 
     var body: some View {
         let frameStep = 1 / max(1, model.project.frameRate)
-        let timelineUpper = max(60, model.totalDuration, overlay.timelineEnd.seconds)
-        let durationUpper = max(frameStep, max(60, model.totalDuration, overlay.duration.seconds))
+        let timelineUpper = max(60, model.preview.totalDuration, overlay.timelineEnd.seconds)
+        let durationUpper = max(frameStep, max(60, model.preview.totalDuration, overlay.duration.seconds))
         Section("Overlay") {
             LabeledContent("Type") {
                 Text(overlay.sourceType.displayName)
@@ -144,7 +144,7 @@ struct OverlayInspectorSection: View {
     }
 }
 
-/// Extracted view to isolate `@Observable` high-frequency updates (like `model.currentTime`)
+/// Extracted view to isolate `@Observable` high-frequency updates (like `model.preview.currentTime`)
 /// from `InspectorView.body`, preventing unnecessary re-renders of the inspector form
 /// during playback when an overlay is selected.
 private struct OverlayKeyframeSectionView: View {
@@ -205,7 +205,7 @@ private struct OverlayKeyframeSectionView: View {
     }
 
     private func overlayLocalPlayheadTime() -> CMTime? {
-        let playhead = CMTime(seconds: model.currentTime, preferredTimescale: 600)
+        let playhead = CMTime(seconds: model.preview.currentTime, preferredTimescale: 600)
         guard playhead >= overlay.timelineStart, playhead < overlay.timelineEnd else { return nil }
         return playhead - overlay.timelineStart
     }

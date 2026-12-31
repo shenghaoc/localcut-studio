@@ -77,7 +77,7 @@ struct SilenceReviewSheet: View {
             Spacer()
 
             Button {
-                model.seek(toSeconds: proposal.silenceRange.start.seconds)
+                model.preview.seek(toSeconds: proposal.silenceRange.start.seconds)
             } label: {
                 Image(systemName: "play.circle")
                     .font(.title3)

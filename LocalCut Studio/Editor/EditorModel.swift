@@ -40,6 +40,7 @@ final class EditorModel {
     // An owner's async method holds the editor until it returns, because only
     // the editor keeps the owner's `unowned` reference valid.
     @ObservationIgnored private(set) lazy var history = EditHistory(editor: self)
+    @ObservationIgnored private(set) lazy var preview = PreviewPlayer(editor: self)
     @ObservationIgnored private(set) lazy var recorder = Recorder(editor: self)
     @ObservationIgnored private(set) lazy var take = RecordedTake(editor: self)
     @ObservationIgnored private(set) lazy var replay = ReplayBuffer(editor: self)
@@ -60,14 +61,6 @@ final class EditorModel {
     var selectedCalloutID: CalloutClip.ID?
     /// Phase 43 auto-zoom proposals from the event log.
     var autoZoomProposals: [ZoomPanProposal] = []
-
-    // Playback
-    let player = AVPlayer()
-    var isPlaying = false
-    var hasPreviewItem = false
-    /// Playhead position in seconds.
-    var currentTime: Double = 0
-    var totalDuration: Double = 0
 
     // Timeline view state
     var pixelsPerSecond: Double = 80
@@ -118,7 +111,6 @@ final class EditorModel {
     // they write user-visible output to observed model properties.
     @ObservationIgnored private let importService = ImportService()
     @ObservationIgnored private let projectEditingService = ProjectEditingService()
-    @ObservationIgnored private let previewRebuildCoordinator = PreviewRebuildCoordinator()
     @ObservationIgnored private let exportCoordinator = ExportCoordinator()
     @ObservationIgnored let documentController = DocumentController()
 
@@ -142,14 +134,16 @@ final class EditorModel {
     var isDiagnosticsVisible = false {
         didSet { syncDiagnosticsLifecycle() }
     }
-    let diagnostics: DiagnosticsAgent
-
-    /// AVPlayer time observer. Installed on `@MainActor`, removed in `deinit`.
-    @ObservationIgnored private var timeObserver: Any?
-    /// AVPlayer end-of-item observer. Installed on `@MainActor`, removed in `deinit`.
-    @ObservationIgnored private var endObserver: NSObjectProtocol?
-    /// Active overlay source registry ID for the current preview.
-    @ObservationIgnored var activeOverlaySourceRegistryID: UUID?
+    @ObservationIgnored private(set) lazy var diagnostics: DiagnosticsAgent = {
+        let project = project
+        let player = preview.player
+        return DiagnosticsAgent(
+            frameDuration: { 1.0 / max(1, project.frameRate) },
+            droppedFramesProvider: {
+                let log = player.currentItem?.accessLog()
+                return log?.events.last?.numberOfDroppedVideoFrames ?? 0
+            })
+    }()
 
     // MARK: - Clip lookup index
 
@@ -197,7 +191,6 @@ final class EditorModel {
     /// Ignored: internal bookkeeping for bundle save optimisation; never rendered.
     @ObservationIgnored var lastBundleFingerprints = FingerprintIndex()
 
-
     /// Monotonically increases on every mutation; lets an async save tell whether
     /// the project changed between snapshotting its data and finishing the write.
     /// Ignored: monotonic token for stale-cancellation; never rendered.
@@ -237,40 +230,6 @@ final class EditorModel {
                 audioBus.setOfflineMeteringActive(active)
             })
 
-        // The diagnostics agent needs to read the project's frame rate (for the
-        // GPU-utilisation proxy) and the player's dropped-frame counter. We
-        // can't capture `self` strongly here without a retain cycle, but `weak
-        // self` is fine — the agent only outlives the editor briefly during
-        // deinit, and the closures return a sensible default in that window.
-        let project = self.project
-        let player = self.player
-        self.diagnostics = DiagnosticsAgent(
-            frameDuration: { 1.0 / max(1, project.frameRate) },
-            droppedFramesProvider: {
-                let log = player.currentItem?.accessLog()
-                return log?.events.last?.numberOfDroppedVideoFrames ?? 0
-            })
-
-        let interval = CMTime(value: 1, timescale: 30)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            MainActor.assumeIsolated {
-                guard let self, time.seconds.isFinite else { return }
-                self.currentTime = time.seconds
-            }
-        }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: AVPlayerItem.didPlayToEndTimeNotification,
-            object: nil, queue: .main) { [weak self] notification in
-            // Read the (non-Sendable) notification on the delivery queue (.main)
-            // before entering assumeIsolated; capturing it inside the isolated
-            // closure would be a Swift 6 "sending risks data races" error.
-            guard notification.object as? AVPlayerItem == self?.player.currentItem else { return }
-            MainActor.assumeIsolated {
-                self?.isPlaying = false
-                self?.audioBus.pauseLivePreview()
-            }
-        }
-
         renderQueue.onStatusMessage = { [weak self] in self?.statusMessage = $0 }
 
         // Restore any jobs persisted from the previous session and resume the
@@ -280,10 +239,6 @@ final class EditorModel {
     }
 
     isolated deinit {
-        previewRebuildCoordinator.cancelAll()
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        EffectCompositor.releaseOverlaySources(for: activeOverlaySourceRegistryID)
         for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
         bundleAccessURL?.stopAccessingSecurityScopedResource()
     }
@@ -334,10 +289,6 @@ final class EditorModel {
         projectEditingService.updateSelectedClipCoalesced(actionName, model: self, transform)
     }
 
-    func rebuildDebounced(after delay: Duration = .milliseconds(200)) {
-        previewRebuildCoordinator.rebuildDebounced(after: delay, model: self)
-    }
-
     /// Starts a preview rebuild, cancelling any rebuild already in flight so the
     /// most recent project state is the one that reaches the player.
     ///
@@ -348,11 +299,7 @@ final class EditorModel {
     func scheduleRebuild() {
         rebuildClipIndex()
         beats.invalidateProjection()
-        previewRebuildCoordinator.scheduleRebuild(model: self)
-    }
-
-    func cancelPreviewRebuilds() {
-        previewRebuildCoordinator.cancelAll()
+        preview.scheduleRebuild()
     }
 
     // MARK: - Colour grading
@@ -559,7 +506,7 @@ final class EditorModel {
         // time, so we pick the one that falls within the selected clip's authored
         // range.
         let cuts = TransitionLayout.cuts(videoTracks: project.videoTracks.map(\.clips))
-        let playheadEffective = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let playheadEffective = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
         let candidates = TransitionLayout.authoredTimes(forEffective: playheadEffective, cuts: cuts)
         guard let playhead = candidates.first(where: { $0 >= clip.timelineStart && $0 <= clip.timelineEnd }) else { return nil }
         let outputOffset = CMTimeMaximum(.zero, CMTimeMinimum(playhead - clip.timelineStart, clip.outputDuration))
@@ -1203,90 +1150,7 @@ final class EditorModel {
     /// the playhead where it was and resuming playback if still active.
     func rebuild() async {
         rebuildClipIndex()
-        await previewRebuildCoordinator.rebuild(model: self)
-    }
-
-    func replacePreviewItem(with item: AVPlayerItem?, overlaySourceRegistryID: UUID? = nil) {
-        let previousRegistryID = activeOverlaySourceRegistryID
-        activeOverlaySourceRegistryID = overlaySourceRegistryID
-        player.replaceCurrentItem(with: item)
-        hasPreviewItem = item != nil
-        EffectCompositor.releaseOverlaySources(for: previousRegistryID)
-    }
-
-    func togglePlayPause() {
-        guard hasPreviewItem else { return }
-        if isPlaying {
-            player.pause()
-            if project.voiceCleanup.requiresOfflineProcessing {
-                audioBus.pauseLivePreview()
-            }
-            isPlaying = false
-        } else {
-            if currentTime >= totalDuration - 0.05 {
-                player.seek(to: .zero)
-                if project.voiceCleanup.requiresOfflineProcessing {
-                    audioBus.seekLivePreview(to: .zero) { [weak self] in self?.reportLiveCleanupFailure($0) }
-                }
-            }
-            player.play()
-            if project.voiceCleanup.requiresOfflineProcessing {
-                audioBus.resumeLivePreview(onFailure: reportLiveCleanupFailure)
-            }
-            isPlaying = true
-        }
-    }
-
-    func seek(toSeconds seconds: Double) {
-        seek(toSeconds: seconds, tolerance: .zero)
-    }
-
-    /// Seek with a caller-supplied tolerance. Use a non-zero tolerance during
-    /// interactive scrubbing for smooth 60 fps tracking, then call
-    /// `seek(toSeconds:)` (zero tolerance) on gesture end for frame-accurate
-    /// positioning.
-    func seek(toSeconds seconds: Double, tolerance: CMTime) {
-        let clamped = max(0, min(seconds, totalDuration))
-        currentTime = clamped
-        let time = CMTime(seconds: clamped, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance)
-        if project.voiceCleanup.requiresOfflineProcessing {
-            audioBus.seekLivePreview(to: time) { [weak self] in self?.reportLiveCleanupFailure($0) }
-            if isPlaying {
-                audioBus.resumeLivePreview(onFailure: reportLiveCleanupFailure)
-            }
-        }
-    }
-
-    /// The player is muted while the cleaned audio plays, so a failure is heard as
-    /// silence and has to be shown.
-    func reportLiveCleanupFailure(_ message: String) {
-        statusMessage = Self.failureStatusMessage(
-            summary: "Live voice cleanup unavailable",
-            detail: message,
-            recoverySuggestion: "Export to apply voice cleanup offline.")
-    }
-
-    // MARK: - Audio metering
-
-    func prepareAudioMetering() {
-        if project.voiceCleanup.requiresOfflineProcessing {
-            rebuildDebounced(after: .milliseconds(0))
-        } else {
-            audioBus.prepareLive()
-        }
-        if let error = audioBus.lastStartError {
-            statusMessage = Self.failureStatusMessage(
-                summary: "Live metering unavailable",
-                detail: error,
-                recoverySuggestion: "Check the selected audio output in System Settings > Sound, then try again.")
-        } else if audioBus.isLiveRunning {
-            statusMessage = "Live metering started."
-        }
-    }
-
-    func teardownAudioMetering() {
-        audioBus.teardownLive()
+        await preview.rebuild()
     }
 
     // MARK: - Export

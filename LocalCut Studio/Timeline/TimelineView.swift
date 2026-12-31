@@ -39,7 +39,7 @@ struct TimelineView: View {
     /// last marker — markers don't extend `Project.duration`, but they still
     /// have to be visible on the scrollable ruler (Codex review #3).
     private var contentWidth: CGFloat {
-        let tail = max(model.totalDuration, model.project.markers.last?.time.seconds ?? 0)
+        let tail = max(model.preview.totalDuration, model.project.markers.last?.time.seconds ?? 0)
         return max(CGFloat(tail) + 4, 10) * pps
     }
 
@@ -95,7 +95,7 @@ struct TimelineView: View {
             case .ignore:
                 return .ignored
             case .togglePlay:
-                model.togglePlayPause()
+                model.preview.togglePlayPause()
             case .addMarker:
                 model.addMarkerAtPlayhead()
             case .renameMarker:
@@ -177,18 +177,18 @@ struct TimelineView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Scroll timeline left")
             .accessibilityLabel("Scroll timeline left")
 
             Button {
-                requestTimelineScroll(to: model.currentTime)
+                requestTimelineScroll(to: model.preview.currentTime)
             } label: {
                 Image(systemName: "smallcircle.filled.circle")
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Center playhead in timeline")
             .accessibilityLabel("Center playhead in timeline")
 
@@ -199,7 +199,7 @@ struct TimelineView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Scroll timeline right")
             .accessibilityLabel("Scroll timeline right")
 
@@ -397,7 +397,7 @@ struct TimelineView: View {
 
     private func requestTimelineScroll(to seconds: Double) {
         timelineScrollTargetSeconds = TimelineScrollMath.clampedTarget(
-            seconds, totalDuration: model.totalDuration)
+            seconds, totalDuration: model.preview.totalDuration)
         timelineScrollRequest += 1
     }
 }

@@ -83,7 +83,7 @@ struct AutoCaptionReviewView: View {
             .toggleStyle(.checkbox)
             Spacer()
             Button {
-                if let range { model.seek(toSeconds: range.start.seconds) }
+                if let range { model.preview.seek(toSeconds: range.start.seconds) }
             } label: {
                 Image(systemName: "play.circle")
             }

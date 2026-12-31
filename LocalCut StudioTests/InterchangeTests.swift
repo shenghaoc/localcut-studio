@@ -1330,7 +1330,7 @@ struct InterchangeExportRequestTests {
         let model = EditorModel()
         model.project.name = "Lifecycle Test"
         // Nonzero duration reaches both existing serializers for the request layer.
-        model.totalDuration = 1
+        model.preview.totalDuration = 1
 
         let otio = try #require(model.makeOtioExportRequest())
         #expect(otio.contentType == .localCutOtioExport)

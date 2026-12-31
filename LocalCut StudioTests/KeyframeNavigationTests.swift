@@ -53,10 +53,10 @@ struct KeyframeNavigationAvailabilityTests {
             clip.effects = [.grain(grain)]
         }
 
-        model.currentTime = 1
+        model.preview.currentTime = 1
         #expect(model.lookStrengthAtPlayhead(.grain) == 0)
 
-        model.currentTime = 8
+        model.preview.currentTime = 8
         #expect(model.lookStrengthAtPlayhead(.grain) == 0)
     }
 
@@ -86,7 +86,7 @@ struct KeyframeNavigationAvailabilityTests {
         }
 
         #expect(model.selectedClipSkinSmoothDefaultStrength == 0)
-        model.currentTime = 1
+        model.preview.currentTime = 1
         #expect(model.selectedClipSkinSmoothStrengthAtPlayhead == 0)
     }
 
@@ -112,7 +112,7 @@ struct KeyframeNavigationAvailabilityTests {
         configure(&clip)
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.totalDuration = clip.outputDuration.seconds
+        model.preview.totalDuration = clip.outputDuration.seconds
         return model
     }
 
@@ -127,29 +127,29 @@ struct KeyframeNavigationAvailabilityTests {
         let insideTolerance = frameDuration * 0.25
         let outsideTolerance = frameDuration * 0.75
 
-        model.currentTime = 1 + insideTolerance
-        let nearFirstKeyframe = model.currentTime
+        model.preview.currentTime = 1 + insideTolerance
+        let nearFirstKeyframe = model.preview.currentTime
         #expect(!hasPrevious())
         #expect(hasNext())
         seekPrevious()
-        #expect(approximatelyEqual(model.currentTime, nearFirstKeyframe))
+        #expect(approximatelyEqual(model.preview.currentTime, nearFirstKeyframe))
 
-        model.currentTime = 3 - insideTolerance
-        let nearLastKeyframe = model.currentTime
+        model.preview.currentTime = 3 - insideTolerance
+        let nearLastKeyframe = model.preview.currentTime
         #expect(hasPrevious())
         #expect(!hasNext())
         seekNext()
-        #expect(approximatelyEqual(model.currentTime, nearLastKeyframe))
+        #expect(approximatelyEqual(model.preview.currentTime, nearLastKeyframe))
 
-        model.currentTime = 1 + outsideTolerance
+        model.preview.currentTime = 1 + outsideTolerance
         #expect(hasPrevious())
         seekPrevious()
-        #expect(approximatelyEqual(model.currentTime, 1))
+        #expect(approximatelyEqual(model.preview.currentTime, 1))
 
-        model.currentTime = 3 - outsideTolerance
+        model.preview.currentTime = 3 - outsideTolerance
         #expect(hasNext())
         seekNext()
-        #expect(approximatelyEqual(model.currentTime, 3))
+        #expect(approximatelyEqual(model.preview.currentTime, 3))
     }
 
     private func time(_ seconds: Double) -> CMTime {

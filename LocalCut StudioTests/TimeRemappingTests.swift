@@ -404,7 +404,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
 
-        model.currentTime = 4.0
+        model.preview.currentTime = 4.0
         model.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips
@@ -432,7 +432,7 @@ struct TimeRemappingKeyframeRebaseTests {
         model.selectedClipID = clip.id
         let originalOutput = clip.outputDuration
 
-        model.currentTime = originalOutput.seconds * 0.5
+        model.preview.currentTime = originalOutput.seconds * 0.5
         model.splitSelectedClipAtPlayhead()
 
         let clips = model.project.videoTracks[0].clips
@@ -532,12 +532,12 @@ struct TimeRemappingKeyframeRebaseTests {
         model.project.audioTracks[0].clips = [audioClip]
         model.selectedClipID = videoClip.id
 
-        model.currentTime = 2
+        model.preview.currentTime = 2
         model.addOrUpdateSelectedClipSpeedKeyframe()
         model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 3 }
         model.history.commitCoalesced()
 
-        model.currentTime = 2
+        model.preview.currentTime = 2
         model.addOrUpdateSelectedClipSpeedKeyframe()
 
         let videoKeyframes = model.project.videoTracks[0].clips[0].speedCurve.keyframes
@@ -548,7 +548,7 @@ struct TimeRemappingKeyframeRebaseTests {
         #expect(audioKeyframes.map(\.value) == [3])
 
         let updatedVideo = model.project.videoTracks[0].clips[0]
-        model.currentTime = updatedVideo.outputOffset(forSourceOffset: trTime(2)).seconds
+        model.preview.currentTime = updatedVideo.outputOffset(forSourceOffset: trTime(2)).seconds
         model.removeSelectedClipSpeedKeyframe()
 
         #expect(model.project.videoTracks[0].clips[0].speedCurve.keyframes.isEmpty)
@@ -569,7 +569,7 @@ struct TimeRemappingKeyframeRebaseTests {
         clip.effects = [.grain(GrainEffect(amount: Keyframed(defaultValue: 0.4)))]
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.currentTime = 1.5
+        model.preview.currentTime = 1.5
 
         model.addOrUpdateLookStrengthKeyframe(.grain)
 
@@ -594,12 +594,12 @@ struct TimeRemappingKeyframeRebaseTests {
             defaultValue: 1)
         model.project.videoTracks[0].clips = [a, b]
         model.selectedClipID = b.id
-        model.totalDuration = model.project.duration.seconds
+        model.preview.totalDuration = model.project.duration.seconds
 
-        model.currentTime = 4.2
+        model.preview.currentTime = 4.2
         model.seekToNextSelectedClipSpeedKeyframe()
 
-        #expect(approx(trTime(model.currentTime), trTime(5)))
+        #expect(approx(trTime(model.preview.currentTime), trTime(5)))
     }
 
     @Test("Moving a retimed clip resolves collisions using output duration")
@@ -769,7 +769,7 @@ struct TimeRemappingKeyframeRebaseTests {
             ])
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.currentTime = 1
+        model.preview.currentTime = 1
 
         model.splitSelectedClipAtPlayhead()
 

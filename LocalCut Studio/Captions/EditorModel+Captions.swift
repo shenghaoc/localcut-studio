@@ -60,7 +60,7 @@ extension EditorModel {
     func addCaptionLine(in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
         history.perform("Add Caption Line") {
-            let start = CMTime(seconds: currentTime, preferredTimescale: 600)
+            let start = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
             let line = CaptionLine(
                 range: CMTimeRange(start: start, duration: CMTime(seconds: 2, preferredTimescale: 600)),
                 text: "New caption")
@@ -162,7 +162,7 @@ extension EditorModel {
                                        in trackID: CaptionTrack.ID) -> CMTime? {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }),
               let line = track.lines.first(where: { $0.id == lineID }) else { return nil }
-        let absolute = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let absolute = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
         guard line.range.containsTime(absolute) else { return nil }
         return CMTimeMaximum(absolute - line.range.start, .zero)
     }
@@ -271,7 +271,7 @@ extension EditorModel {
               let localTime = captionStyleLocalPlayheadTime(lineID, in: trackID),
               let previous = line.styleKeyframes?.allKeyframeTimes.last(
                 before: localTime, tolerance: keyframeTolerance, at: \.self) else { return }
-        seek(toSeconds: (line.range.start + previous).seconds)
+        preview.seek(toSeconds: (line.range.start + previous).seconds)
     }
 
     func seekToNextCaptionStyleKeyframe(_ lineID: CaptionLine.ID,
@@ -281,6 +281,6 @@ extension EditorModel {
               let localTime = captionStyleLocalPlayheadTime(lineID, in: trackID),
               let next = line.styleKeyframes?.allKeyframeTimes.first(
                 after: localTime, tolerance: keyframeTolerance, at: \.self) else { return }
-        seek(toSeconds: (line.range.start + next).seconds)
+        preview.seek(toSeconds: (line.range.start + next).seconds)
     }
 }

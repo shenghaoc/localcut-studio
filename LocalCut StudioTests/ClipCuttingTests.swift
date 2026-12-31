@@ -43,7 +43,7 @@ struct ClipCuttingTests {
     @Test("Split keeps geometry on both halves and selects the left one")
     func splitKeepsGeometry() {
         let (model, clip) = makeModel()
-        model.currentTime = 2
+        model.preview.currentTime = 2
         model.splitSelectedClipAtPlayhead()
 
         let clips = model.project.audioTracks[0].clips
@@ -90,7 +90,7 @@ struct ClipCuttingTests {
         let (model, _) = makeModel(url: url)
         let whole = try await renderLevels(model.project)
 
-        model.currentTime = position
+        model.preview.currentTime = position
         model.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 2)
         let cut = try await renderLevels(model.project)
@@ -123,7 +123,7 @@ struct ClipCuttingTests {
         let whole = try await renderLevels(model.project)
 
         model.selectedClipID = model.project.audioTracks[0].clips[position < 4 ? 0 : 1].id
-        model.currentTime = position
+        model.preview.currentTime = position
         model.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 3)
         let cut = try await renderLevels(model.project)
@@ -140,14 +140,14 @@ struct ClipCuttingTests {
         defer { try? FileManager.default.removeItem(at: url) }
         let (model, _) = makeModel(url: url)
         model.project.audioTracks[0].clips[0].volumeEnvelope = VolumeEnvelope(fadeOut: cm(2))
-        model.currentTime = 4
+        model.preview.currentTime = 4
         model.splitSelectedClipAtPlayhead()
         model.project.audioTracks[0].clips[1].volumeEnvelope.fadeIn = cm(0.5)
         let whole = try await renderLevels(model.project)
         #expect(abs(whole[Int(4.5 * 48_000)] - 0.125) < 0.01)
 
         model.selectedClipID = model.project.audioTracks[0].clips[1].id
-        model.currentTime = 4 + position
+        model.preview.currentTime = 4 + position
         model.splitSelectedClipAtPlayhead()
         #expect(model.project.audioTracks[0].clips.count == 3)
         let cut = try await renderLevels(model.project)

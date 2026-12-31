@@ -178,7 +178,7 @@ struct AutoCaptionWorkflowTests {
     func splitClip() async throws {
         let model = makeModel(.returning([]))
         await transcribeAndApply(model, Self.results)
-        model.currentTime = 5.5
+        model.preview.currentTime = 5.5
         model.splitSelectedClipAtPlayhead()
         let parts = model.project.audioTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         try #require(parts.count == 2)

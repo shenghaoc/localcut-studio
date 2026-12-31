@@ -13,7 +13,7 @@ extension EditorModel {
     func addCallout(kind: CalloutKind) {
         let defaultDuration = CMTime(seconds: 3, preferredTimescale: 600)
         let timeRange = CMTimeRange(
-            start: CMTime(seconds: currentTime, preferredTimescale: 600),
+            start: CMTime(seconds: preview.currentTime, preferredTimescale: 600),
             duration: defaultDuration)
 
         // Assign sequential step numbers for step-number callouts only.
@@ -65,7 +65,7 @@ extension EditorModel {
 
     var selectedCalloutLocalPlayheadTime: CMTime? {
         guard let callout = selectedCallout else { return nil }
-        let playhead = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let playhead = CMTime(seconds: preview.currentTime, preferredTimescale: 600)
         let calloutEnd = callout.timeRange.start + callout.timeRange.duration
         // Use exclusive end (<) matching the compositor's visibility check.
         guard playhead >= callout.timeRange.start,
@@ -182,7 +182,7 @@ extension EditorModel {
               let localTime = selectedCalloutLocalPlayheadTime,
               let previous = callout.transformKeyframes.keyframes.last(
                 before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
-        seek(toSeconds: (callout.timeRange.start + previous.time).seconds)
+        preview.seek(toSeconds: (callout.timeRange.start + previous.time).seconds)
     }
 
     @MainActor
@@ -191,7 +191,7 @@ extension EditorModel {
               let localTime = selectedCalloutLocalPlayheadTime,
               let next = callout.transformKeyframes.keyframes.first(
                 after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
-        seek(toSeconds: (callout.timeRange.start + next.time).seconds)
+        preview.seek(toSeconds: (callout.timeRange.start + next.time).seconds)
     }
 
     private var selectedCallout: CalloutClip? {

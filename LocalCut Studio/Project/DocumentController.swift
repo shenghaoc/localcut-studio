@@ -68,17 +68,15 @@ final class DocumentController {
         model.project.frameRate = 30
         model.project.workingColourSpace = .sRGB
         model.isDirty = false
-        model.totalDuration = 0
-        model.currentTime = 0
+        model.preview.totalDuration = 0
+        model.preview.currentTime = 0
         model.statusMessage = "New project."
     }
 
     func releaseSession(model: EditorModel) {
         model.sessionGeneration &+= 1
         model.projectSessionLocation = .unsaved
-        model.player.pause()
-        model.isPlaying = false
-        model.replacePreviewItem(with: nil)
+        model.preview.unload()
         for url in model.accessedURLs { url.stopAccessingSecurityScopedResource() }
         model.accessedURLs.removeAll()
         PaddedBackgroundRenderer.purgeCache()
@@ -114,7 +112,6 @@ final class DocumentController {
         model.unresolvedMedia = []
         model.unresolvedEventLogs = []
         model.history.removeAll()
-        model.cancelPreviewRebuilds()
         model.beats.reset()
         model.audioBus.teardownLive()
         model.lastBundleFingerprints = FingerprintIndex()

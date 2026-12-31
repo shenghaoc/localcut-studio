@@ -597,7 +597,7 @@ struct ReplayBufferTimelineInsertionTests {
             in: directoryURL)
 
         let model = EditorModel()
-        model.currentTime = 4
+        model.preview.currentTime = 4
 
         await model.replay.insert([
             ReplayBufferSavedClip(

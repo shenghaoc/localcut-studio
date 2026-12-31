@@ -160,9 +160,9 @@ struct ViewCommands: Commands {
             // The focused timeline handles Space with SwiftUI `onKeyPress`.
             // A bare menu key equivalent would be global in AppKit and swallow
             // spaces typed into text fields (e.g. the marker-rename popover).
-            Button(model.isPlaying ? "Pause" : "Play") { model.togglePlayPause() }
+            Button(model.preview.isPlaying ? "Pause" : "Play") { model.preview.togglePlayPause() }
                 .disabled((timelineDuration ?? 0) <= 0)
-            Button("Go to Start") { model.seek(toSeconds: 0) }
+            Button("Go to Start") { model.preview.seek(toSeconds: 0) }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 .disabled((timelineDuration ?? 0) <= 0)
         }
@@ -345,7 +345,7 @@ struct EditorView: View {
         }
         .onDisappear {
             editorRegistry.markUnavailable(model)
-            model.teardownAudioMetering()
+            model.audioBus.teardownLive()
             // The model outlives the window, which held the progress and Cancel.
             model.autoCaptions.reset()
         }
@@ -353,7 +353,7 @@ struct EditorView: View {
         .focusedSceneValue(\.localCutInterchangeExport, InterchangeExportAction { kind in
             beginInterchangeExport(kind)
         })
-        .focusedSceneValue(\.localCutTimelineDuration, model.totalDuration)
+        .focusedSceneValue(\.localCutTimelineDuration, model.preview.totalDuration)
         .fileExporter(
             isPresented: $isInterchangeExporterPresented,
             document: pendingInterchangeExport?.document,
@@ -568,7 +568,7 @@ struct EditorView: View {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
             .labelStyle(.iconOnly)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Queue an export with the default preset")
             .accessibilityLabel("Queue an export with the default preset")
         }

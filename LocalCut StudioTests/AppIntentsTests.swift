@@ -466,7 +466,7 @@ struct AppIntentsTests {
 
     @Test func exportProjectCommandPropagatesQueueFailure() async {
         let model = EditorModel()
-        model.totalDuration = 1
+        model.preview.totalDuration = 1
         let outputURL = URL(filePath: "/private/tmp/app-intents-export-failure.mov")
 
         let outcome = await model.performExportProjectCommand(
@@ -518,7 +518,7 @@ struct AppIntentsTests {
 
     @Test func exportPanelCancellationPreservesStatus() async {
         let model = EditorModel()
-        model.totalDuration = 1
+        model.preview.totalDuration = 1
         model.statusMessage = "Ready to export."
 
         let outcome = await model.performExportProjectCommand(

@@ -71,7 +71,7 @@ extension EditorModel {
         let defaultDuration = CMTime(seconds: 5, preferredTimescale: 600)
         let overlay = OverlayClip(
             sourceType: sourceType,
-            timelineStart: CMTime(seconds: currentTime, preferredTimescale: 600),
+            timelineStart: CMTime(seconds: preview.currentTime, preferredTimescale: 600),
             duration: defaultDuration)
 
         history.perform("Add Overlay") {

@@ -83,7 +83,7 @@ final class ProjectEditingService {
         let placements = TransitionLayout.placements(for: track.clips, cuts: cuts)
         let shift = placements.first(where: { $0.id == id })
             .map { clip.timelineStart - $0.effectiveStart } ?? .zero
-        let playhead = CMTime(seconds: model.currentTime, preferredTimescale: 600) + shift
+        let playhead = CMTime(seconds: model.preview.currentTime, preferredTimescale: 600) + shift
 
         guard playhead > clip.timelineStart, playhead < clip.timelineEnd else { return }
 
@@ -239,7 +239,7 @@ final class ProjectEditingService {
 
     func snapTargets(excluding clipID: Clip.ID? = nil, model: EditorModel) -> [CMTime] {
         var targets: [CMTime] = [.zero]
-        let effectivePlayhead = CMTime(seconds: model.currentTime, preferredTimescale: 600)
+        let effectivePlayhead = CMTime(seconds: model.preview.currentTime, preferredTimescale: 600)
         let cuts = TransitionLayout.cuts(videoTracks: model.project.videoTracks.map(\.clips))
         targets.append(contentsOf: TransitionLayout.authoredTimes(forEffective: effectivePlayhead, cuts: cuts))
         for track in allTracks(in: model) {
