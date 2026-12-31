@@ -120,7 +120,7 @@ final class ScreencastEventLogWriter {
         .scrollWheel,
     ]
 
-    private func record(_ event: NSEvent, from source: ScreencastEventMonitorSource) {
+    func record(_ event: NSEvent, from source: ScreencastEventMonitorSource) {
         let nowUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
         let relativeUs = nowUs - startHostTimeUs
         guard relativeUs >= 0 else { return }
@@ -158,7 +158,8 @@ final class ScreencastEventLogWriter {
             time: time,
             kind: kind,
             position: position,
-            keyCode: source == .ownAppLocal ? event.keyCode : nil,
+            // AppKit raises an exception for the key code of any other event.
+            keyCode: kind == .key ? event.keyCode : nil,
             modifierFlagsRaw: source == .ownAppLocal ? event.modifierFlags.rawValue : nil,
             keyPhase: keyPhase))
     }
