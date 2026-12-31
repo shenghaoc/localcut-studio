@@ -152,6 +152,10 @@ public enum KeystrokeOverlayGenerator: Sendable {
         case 0x2F: return "."
         case 0x32: return "`"
         case 0x1B: return "-"
+        case 0x18: return "="
+        case 0x21: return "["
+        case 0x1E: return "]"
+        case 0x29: return ";"
         case 0x39: return "\u{21EA}" // Caps Lock
         case 0x41: return "."
         case 0x43: return "*"

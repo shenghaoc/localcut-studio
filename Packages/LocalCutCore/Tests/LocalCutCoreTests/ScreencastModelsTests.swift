@@ -416,19 +416,12 @@ struct KeystrokeOverlayGeneratorTests {
         #expect(clip.events.map(\.displayText) == ["B"])
     }
 
-    @Test("Minus key maps to correct character")
-    func minusKeyMapsCorrectly() throws {
-        let events = [
-            ScreencastEvent(
-                time: CMTime(seconds: 6, preferredTimescale: 600),
-                kind: .key,
-                keyCode: 0x1B,
-                modifierFlagsRaw: 0,
-                keyPhase: .down),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
-
-        #expect(clip.events.map(\.displayText) == ["-"])
+    @Test("Punctuation keys show their character", arguments: [
+        (0x1B as UInt16, "-"), (0x18, "="), (0x21, "["), (0x1E, "]"), (0x29, ";")])
+    func punctuation(keyCode: UInt16, text: String) throws {
+        let log = ScreencastEventLog(sessionID: UUID(), events: [
+            ScreencastEvent(time: .zero, kind: .key, keyCode: keyCode, modifierFlagsRaw: 0, keyPhase: .down),
+        ])
+        #expect(KeystrokeOverlayGenerator.generate(from: log)?.events.map(\.displayText) == [text])
     }
 }
