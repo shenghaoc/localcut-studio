@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 // LocalCutCore holds the models and algorithms. LocalCutPlatform holds the
@@ -18,7 +18,7 @@ let package = Package(
         .package(url: "https://github.com/airbnb/lottie-ios.git", exact: "4.6.1"),
     ],
     targets: [
-        .target(name: "LocalCutCore"),
+        .target(name: "LocalCutCore", swiftSettings: [.strictMemorySafety()]),
         .testTarget(name: "LocalCutCoreTests", dependencies: ["LocalCutCore"]),
         .target(
             name: "LocalCutPlatform",

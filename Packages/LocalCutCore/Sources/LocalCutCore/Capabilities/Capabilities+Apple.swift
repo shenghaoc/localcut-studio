@@ -19,7 +19,8 @@ extension Capabilities {
     /// records. ProRes and JPEG rows do not count.
     static func probeHardwareVideoEncoder() -> Bool {
         var listRef: CFArray?
-        guard VTCopyVideoEncoderList(nil, &listRef) == noErr,
+        // Safe: `listRef` outlives the call that fills it.
+        guard unsafe VTCopyVideoEncoderList(nil, &listRef) == noErr,
               let list = listRef as? [[String: Any]] else { return false }
         let codecs = [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC]
         return list.contains { encoder in
@@ -35,11 +36,13 @@ private enum AppleCapabilityProbe {
     static let current = Capabilities.probe()
 }
 
+// Safe: each call passes the size of the variable it fills.
+
 private func sysctlString(_ name: String) -> String? {
     var size = 0
-    guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+    guard unsafe sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
     var buffer = [UInt8](repeating: 0, count: size)
-    guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+    guard unsafe sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
     if let nul = buffer.firstIndex(of: 0) {
         buffer.removeSubrange(nul...)
     }
@@ -49,6 +52,6 @@ private func sysctlString(_ name: String) -> String? {
 private func sysctlUInt64(_ name: String) -> UInt64? {
     var value: UInt64 = 0
     var size = MemoryLayout<UInt64>.size
-    guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+    guard unsafe sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
     return value
 }
