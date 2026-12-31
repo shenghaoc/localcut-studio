@@ -631,6 +631,15 @@ private func serializeEffects(_ effects: [Effect]) -> [[String: Any]] {
             ]
             dict["backgroundClipID"] = matte.backgroundClipID?.uuidString
             return dict
+        case .faceBeauty(let beauty):
+            return [
+                "type": "faceBeauty",
+                "jaw": serializeKeyframedFloat(beauty.jaw),
+                "eyes": serializeKeyframedFloat(beauty.eyes),
+                "nose": serializeKeyframedFloat(beauty.nose),
+                "mouth": serializeKeyframedFloat(beauty.mouth),
+                "smoothsOnlyFaces": beauty.smoothsOnlyFaces,
+            ] as [String: Any]
         }
     }
 }

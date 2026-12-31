@@ -102,6 +102,11 @@ extension Array where Element == Effect {
             case .vignette(var vignette):
                 vignette.amount = transform(vignette.amount)
                 return .vignette(vignette)
+            case .faceBeauty(var beauty):
+                for feature in FaceBeautyEffect.Feature.allCases {
+                    beauty[feature] = transform(beauty[feature])
+                }
+                return .faceBeauty(beauty)
             case .colourGrade, .lut, .portraitMatte:
                 return effect
             }

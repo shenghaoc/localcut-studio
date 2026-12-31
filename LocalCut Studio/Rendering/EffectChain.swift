@@ -22,7 +22,8 @@ extension EffectCompositor {
                                        effects: [Effect],
                                        at time: CMTime = .zero,
                                        grainCadenceTime: CMTime? = nil,
-                                       frameRate: Double = 24) -> CIImage {
+                                       frameRate: Double = 24,
+                                       faceMask: CIImage? = nil) -> CIImage {
         var result = image
         // Render in canonical pipeline order (colour/LUT → skin → looks) so the
         // output is independent of the order the inspector controls were used.
@@ -35,7 +36,7 @@ extension EffectCompositor {
                 // decides when to try again.
                 result = applyLUT(result, bookmarkData: data) ?? result
             case .skinSmooth(let params):
-                result = applySkinSmooth(result, params: params, at: time) ?? result
+                result = applySkinSmooth(result, params: params, at: time, faceMask: faceMask) ?? result
             case .halation(let params):
                 result = applyHalation(result, params: params, at: time)
             case .vignette(let params):
@@ -44,8 +45,9 @@ extension EffectCompositor {
                 result = applyGrain(result, params: params, at: time,
                                     cadenceTime: grainCadenceTime ?? time,
                                     frameRate: frameRate)
-            case .portraitMatte:
-                // Needs the frame's mask; the compositor applies it to the upright picture.
+            case .portraitMatte, .faceBeauty:
+                // These need what Vision found; the compositor applies them to
+                // the upright picture.
                 break
             }
         }

@@ -8,19 +8,6 @@ extension EffectCompositor {
     /// The blur at full strength, for a picture that is 1080 pixels high.
     private nonisolated static let largestMatteBlur: CGFloat = 60
 
-    /// The masks of every layer that needs one, by track.
-    nonisolated func personMasks(for units: [RenderUnit],
-                                 request: AVAsynchronousVideoCompositionRequest) async throws -> [CMPersistentTrackID: CIImage] {
-        var masks: [CMPersistentTrackID: CIImage] = [:]
-        for layer in units.flatMap(\.layers) {
-            guard let matte = layer.effects.portraitMatte,
-                  let frame = request.sourceReadOnlyPixelBuffer(byTrackID: layer.trackID) else { continue }
-            masks[layer.trackID] = try await PersonMatte.mask(
-                for: frame, orientation: PersonMatte.orientation(of: layer.transform), quality: matte.quality)
-        }
-        return masks
-    }
-
     /// Applies a matte to an upright picture that is already in its place on the
     /// canvas. `mask` covers the same picture at another size.
     nonisolated func applyMatte(_ matte: PortraitMatteEffect, mask: CIImage, to image: CIImage) -> CIImage {
