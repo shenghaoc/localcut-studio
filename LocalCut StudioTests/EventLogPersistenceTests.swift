@@ -23,12 +23,12 @@ struct EventLogPersistenceTests {
                 CaptionLine(range: CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)), text: text),
             ])]
             let url = directory.appending(path: name)
-            await model.saveAs(url: url)
-            #expect(!model.isDirty)
+            await model.document.saveAs(url: url)
+            #expect(!model.document.isDirty)
             #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(url))
 
             let reopened = EditorModel()
-            #expect(await reopened.open(url: url))
+            #expect(await reopened.document.open(url: url))
             #expect(reopened.project.captionTracks.first?.lines.first?.text == text)
         }
     }
@@ -39,11 +39,11 @@ struct EventLogPersistenceTests {
         try await withTemporaryDirectory { directory in
             let store = EventLogStore(directory: directory.appending(path: "store"))
             let model = EditorModel()
-            model.documentController.flatEventLogStore = store
+            model.document.flatEventLogStore = store
             let logs = [eventLog(keys: 500), eventLog()]
             model.project.screencastEventLogs = logs
             let url = directory.appending(path: name)
-            await model.saveAs(url: url)
+            await model.document.saveAs(url: url)
 
             let isBundle = url.pathExtension == "lcbundle"
             let json = isBundle ? url.appending(path: ProjectBundleLayout.projectJSON) : url
@@ -51,10 +51,10 @@ struct EventLogPersistenceTests {
             #expect(FileManager.default.fileExists(atPath: store.directory.path) == !isBundle)
 
             let reopened = EditorModel()
-            reopened.documentController.flatEventLogStore = store
-            #expect(await reopened.open(url: url))
+            reopened.document.flatEventLogStore = store
+            #expect(await reopened.document.open(url: url))
             #expect(reopened.project.screencastEventLogs == logs)
-            #expect(!reopened.isDirty)
+            #expect(!reopened.document.isDirty)
         }
     }
 
@@ -62,16 +62,16 @@ struct EventLogPersistenceTests {
     func convertCarriesEventLogs() async throws {
         try await withTemporaryDirectory { directory in
             let model = EditorModel()
-            model.documentController.flatEventLogStore = EventLogStore(directory: directory.appending(path: "store"))
+            model.document.flatEventLogStore = EventLogStore(directory: directory.appending(path: "store"))
             let log = eventLog()
             model.project.screencastEventLogs = [log]
-            await model.saveAs(url: directory.appending(path: "A.lcstudio"))
+            await model.document.saveAs(url: directory.appending(path: "A.lcstudio"))
             let bundle = directory.appending(path: "A.lcbundle")
-            await model.convertToBundle(to: bundle)
+            await model.document.convertToBundle(to: bundle)
 
             // Reads with the default store: the package has to be self-contained.
             let reopened = EditorModel()
-            #expect(await reopened.open(url: bundle))
+            #expect(await reopened.document.open(url: bundle))
             #expect(reopened.project.screencastEventLogs == [log])
         }
     }
@@ -83,22 +83,22 @@ struct EventLogPersistenceTests {
             let log = eventLog()
             model.project.screencastEventLogs = [log]
             let bundle = directory.appending(path: "A.lcbundle")
-            await model.saveAs(url: bundle)
+            await model.document.saveAs(url: bundle)
             let ref = try #require(try ProjectBundle.read(url: bundle).document.eventLogs.first)
             let file = bundle.appending(path: "events/\(try #require(ref.fileName))")
             let original = try Data(contentsOf: file)
             try Data("damaged".utf8).write(to: file)
 
             let reopened = EditorModel()
-            #expect(await reopened.open(url: bundle))
+            #expect(await reopened.document.open(url: bundle))
             #expect(reopened.project.screencastEventLogs.isEmpty)
             #expect(reopened.statusMessage.contains("event log"))
-            await reopened.save()
+            await reopened.document.save()
             try #expect(ProjectBundle.read(url: bundle).document.eventLogs == [ref])
 
             // Once the file is back, so is the log.
             try original.write(to: file)
-            #expect(await reopened.open(url: bundle))
+            #expect(await reopened.document.open(url: bundle))
             #expect(reopened.project.screencastEventLogs == [log])
         }
     }
@@ -109,13 +109,13 @@ struct EventLogPersistenceTests {
             let model = EditorModel()
             model.project.screencastEventLogs = [eventLog()]
             let bundle = directory.appending(path: "A.lcbundle")
-            await model.saveAs(url: bundle)
+            await model.document.saveAs(url: bundle)
             let events = bundle.appending(path: "events")
             try Data("mine".utf8).write(to: events.appending(path: "notes.json"))
 
             model.project.screencastEventLogs = []
-            model.markDirty()
-            await model.save()
+            model.document.markDirty()
+            await model.document.save()
             try #expect(FileManager.default.contentsOfDirectory(atPath: events.path) == ["notes.json"])
         }
     }
@@ -126,15 +126,15 @@ struct EventLogPersistenceTests {
             let model = EditorModel()
             model.project.screencastEventLogs = [eventLog()]
             let bundle = directory.appending(path: "A.lcbundle")
-            await model.saveAs(url: bundle)
+            await model.document.saveAs(url: bundle)
             let events = bundle.appending(path: "events")
             try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: events.path)
             defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: events.path) }
 
             model.project.screencastEventLogs = []
-            model.markDirty()
-            await model.save()
-            #expect(!model.isDirty)
+            model.document.markDirty()
+            await model.document.save()
+            #expect(!model.document.isDirty)
             #expect(model.statusMessage.contains("could not be deleted"))
         }
     }
@@ -159,7 +159,7 @@ struct EventLogPersistenceTests {
         let model = EditorModel()
         model.project.screencastEventLogs = [eventLog()]
         let bundle = directory.appending(path: "A.lcbundle")
-        await model.saveAs(url: bundle)
+        await model.document.saveAs(url: bundle)
         let events = bundle.appending(path: "events", directoryHint: .notDirectory)
         let outside = directory.appending(path: "outside")
         try FileManager.default.moveItem(at: events, to: outside)
@@ -186,23 +186,23 @@ struct EventLogPersistenceTests {
             let refs = try ProjectBundle.read(url: bundle).document.eventLogs
 
             let model = EditorModel()
-            #expect(await model.open(url: bundle))
+            #expect(await model.document.open(url: bundle))
             #expect(model.project.screencastEventLogs.isEmpty)
             #expect(model.statusMessage.contains("1 recording event log(s) could not be read"))
             try #expect(isLink(events))
 
             let logs = hasNewLog ? [eventLog()] : []
             model.project.screencastEventLogs = logs
-            model.markDirty()
-            await model.save()
-            #expect(!model.isDirty)
+            model.document.markDirty()
+            await model.document.save()
+            #expect(!model.document.isDirty)
             try #expect(!isLink(events))
             try #expect(contents(of: events).count == logs.count)
             try #expect(contents(of: outside) == before)
             try #expect(FileManager.default.contentsOfDirectory(atPath: bundle.path).allSatisfy { !$0.contains("link-") })
 
             let reopened = EditorModel()
-            #expect(await reopened.open(url: bundle))
+            #expect(await reopened.document.open(url: bundle))
             #expect(reopened.project.screencastEventLogs == logs)
             #expect(reopened.statusMessage.contains("1 recording event log(s) could not be read"))
             try #expect(ProjectBundle.read(url: bundle).document.eventLogs.suffix(1) == refs)
@@ -216,14 +216,14 @@ struct EventLogPersistenceTests {
             let before = try contents(of: outside)
             let json = try Data(contentsOf: bundle.appending(path: ProjectBundleLayout.projectJSON))
             let model = EditorModel()
-            #expect(await model.open(url: bundle))
+            #expect(await model.document.open(url: bundle))
             model.project.screencastEventLogs = [eventLog()]
-            model.markDirty()
+            model.document.markDirty()
 
             try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: bundle.path)
             defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: bundle.path) }
-            await model.save()
-            #expect(model.isDirty)
+            await model.document.save()
+            #expect(model.document.isDirty)
             #expect(model.statusMessage.contains("Save failed"))
             #expect(model.statusMessage.contains("can't be replaced"))
             try #expect(isLink(events))
@@ -236,10 +236,11 @@ struct EventLogPersistenceTests {
     func leadingWhiteSpace() async throws {
         try await withTemporaryDirectory { directory in
             let url = directory.appending(path: "A.lcstudio")
-            await EditorModel().saveAs(url: url)
+            let model = EditorModel()
+            await model.document.saveAs(url: url)
             try (Data(repeating: 0x20, count: 4096) + Data(contentsOf: url)).write(to: url)
             #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(url))
-            #expect(await EditorModel().open(url: url))
+            #expect(await model.document.open(url: url))
         }
     }
 
@@ -249,12 +250,12 @@ struct EventLogPersistenceTests {
             let blocker = directory.appending(path: "not-a-folder")
             try Data().write(to: blocker)
             let model = EditorModel()
-            model.documentController.flatEventLogStore = EventLogStore(directory: blocker)
+            model.document.flatEventLogStore = EventLogStore(directory: blocker)
             model.project.screencastEventLogs = [eventLog()]
-            model.markDirty()
+            model.document.markDirty()
             let url = directory.appending(path: "A.lcstudio")
-            await model.saveAs(url: url)
-            #expect(model.isDirty)
+            await model.document.saveAs(url: url)
+            #expect(model.document.isDirty)
             #expect(model.statusMessage.contains("Save failed"))
             #expect(!FileManager.default.fileExists(atPath: url.path))
         }

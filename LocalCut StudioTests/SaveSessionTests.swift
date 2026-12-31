@@ -11,7 +11,7 @@ final class SaveGate {
     private var held: CheckedContinuation<Void, Never>?
 
     init(_ model: EditorModel) {
-        controller = model.documentController
+        controller = model.document
         controller.didCaptureSave = { [weak self] in
             await withCheckedContinuation { self?.held = $0 }
         }
@@ -43,16 +43,16 @@ struct SaveSessionTests {
         let flat = directory.appending(path: "A.lcstudio")
         let bundle = directory.appending(path: "A.lcbundle")
         if operation == .save || operation == .convert {
-            await model.saveAs(url: flat)
+            await model.document.saveAs(url: flat)
             model.addMarkerAtPlayhead()
         }
         let gate = SaveGate(model)
         let task = Task {
             switch operation {
-            case .saveAsFlat: await model.saveAs(url: flat)
-            case .saveAsBundle: await model.saveAs(url: bundle)
-            case .save: await model.save()
-            case .convert: await model.convertToBundle(to: bundle)
+            case .saveAsFlat: await model.document.saveAs(url: flat)
+            case .saveAsBundle: await model.document.saveAs(url: bundle)
+            case .save: await model.document.save()
+            case .convert: await model.document.convertToBundle(to: bundle)
             }
         }
         await gate.waitUntilHeld()
@@ -65,20 +65,20 @@ struct SaveSessionTests {
         try await withTemporaryDirectory { directory in
             let model = EditorModel()
             model.project.markers = [TimelineMarker(time: .zero, name: "first project")]
-            model.markDirty()
+            model.document.markDirty()
             let (task, url, gate) = await start(operation, model, in: directory)
 
-            model.newDocument()
+            model.document.newDocument()
             model.addMarkerAtPlayhead()
             gate.release()
             await task.value
 
-            #expect(model.projectSessionLocation == .unsaved)
-            #expect(model.isDirty)
+            #expect(model.document.location == .unsaved)
+            #expect(model.document.isDirty)
             #expect(model.project.name == "Untitled")
             #expect(model.project.markers.count == 1)
-            #expect(model.bundleAccessURL == nil)
-            #expect(model.lastBundleFingerprints == FingerprintIndex())
+            #expect(model.document.bundleAccessURL == nil)
+            #expect(model.document.bundleFingerprints == FingerprintIndex())
 
             let json = url.pathExtension == "lcbundle"
                 ? url.appending(path: ProjectBundleLayout.projectJSON) : url
@@ -92,10 +92,10 @@ struct SaveSessionTests {
             let model = EditorModel()
             let (first, _, gate) = await start(.saveAsFlat, model, in: directory)
             let second = directory.appending(path: "B.lcstudio")
-            let waiting = Task { await model.saveAs(url: second) }
+            let waiting = Task { await model.document.saveAs(url: second) }
             // Queued behind the first save, which is still held.
-            while model.documentController.writeCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
-            model.newDocument()
+            while model.document.writeCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
+            model.document.newDocument()
             gate.release()
             await first.value
             await waiting.value
@@ -110,19 +110,19 @@ struct SaveSessionTests {
         try await withTemporaryDirectory { directory in
             let url = directory.appending(path: name)
             let model = EditorModel()
-            await model.saveAs(url: url)
+            await model.document.saveAs(url: url)
             model.addMarkerAtPlayhead()
             let gate = SaveGate(model)
-            let save = Task { await model.save() }
+            let save = Task { await model.document.save() }
             await gate.waitUntilHeld()
-            let open = Task { await model.open(url: url) }
+            let open = Task { await model.document.open(url: url) }
             // Long enough to read the old file, if opening did not wait.
             try await Task.sleep(for: .milliseconds(200))
             gate.release()
             await save.value
             #expect(await open.value)
             #expect(model.project.markers.count == 1)
-            #expect(!model.isDirty)
+            #expect(!model.document.isDirty)
         }
     }
 
@@ -130,11 +130,12 @@ struct SaveSessionTests {
     func recordingStartsDuringSave() async throws {
         try await withTemporaryDirectory { directory in
             let other = directory.appending(path: "Other.lcstudio")
-            await EditorModel().saveAs(url: other)
+            let otherModel = EditorModel()
+            await otherModel.document.saveAs(url: other)
             let model = EditorModel()
             model.addMarkerAtPlayhead()
             let (save, _, gate) = await start(.saveAsFlat, model, in: directory)
-            let open = Task { await model.open(url: other) }
+            let open = Task { await model.document.open(url: other) }
             let new = Task { await model.performNewProjectCommand() }
             await Task.yield()
             model.recorder.isStarting = true
@@ -157,8 +158,8 @@ struct SaveSessionTests {
             gate.release()
             await task.value
 
-            #expect(model.documentURL == url)
-            #expect(model.isDirty)
+            #expect(model.document.url == url)
+            #expect(model.document.isDirty)
         }
     }
 
@@ -168,19 +169,19 @@ struct SaveSessionTests {
             let first = directory.appending(path: "A.lcstudio")
             let second = directory.appending(path: "B.lcstudio")
             let model = EditorModel()
-            await model.saveAs(url: first)
+            await model.document.saveAs(url: first)
             let untouched = try Data(contentsOf: first)
 
-            let saveAs = Task { await model.saveAs(url: second) }
-            while !model.documentController.hasPendingWrite { await Task.yield() }
+            let saveAs = Task { await model.document.saveAs(url: second) }
+            while !model.document.hasPendingWrite { await Task.yield() }
             model.addMarkerAtPlayhead()
-            await model.save()
+            await model.document.save()
             await saveAs.value
 
             try #expect(Data(contentsOf: first) == untouched)
             try #expect(ProjectDocument(data: Data(contentsOf: second)).markers.count == 1)
-            #expect(model.documentURL == second)
-            #expect(!model.isDirty)
+            #expect(model.document.url == second)
+            #expect(!model.document.isDirty)
         }
     }
 
@@ -188,17 +189,18 @@ struct SaveSessionTests {
     func openWaitsForSave() async throws {
         try await withTemporaryDirectory { directory in
             let other = directory.appending(path: "Other.lcstudio")
-            await EditorModel().saveAs(url: other)
+            let otherModel = EditorModel()
+            await otherModel.document.saveAs(url: other)
             let model = EditorModel()
             model.addMarkerAtPlayhead()
             let target = directory.appending(path: "Mine.lcbundle")
-            let save = Task { await model.saveAs(url: target) }
-            while !model.documentController.hasPendingWrite { await Task.yield() }
+            let save = Task { await model.document.saveAs(url: target) }
+            while !model.document.hasPendingWrite { await Task.yield() }
 
-            #expect(await model.open(url: other))
+            #expect(await model.document.open(url: other))
             await save.value
 
-            #expect(model.documentURL == other)
+            #expect(model.document.url == other)
             try #expect(ProjectBundle.read(url: target).document.markers.count == 1)
         }
     }
@@ -209,13 +211,13 @@ struct SaveSessionTests {
             let model = EditorModel()
             let missing = directory.appending(path: "missing/A.lcstudio")
             let gate = SaveGate(model)
-            let save = Task { await model.saveAs(url: missing) }
+            let save = Task { await model.document.saveAs(url: missing) }
             await gate.waitUntilHeld()
-            model.newDocument()
+            model.document.newDocument()
             gate.release()
             await save.value
             #expect(model.statusMessage.contains("Save of A.lcstudio failed"))
-            #expect(model.projectSessionLocation == .unsaved)
+            #expect(model.document.location == .unsaved)
         }
     }
 }

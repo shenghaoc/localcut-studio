@@ -144,7 +144,7 @@ extension EditorModel {
             storeScreencastEventLog(log)
             autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log)
-            markDirty()
+            document.markDirty()
             statusMessage = autoZoomProposals.isEmpty
                 ? "Imported event log; no auto-zoom proposals found."
                 : "Imported event log; \(autoZoomProposals.count) auto-zoom proposals available."

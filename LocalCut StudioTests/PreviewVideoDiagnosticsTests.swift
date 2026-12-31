@@ -189,7 +189,7 @@ struct PreviewVideoDiagnosticsTests {
         #expect(model.preview.player.currentItem != nil)
         #expect(model.preview.totalDuration > 0)
 
-        model.documentController.newDocument(model: model)
+        model.document.newDocument()
 
         #expect(!model.preview.hasItem)
         #expect(model.preview.player.currentItem == nil)

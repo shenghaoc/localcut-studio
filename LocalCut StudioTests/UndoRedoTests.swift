@@ -87,7 +87,7 @@ struct UndoRedoTests {
         model.deleteSelectedClip()
         #expect(videoClips(model).isEmpty)
         #expect(model.history.canUndo)
-        #expect(model.isDirty)
+        #expect(model.document.isDirty)
 
         model.history.undo()
         #expect(videoClips(model).count == 1)
@@ -110,7 +110,7 @@ struct UndoRedoTests {
         #expect(videoClips(model).isEmpty)
         #expect(model.selectedMediaID == nil)
         #expect(model.selectedClipID == nil)
-        #expect(model.isDirty)
+        #expect(model.document.isDirty)
         #expect(model.history.canUndo)
 
         model.history.undo()
@@ -130,15 +130,15 @@ struct UndoRedoTests {
         let first = MediaItem(url: url)
         let second = MediaItem(url: url)
         model.project.mediaItems.append(contentsOf: [first, second])
-        model.accessedURLs.insert(url)
+        model.document.accessedURLs.insert(url)
 
         model.removeMedia(itemID: first.id)
         #expect(model.project.mediaItems.map(\.id) == [second.id])
-        #expect(model.accessedURLs.contains(url))
+        #expect(model.document.accessedURLs.contains(url))
 
         model.removeMedia(itemID: second.id)
         #expect(model.project.mediaItems.isEmpty)
-        #expect(!model.accessedURLs.contains(url))
+        #expect(!model.document.accessedURLs.contains(url))
     }
 
     @Test("Undo removes regular tracks added by a single action")
@@ -258,20 +258,20 @@ struct UndoRedoTests {
     @Test("A no-op coalesced gesture leaves the document clean; a real one dirties it")
     func noOpCoalescedGestureNotDirty() {
         let (model, clipID) = makeModel()
-        #expect(!model.isDirty)
+        #expect(!model.document.isDirty)
 
         // Right-trim to the clip's existing end: clamps to no net change.
         model.trimClip(id: clipID, edge: .right, to: time(10))
         model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(10))
-        #expect(!model.isDirty)        // no change → not dirty
+        #expect(!model.document.isDirty)        // no change → not dirty
         #expect(!model.history.canUndo)        // and no undo step registered
 
         // A gesture that actually changes the clip does dirty the document.
         model.trimClip(id: clipID, edge: .right, to: time(6))
         model.history.commitCoalesced()
         #expect(videoClips(model)[0].duration == time(6))
-        #expect(model.isDirty)
+        #expect(model.document.isDirty)
         #expect(model.history.canUndo)
     }
 
@@ -307,17 +307,17 @@ struct UndoRedoTests {
             id: UUID(), displayName: "Missing", bookmark: Data([0x01]),
             duration: CMTimeCode(time(5)), naturalWidth: 1920, naturalHeight: 1080,
             preferredTransform: TransformCode(.identity), hasVideo: true, hasAudio: false)
-        model.unresolvedMedia = [ref]
+        model.document.unresolvedMedia = [ref]
         model.selectedClipID = clipID
 
         // The delete's `before` snapshot must capture the relink queue...
         model.deleteSelectedClip()
-        #expect(model.unresolvedMedia == [ref])
+        #expect(model.document.unresolvedMedia == [ref])
 
         // ...so that undoing a later, unrelated change can never silently drop it.
-        model.unresolvedMedia = []
+        model.document.unresolvedMedia = []
         model.history.undo()
-        #expect(model.unresolvedMedia == [ref])
+        #expect(model.document.unresolvedMedia == [ref])
         #expect(videoClips(model).count == 1)
     }
 

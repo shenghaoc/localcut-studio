@@ -66,7 +66,7 @@ enum ProgramLanding: Sendable {
             } else {
                 audioTracks.append(track)
             }
-            model.retainAccess(fileURL, didStart: didAccess)
+            model.document.retainAccess(fileURL, didStart: didAccess)
         }
 
         // Build layout track from scene-switch records.

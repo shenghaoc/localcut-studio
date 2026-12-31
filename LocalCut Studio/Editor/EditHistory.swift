@@ -64,7 +64,7 @@ final class EditHistory {
         let after = editor.captureState()
         guard before != after else { return }
         registerSwap(name: name, before: before, after: after)
-        editor.markDirty()
+        editor.document.markDirty()
     }
 
     /// Registers undo for an asynchronous mutation whose `before` snapshot was
@@ -106,10 +106,10 @@ final class EditHistory {
             commitCoalesced()
         }
         if gesture == nil {
-            gesture = Gesture(name: name, target: target, before: editor.captureState(), wasDirty: editor.isDirty)
+            gesture = Gesture(name: name, target: target, before: editor.captureState(), wasDirty: editor.document.isDirty)
         }
         mutate()
-        editor.markDirty()
+        editor.document.markDirty()
         switch mode {
         case .immediate: editor.scheduleRebuild()
         case .debounced: editor.preview.rebuildDebounced()
@@ -143,7 +143,7 @@ final class EditHistory {
             // bound, or a value dragged back to its start); undo the speculative
             // per-tick dirtying so a no-op edit doesn't show the edited dot or
             // trigger a save prompt.
-            editor.isDirty = gesture.wasDirty
+            editor.document.isDirty = gesture.wasDirty
             return
         }
         registerSwap(name: gesture.name, before: gesture.before, after: after)
@@ -168,7 +168,7 @@ final class EditHistory {
                 if let beforeRecording {
                     editor.take.restore(beforeRecording)
                 }
-                editor.markDirty()
+                editor.document.markDirty()
                 editor.history.registerSwap(
                     name: name,
                     before: after,

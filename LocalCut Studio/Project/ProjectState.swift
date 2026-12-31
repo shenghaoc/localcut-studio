@@ -4,8 +4,6 @@ import CoreGraphics
 import AppKit
 import LocalCutCore
 
-// MARK: - Undo snapshot
-
 /// A lightweight, in-memory snapshot of the editable arrangement. Undo/redo swap
 /// whole snapshots rather than threading inverse operations through every edit,
 /// so one user action maps to exactly one undo step even when many helpers run.
@@ -108,16 +106,13 @@ struct ProjectState: Equatable, Sendable {
     }
 }
 
-// MARK: - Undo / redo
-
 extension EditorModel {
-
     /// Captures the current arrangement for undo.
     func captureState() -> ProjectState {
         ProjectState(
             name: project.name,
             media: project.mediaItems,
-            unresolvedMedia: unresolvedMedia,
+            unresolvedMedia: document.unresolvedMedia,
             aspect: project.aspect,
             renderSize: project.renderSize,
             frameRate: project.frameRate,
@@ -163,7 +158,7 @@ extension EditorModel {
     func applyState(_ state: ProjectState) {
         project.name = state.name
         project.mediaItems = state.media
-        unresolvedMedia = state.unresolvedMedia
+        document.unresolvedMedia = state.unresolvedMedia
         project.aspect = state.aspect
         let renderSizeChanged = project.renderSize != state.renderSize
         project.renderSize = state.renderSize
@@ -238,7 +233,7 @@ extension EditorModel {
         selectedCalloutID = state.selectedCalloutID
         rebuildClipIndex()
         restoreLUTDisplayNames(state.lutDisplayNames)
-        reconcileAccessedURLs()
+        document.reconcileAccess()
     }
 
     private func restoredTracks(from snapshots: [ProjectState.TrackClips],
@@ -253,86 +248,5 @@ extension EditorModel {
             track.clips = snapshot.clips
             return track
         }
-    }
-
-    /// Keeps retained security-scoped access aligned with the restored media set:
-    /// releases files an undo dropped, and re-acquires files a redo brought back
-    /// (the restored items hold the same security-scoped URLs, which support
-    /// repeated start/stop), so undo neither leaks tokens nor breaks redo.
-    private func reconcileAccessedURLs() {
-        var active = Set(project.mediaItems.map(\.url))
-        for overlay in project.overlays {
-            guard let url = resolveOverlayURL(for: overlay) else { continue }
-            active.insert(url)
-        }
-        for url in accessedURLs.subtracting(active) {
-            url.stopAccessingSecurityScopedResource()
-            accessedURLs.remove(url)
-        }
-        for url in active.subtracting(accessedURLs) where url.startAccessingSecurityScopedResource() {
-            accessedURLs.insert(url)
-        }
-    }
-
-    func markDirty() {
-        isDirty = true
-        mutationRevision &+= 1
-    }
-}
-
-// MARK: - Document lifecycle
-
-extension EditorModel {
-    /// Replaces the current project with an empty one (File ▸ New).
-    func newDocument() {
-        audio.invalidateLoudnessMeasurement()
-        documentController.newDocument(model: self)
-    }
-
-    /// Adopts ownership of a successful `startAccessingSecurityScopedResource()`
-    /// on `bundleURL` for the current document session.
-    func adoptBundleAccess(_ bundleURL: URL, didStart: Bool) {
-        documentController.adoptBundleAccess(bundleURL, didStart: didStart, model: self)
-    }
-
-    /// Reads and opens either a `.lcstudio` document or a `.lcbundle` package.
-    @discardableResult
-    func open(url: URL) async -> Bool {
-        await documentController.open(url: url, model: self)
-    }
-
-    /// Saves to the current document URL, or does nothing if none is set yet.
-    func save() async {
-        await documentController.save(model: self)
-    }
-
-    /// Saves to a new location and adopts it as the document URL.
-    func saveAs(url: URL) async {
-        await documentController.saveAs(url: url, model: self)
-    }
-
-    /// Builds the document to persist, including unresolved media refs.
-    func makeDocumentForSave(forBundle: Bool = false) -> ProjectDocument {
-        documentController.makeDocumentForSave(forBundle: forBundle, model: self)
-    }
-
-    /// Prompts the user to locate the first unresolved media file and rebinds it.
-    func relinkNextMissingMedia() async {
-        await documentController.relinkNextMissingMedia(model: self)
-    }
-
-    /// Records a successful security-scoped start, keeping exactly one outstanding access per URL.
-    func retainAccess(_ url: URL, didStart: Bool) {
-        documentController.retainAccess(url, didStart: didStart, model: self)
-    }
-
-    /// Whether the current saved single-file document can be converted to a bundle.
-    var canConvertToBundle: Bool {
-        documentController.canConvertToBundle(model: self)
-    }
-
-    /// Converts the current single-file project into a `.lcbundle` package.
-    func convertToBundle(to bundleURL: URL) async {
-        await documentController.convertToBundle(to: bundleURL, model: self)
     }
 }

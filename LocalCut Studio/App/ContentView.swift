@@ -212,7 +212,7 @@ struct DocumentCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             Divider()
             Button("Convert to Bundle…") { model.requestConvertToBundle() }
-                .disabled(!model.canConvertToBundle)
+                .disabled(!model.document.canConvertToBundle)
             Divider()
             // Mirror the toolbar's primary output action so Export has a menu home
             // and a standard shortcut.
@@ -577,7 +577,7 @@ struct EditorView: View {
     @ViewBuilder
     private var statusBar: some View {
         HStack {
-            if !model.unresolvedMedia.isEmpty {
+            if !model.document.unresolvedMedia.isEmpty {
                 relinkBanner
                 Spacer()
             }
@@ -654,10 +654,10 @@ struct EditorView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text("\(model.unresolvedMedia.count) media file(s) need relinking.")
+            Text("\(model.document.unresolvedMedia.count) media file(s) need relinking.")
                 .font(.caption)
             Button("Relink…") { [weak model] in
-                Task { [weak model] in await model?.relinkNextMissingMedia() }
+                Task { [weak model] in await model?.document.relinkNextMissingMedia() }
             }
                 .controlSize(.small)
         }
@@ -784,8 +784,8 @@ struct WindowConfigurator: NSViewRepresentable {
 
         /// Mirrors the model's edited/URL state onto the window chrome.
         func sync() {
-            window?.isDocumentEdited = model.isDirty
-            window?.representedURL = model.documentURL
+            window?.isDocumentEdited = model.document.isDirty
+            window?.representedURL = model.document.url
         }
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {

@@ -36,7 +36,7 @@ extension EditorModel {
         }
     }
 
-    /// Renames a marker; routes through `performUndoable` so a Shift+M popover
+    /// Renames a marker; routes through `history.perform` so a Shift+M popover
     /// rename folds into one undo step at submit.
     func renameMarker(id: TimelineMarker.ID, to name: String) {
         guard let index = project.markers.firstIndex(where: { $0.id == id }),

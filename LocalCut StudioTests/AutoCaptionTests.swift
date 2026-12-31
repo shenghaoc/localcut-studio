@@ -317,7 +317,7 @@ struct AutoCaptionWorkflowTests {
         let model = makeModel(.returning(Self.results))
         model.autoCaptions.start()
         let task = try #require(model.autoCaptions.task)
-        model.documentController.releaseSession(model: model)
+        model.document.releaseSession()
         await task.value
         #expect(model.autoCaptions.progress == nil)
         #expect(!model.autoCaptions.isReviewPresented)

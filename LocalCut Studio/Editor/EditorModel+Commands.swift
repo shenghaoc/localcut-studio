@@ -165,7 +165,7 @@ extension EditorModel {
             guard let self else { return }
             guard !blockDocumentCommandWhileRecording() else { return }
             guard await confirmSaveIfNeeded() else { return }
-            await open(url: url)
+            await document.open(url: url)
         }
     }
 
@@ -197,7 +197,7 @@ extension EditorModel {
                 await confirmSaveIfNeeded()
             },
             resetDocument: { [self] in
-                newDocument()
+                document.newDocument()
             })
     }
 
@@ -236,7 +236,7 @@ extension EditorModel {
                 await presentProjectOpenPanel()
             },
             openProject: { [self] url in
-                await open(url: url)
+                await document.open(url: url)
             })
     }
 
@@ -350,7 +350,7 @@ extension EditorModel {
     /// only destination presentation moves out of the AppKit save panel.
     func makeOtioExportRequest() -> InterchangeExportRequest? {
         guard preview.totalDuration > 0 else { return nil }
-        let document = documentController.makeDocumentForSave(forBundle: false, model: self)
+        let document = document.makeDocument()
         // Snapshot media names before the Sendable closure.
         let mediaNames: [UUID: String] = Dictionary(
             project.mediaItems.map { ($0.id, $0.url.lastPathComponent) },
@@ -384,7 +384,7 @@ extension EditorModel {
             statusMessage = String(localized: "No video tracks to export.")
             return nil
         }
-        let document = documentController.makeDocumentForSave(forBundle: false, model: self)
+        let document = document.makeDocument()
         let options = EdlSerializationOptions(
             title: project.name,
             videoTrackIndex: trackIndex)
@@ -473,11 +473,11 @@ extension EditorModel {
             guard let self else { return }
             guard !blockDocumentCommandDuringCloseSave() else { return }
             // A first Save still running is about to give the project its URL.
-            await documentController.waitForPendingWrites()
-            if documentURL != nil {
-                await save()
+            await document.waitForPendingWrites()
+            if document.url != nil {
+                await document.save()
             } else if let url = runSavePanel() {
-                await saveAs(url: url)
+                await document.saveAs(url: url)
             }
         }
     }
@@ -487,7 +487,7 @@ extension EditorModel {
         Task { [weak self] in
             guard let self else { return }
             guard !blockDocumentCommandDuringCloseSave() else { return }
-            if let url = runSavePanel() { await saveAs(url: url) }
+            if let url = runSavePanel() { await document.saveAs(url: url) }
         }
     }
 
@@ -509,7 +509,7 @@ extension EditorModel {
     /// File ▸ Convert to Bundle… — writes a fresh `.lcbundle` alongside the
     /// existing `.lcstudio`, leaving the original untouched (R4.2 / R4.3).
     func requestConvertToBundle() {
-        guard canConvertToBundle else { return }
+        guard document.canConvertToBundle else { return }
         Task { [weak self] in
             guard let self else { return }
             guard !blockDocumentCommandDuringCloseSave() else { return }
@@ -518,13 +518,13 @@ extension EditorModel {
             panel.currentContentType = .lcStudioProjectBundle
             panel.nameFieldStringValue = "\(project.name).\(ProjectBundleLayout.fileExtension)"
             // Default the panel to the directory containing the current document.
-            if let docURL = documentURL {
+            if let docURL = document.url {
                 panel.directoryURL = docURL.deletingLastPathComponent()
             }
             panel.canCreateDirectories = true
             let response = await presentCancellablePanel(panel)
             guard response == .OK, let url = panel.url else { return }
-            await convertToBundle(to: url)
+            await document.convertToBundle(to: url)
         }
     }
 
@@ -536,13 +536,13 @@ extension EditorModel {
         guard !blockDocumentCommandDuringCloseSave() else { return false }
         // A save that is still running may make the question unnecessary, and it
         // needs this project's state until it is done.
-        await documentController.waitForPendingWrites()
+        await document.waitForPendingWrites()
         history.commitCoalesced()
-        guard isDirty else { return true }
+        guard document.isDirty else { return true }
         switch prompt(self) {
         case .save(let url):
             await saveChanges(to: url)
-            return !isDirty
+            return !document.isDirty
         case .discard:
             return true
         case .cancel:
@@ -583,9 +583,9 @@ extension EditorModel {
             statusMessage = recordingLifecycleBlockMessage(action: action)
             return .cancel
         }
-        guard !documentController.hasPendingWrite else {
+        guard !document.hasPendingWrite else {
             return .pending(Task {
-                await documentController.waitForPendingWrites()
+                await document.waitForPendingWrites()
                 switch closeDecision(for: action, prompt: prompt) {
                 case .proceed: return true
                 case .cancel: return false
@@ -594,23 +594,23 @@ extension EditorModel {
             })
         }
         history.commitCoalesced()
-        guard isDirty else { return .proceed }
+        guard document.isDirty else { return .proceed }
         switch prompt(self) {
         case .save(let url):
             statusMessage = String(localized: "Saving \(url.lastPathComponent) before \(action)…")
-            closeSaveInProgress = true
-            let revision = mutationRevision
+            document.closeSaveInProgress = true
+            let revision = document.revision
             return .pending(Task {
                 await saveChanges(to: url)
-                closeSaveInProgress = false
+                document.closeSaveInProgress = false
                 guard !hasActiveRecordingLifecycle else {
                     statusMessage = recordingLifecycleBlockMessage(action: action)
                     return false
                 }
-                if isDirty, mutationRevision != revision {
+                if document.isDirty, document.revision != revision {
                     statusMessage = String(localized: "The project changed while it was being saved. Save again before \(action).")
                 }
-                return !isDirty
+                return !document.isDirty
             })
         case .discard:
             return .proceed
@@ -620,10 +620,10 @@ extension EditorModel {
     }
 
     private func saveChanges(to url: URL) async {
-        if documentURL == nil {
-            await saveAs(url: url)
+        if document.url == nil {
+            await document.saveAs(url: url)
         } else {
-            await save()
+            await document.save()
         }
     }
 
@@ -638,7 +638,7 @@ extension EditorModel {
         alert.addButton(withTitle: "Cancel")
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            guard let url = documentURL ?? runSavePanel() else { return .cancel }
+            guard let url = document.url ?? runSavePanel() else { return .cancel }
             return .save(to: url)
         case .alertSecondButtonReturn:
             return .discard
@@ -648,7 +648,7 @@ extension EditorModel {
     }
 
     private func blockDocumentCommandDuringCloseSave() -> Bool {
-        guard closeSaveInProgress else { return false }
+        guard document.closeSaveInProgress else { return false }
         statusMessage = String(localized: "Finish saving before closing…")
         return true
     }

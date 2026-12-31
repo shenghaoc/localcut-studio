@@ -37,13 +37,13 @@ struct ProjectBundleTests {
         try await withTempDirectory("async-clean") { temporaryDirectory in
             let model = EditorModel()
             model.addMarkerAtPlayhead()
-            #expect(model.isDirty)
+            #expect(model.document.isDirty)
 
             let bundleURL = temporaryDirectory.appendingPathComponent("Saved.lcbundle")
-            await model.saveAs(url: bundleURL)
+            await model.document.saveAs(url: bundleURL)
 
-            #expect(model.documentURL == bundleURL)
-            #expect(!model.isDirty)
+            #expect(model.document.url == bundleURL)
+            #expect(!model.document.isDirty)
         }
     }
 
@@ -67,7 +67,7 @@ struct ProjectBundleTests {
     }
 
     @Test("Project session location keeps URL and storage kind inseparable")
-    func projectSessionLocationPairsURLAndStorageKind() {
+    func locationPairsURLAndStorageKind() {
         let url = URL(filePath: "/tmp/Session.lcbundle", directoryHint: .isDirectory)
         let saved = ProjectSessionLocation.saved(url: url, storageKind: .bundle)
 
@@ -94,8 +94,8 @@ struct ProjectBundleTests {
             try Data(json.utf8).write(to: metadata)
             let model = EditorModel()
 
-            #expect(await !model.open(url: url))
-            #expect(model.projectSessionLocation == .unsaved)
+            #expect(await !model.document.open(url: url))
+            #expect(model.document.location == .unsaved)
             #expect(model.statusMessage.contains("can't read the project"))
         }
     }
@@ -110,10 +110,10 @@ struct ProjectBundleTests {
             let outcome = await model.performOpenProjectCommand(
                 confirmSave: { true },
                 presentPanel: { (.OK, malformed) },
-                openProject: { url in await model.open(url: url) })
+                openProject: { url in await model.document.open(url: url) })
 
             #expect(outcome == .failed)
-            #expect(model.projectSessionLocation == .unsaved)
+            #expect(model.document.location == .unsaved)
             #expect(model.statusMessage.contains("Open failed"))
         }
     }
@@ -280,8 +280,8 @@ struct ProjectBundleTests {
             ]
             model.project.videoTracks = [track]
 
-            await model.saveAs(url: bundleURL)
-            #expect(model.documentURL == bundleURL)
+            await model.document.saveAs(url: bundleURL)
+            #expect(model.document.url == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let relative = try #require(contents.document.media.first?.bundleRelativePath)
@@ -319,8 +319,7 @@ struct ProjectBundleTests {
 
             // Verify DocumentController removes the stale sidecar when called
             // with nil data (as it does when serialization fails).
-            let controller = DocumentController()
-            let result = controller.writeProjectOtio(nil, to: bundleURL)
+            let result = DocumentController.writeProjectOtio(nil, to: bundleURL)
             #expect(!result) // Returns false on nil data.
             #expect(!FileManager.default.fileExists(atPath: otioURL.path))
         }
@@ -378,7 +377,7 @@ struct ProjectBundleTests {
             item.bookmark = Data([0xBA, 0x5E])
             model.project.mediaItems.append(item)
 
-            let document = model.makeDocumentForSave(forBundle: true)
+            let document = model.document.makeDocument(forBundle: true)
             let ref = try #require(document.media.first)
 
             #expect(ref.bundleRelativePath == nil)
@@ -407,8 +406,8 @@ struct ProjectBundleTests {
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil)
 
-            await model.saveAs(url: bundleURL)
-            #expect(model.documentURL == bundleURL)
+            await model.document.saveAs(url: bundleURL)
+            #expect(model.document.url == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let docOverlay = try #require(contents.document.overlays.first)
@@ -434,7 +433,7 @@ struct ProjectBundleTests {
         model.project.overlayBookmarks[overlay.id] = Data([0x01])
         model.project.overlayBundlePaths[overlay.id] = "assets/\(overlay.id.uuidString).gif"
 
-        let document = model.makeDocumentForSave(forBundle: false)
+        let document = model.document.makeDocument(forBundle: false)
 
         #expect(document.overlays.first?.bundleRelativePath == nil)
         #expect(document.overlays.first?.bookmark == Data([0x01]))
@@ -454,7 +453,7 @@ struct ProjectBundleTests {
                 .write(to: sourceURL, options: .atomic)
 
             let model = EditorModel()
-            model.projectSessionLocation = .saved(url: bundleURL, storageKind: .bundle)
+            model.document.location = .saved(url: bundleURL, storageKind: .bundle)
             model.project.overlays = [
                 OverlayClip(
                     id: overlayID,
@@ -464,7 +463,7 @@ struct ProjectBundleTests {
             ]
             model.project.overlayBundlePaths[overlayID] = relativePath
 
-            let document = model.makeDocumentForSave(forBundle: false)
+            let document = model.document.makeDocument(forBundle: false)
             let savedOverlay = try #require(document.overlays.first)
 
             #expect(savedOverlay.bundleRelativePath == nil)
@@ -486,7 +485,7 @@ struct ProjectBundleTests {
                 .write(to: sourceURL, options: .atomic)
 
             let model = EditorModel()
-            model.projectSessionLocation = .saved(url: bundleURL, storageKind: .bundle)
+            model.document.location = .saved(url: bundleURL, storageKind: .bundle)
             model.project.overlays = [
                 OverlayClip(
                     id: overlayID,
@@ -497,8 +496,8 @@ struct ProjectBundleTests {
             model.project.overlayBundlePaths[overlayID] = relativePath
 
             let singleFileURL = tmp.appendingPathComponent("OverlayProject.\(ProjectDocument.fileExtension)")
-            await model.saveAs(url: singleFileURL)
-            #expect(model.documentURL == singleFileURL)
+            await model.document.saveAs(url: singleFileURL)
+            #expect(model.document.url == singleFileURL)
 
             #expect(model.project.overlayBundlePaths[overlayID] == nil)
             #expect(!(model.project.overlayBookmarks[overlayID]?.isEmpty ?? true))
@@ -530,8 +529,8 @@ struct ProjectBundleTests {
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil)
 
-            await model.saveAs(url: bundleURL)
-            #expect(model.documentURL == bundleURL)
+            await model.document.saveAs(url: bundleURL)
+            #expect(model.document.url == bundleURL)
 
             let saved = try ProjectBundle.read(url: bundleURL).document
             let savedOverlay = try #require(saved.overlays.first)
@@ -566,8 +565,8 @@ struct ProjectBundleTests {
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil))
 
-            await model.saveAs(url: bundleURL)
-            #expect(model.documentURL == bundleURL)
+            await model.document.saveAs(url: bundleURL)
+            #expect(model.document.url == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let background = try #require(contents.document.paddedBackground)
@@ -595,12 +594,12 @@ struct ProjectBundleTests {
             try Data([0x89, 0x50, 0x4E, 0x47]).write(to: sourceURL, options: .atomic)
 
             let model = EditorModel()
-            model.projectSessionLocation = .saved(url: bundleURL, storageKind: .bundle)
+            model.document.location = .saved(url: bundleURL, storageKind: .bundle)
             model.project.paddedBackground = PaddedBackgroundPreset(
                 source: .image,
                 imageBundleRelativePath: relativePath)
 
-            let document = model.makeDocumentForSave(forBundle: false)
+            let document = model.document.makeDocument(forBundle: false)
             let background = try #require(document.paddedBackground)
 
             #expect(background.imageBundleRelativePath == nil)
@@ -757,14 +756,14 @@ struct ProjectBundleTests {
 
             // 1. Save as legacy single-file `.lcstudio`.
             let lcstudioURL = tmp.appendingPathComponent("Convert Sample.lcstudio")
-            await model.saveAs(url: lcstudioURL)
-            #expect(model.documentURL == lcstudioURL)
+            await model.document.saveAs(url: lcstudioURL)
+            #expect(model.document.url == lcstudioURL)
             let lcstudioBytesBefore = try Data(contentsOf: lcstudioURL)
 
             // 2. Convert to bundle alongside.
             let bundleURL = tmp.appendingPathComponent("Convert Sample.lcbundle")
-            await model.convertToBundle(to: bundleURL)
-            #expect(model.documentURL == bundleURL)
+            await model.document.convertToBundle(to: bundleURL)
+            #expect(model.document.url == bundleURL)
 
             // Original `.lcstudio` must be byte-identical (R4.2 — left in place).
             let lcstudioBytesAfter = try Data(contentsOf: lcstudioURL)
@@ -784,7 +783,7 @@ struct ProjectBundleTests {
 
             // 3. Reopen the bundle from scratch in a separate model.
             let reopener = EditorModel()
-            await reopener.open(url: bundleURL)
+            await reopener.document.open(url: bundleURL)
             #expect(reopener.project.videoTracks.first?.clips.count == 1)
             let restoredClip = reopener.project.videoTracks.first!.clips.first!
             #expect(restoredClip.duration == time(4))
@@ -804,7 +803,7 @@ struct ProjectBundleTests {
 
     // MARK: - P0 regression: undo/redo must not revoke the bundle's security scope
 
-    @Test("Undo's reconcileAccessedURLs leaves bundleAccessURL alone (Claude P0)")
+    @Test("Undo's reconcileAccess leaves bundleAccessURL alone (Claude P0)")
     func undoDoesNotRevokeBundleAccess() {
         let model = EditorModel()
         // Stand in for the open-bundle path: hand the model a bundle URL on
@@ -813,11 +812,11 @@ struct ProjectBundleTests {
         // kernel grant.
         let bundleURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("Sample.lcbundle")
-        model.adoptBundleAccess(bundleURL, didStart: true)
-        #expect(model.bundleAccessURL == bundleURL)
+        model.document.adoptBundleAccess(bundleURL, didStart: true)
+        #expect(model.document.bundleAccessURL == bundleURL)
 
         // A media item pointed *inside* the bundle: the per-file URL is what
-        // `reconcileAccessedURLs` compares against, and it never equals the
+        // `reconcileAccess` compares against, and it never equals the
         // bundle root, which is the exact condition that caused the original
         // bug to revoke the bundle grant on undo.
         let mediaURL = bundleURL.appendingPathComponent("assets/dummy.mov")
@@ -825,14 +824,14 @@ struct ProjectBundleTests {
         model.project.mediaItems = [media]
 
         // Drive an undoable mutation, then undo it — applyState calls
-        // `reconcileAccessedURLs` along the way.
+        // `reconcileAccess` along the way.
         model.history.perform("Edit") {
             model.project.name = "Edited"
         }
         model.history.undo()
 
-        #expect(model.bundleAccessURL == bundleURL)
-        #expect(!model.accessedURLs.contains(bundleURL))
+        #expect(model.document.bundleAccessURL == bundleURL)
+        #expect(!model.document.accessedURLs.contains(bundleURL))
     }
 
     @Test("Convert: undo of a pre-Convert edit restores the original media (Claude P1)")
@@ -852,7 +851,7 @@ struct ProjectBundleTests {
             }
 
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
-            await model.convertToBundle(to: bundleURL)
+            await model.document.convertToBundle(to: bundleURL)
 
             // The live project should now hold a *different* MediaItem instance
             // pointed at the bundled copy — Convert must replace the item, not
@@ -918,9 +917,9 @@ struct ProjectBundleTests {
                 try document.encoded().write(to: bundleURL.appendingPathComponent("project.json"))
 
                 let model = EditorModel()
-                await model.open(url: bundleURL)
+                await model.document.open(url: bundleURL)
                 #expect(model.project.mediaItems.isEmpty)
-                #expect(model.unresolvedMedia.count == 1)
+                #expect(model.document.unresolvedMedia.count == 1)
 
             case .writeBundle:
                 let bundleURL = tmp.appendingPathComponent("Hostile.lcbundle")
@@ -964,7 +963,7 @@ struct ProjectBundleTests {
                                           duration: time(1))
                 model.project.overlays = [overlay]
                 model.project.overlayBundlePaths[overlay.id] = "../escape.gif"
-                model.projectSessionLocation = .saved(url: bundleURL, storageKind: .bundle)
+                model.document.location = .saved(url: bundleURL, storageKind: .bundle)
 
                 #expect(model.resolveOverlayURL(for: overlay) == nil)
             }
@@ -1144,16 +1143,16 @@ struct ProjectBundleTests {
             try writeBundleMetadata(to: bundle, name: "Synced")
 
             let model = EditorModel()
-            await model.open(url: bundle)
-            #expect(model.documentURL == bundle)
-            #expect(model.projectStorageKind == .bundle)
+            await model.document.open(url: bundle)
+            #expect(model.document.url == bundle)
+            #expect(model.document.storageKind == .bundle)
 
             model.project.name = "Resaved Synced Project"
-            model.isDirty = true
-            await model.save()
+            model.document.isDirty = true
+            await model.document.save()
 
-            #expect(model.projectStorageKind == .bundle)
-            #expect(model.documentURL == bundle)
+            #expect(model.document.storageKind == .bundle)
+            #expect(model.document.url == bundle)
             #expect(try ProjectBundle.read(url: bundle).document.name == "Resaved Synced Project")
         }
     }
@@ -1165,16 +1164,16 @@ struct ProjectBundleTests {
             model.project.name = "Formats"
 
             let bundleURL = tmp.appendingPathComponent("Out.LCBUNDLE")
-            await model.saveAs(url: bundleURL)
-            #expect(model.projectStorageKind == .bundle)
-            #expect(model.documentURL == bundleURL)
+            await model.document.saveAs(url: bundleURL)
+            #expect(model.document.storageKind == .bundle)
+            #expect(model.document.url == bundleURL)
             #expect(FileManager.default.fileExists(
                 atPath: bundleURL.appendingPathComponent(ProjectBundleLayout.projectJSON).path))
 
             let studioURL = tmp.appendingPathComponent("Out.LCSTUDIO")
-            await model.saveAs(url: studioURL)
-            #expect(model.projectStorageKind == .singleFile)
-            #expect(model.documentURL == studioURL)
+            await model.document.saveAs(url: studioURL)
+            #expect(model.document.storageKind == .singleFile)
+            #expect(model.document.url == studioURL)
             #expect(FileManager.default.isReadableFile(atPath: studioURL.path))
         }
     }
@@ -1187,10 +1186,10 @@ struct ProjectBundleTests {
 
             let model = EditorModel()
             model.project.name = "ShouldNotWrite"
-            await model.saveAs(url: unrelated)
+            await model.document.saveAs(url: unrelated)
 
-            #expect(model.documentURL == nil)
-            #expect(model.projectStorageKind == nil)
+            #expect(model.document.url == nil)
+            #expect(model.document.storageKind == nil)
             #expect(!FileManager.default.fileExists(
                 atPath: unrelated.appendingPathComponent(ProjectBundleLayout.projectJSON).path))
             #expect(model.statusMessage.contains("Save failed"))

@@ -234,7 +234,7 @@ struct RenderQueueInspectorView: View {
 
         let snapshot = ProjectDocument(
             project: model.project,
-            queueSessionLocation: model.projectSessionLocation)
+            queueSessionLocation: model.document.location)
         let job = QueueJob(
             preset: preset,
             outputBookmark: preparedBookmark.data,

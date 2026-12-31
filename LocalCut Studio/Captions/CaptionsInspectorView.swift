@@ -99,7 +99,7 @@ struct CaptionsInspectorView: View {
             Toggle("Muted", isOn: Binding(
                 get: { track.isMuted },
                 set: { new in
-                    // Route through performUndoable so mute toggles join the
+                    // Route through history.perform so mute toggles join the
                     // undo stack alongside every other caption edit.
                     model.setCaptionTrackMuted(new, in: track.id)
                 }))

@@ -52,7 +52,7 @@ extension EditorModel {
             return
         }
 
-        let generation = sessionGeneration
+        let generation = document.generation
         let access = url.startAccessingSecurityScopedResource()
 
         guard let bookmark = try? url.bookmarkData(options: .withSecurityScope,
@@ -62,11 +62,11 @@ extension EditorModel {
             statusMessage = "Could not save access permission for \(url.lastPathComponent)."
             return
         }
-        guard sessionGeneration == generation else {
+        guard document.generation == generation else {
             if access { url.stopAccessingSecurityScopedResource() }
             return
         }
-        retainAccess(url, didStart: access)
+        document.retainAccess(url, didStart: access)
 
         let defaultDuration = CMTime(seconds: 5, preferredTimescale: 600)
         let overlay = OverlayClip(
@@ -98,7 +98,7 @@ extension EditorModel {
             }
             if let bookmark = project.overlayBookmarks[id],
                let url = resolveBookmark(bookmark) {
-                if let removed = accessedURLs.remove(url) {
+                if let removed = document.accessedURLs.remove(url) {
                     removed.stopAccessingSecurityScopedResource()
                 }
             }
@@ -234,7 +234,7 @@ extension EditorModel {
         // Try bundle-relative path first.
         if let relativePath = project.overlayBundlePaths[overlay.id],
            ProjectBundleLayout.isSafeAssetRelativePath(relativePath),
-           let bundleURL = documentURL {
+           let bundleURL = document.url {
             let url = bundleURL.appendingPathComponent(relativePath)
             if FileManager.default.fileExists(atPath: url.path) {
                 return url

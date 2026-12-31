@@ -340,7 +340,7 @@ final class BeatTools {
     }
 
     func cacheDirectoryURL() -> URL {
-        if case .saved(let documentURL, .bundle) = editor.projectSessionLocation {
+        if case .saved(let documentURL, .bundle) = editor.document.location {
             return bundleCacheDirectoryURL(for: documentURL)
         }
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first

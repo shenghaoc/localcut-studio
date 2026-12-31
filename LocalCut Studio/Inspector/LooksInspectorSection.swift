@@ -123,8 +123,8 @@ struct LooksInspectorSection: View {
                     .controlSize(.small)
                     .disabled(!model.selectedClipHasLookEffects)
                 Spacer()
-                // Reset uses performUndoable (discrete action) while slider
-                // adjustments use performCoalescedUndoable (continuous gesture).
+                // Reset uses history.perform (discrete action) while slider
+                // adjustments use performCoalesced (continuous gesture).
                 // This is intentional: reset is a one-shot action that should
                 // create a single undo step, not be coalesced with prior drags.
                 Button("Reset") { model.resetClipLooks() }

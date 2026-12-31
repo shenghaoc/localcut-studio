@@ -370,7 +370,7 @@ final class ProjectEditingService {
 
     private func releaseAccessIfUnused(for url: URL, model: EditorModel) {
         guard !model.project.mediaItems.contains(where: { $0.url == url }) else { return }
-        if model.accessedURLs.remove(url) != nil {
+        if model.document.accessedURLs.remove(url) != nil {
             url.stopAccessingSecurityScopedResource()
         }
     }

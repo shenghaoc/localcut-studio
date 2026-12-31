@@ -55,7 +55,7 @@ struct TerminationTests {
         #expect(request(dirtyModel(), answer: .discard) == .terminateNow)
         let model = dirtyModel()
         #expect(request(model, answer: .cancel) == .terminateCancel)
-        #expect(model.isDirty)
+        #expect(model.document.isDirty)
     }
 
     @Test("Save quits once the file is written")
@@ -83,7 +83,7 @@ struct TerminationTests {
             let missing = directory.appending(path: "missing/A.lcstudio")
             #expect(request(model, coordinator, replies, answer: .save(to: missing)) == .terminateLater)
             #expect(await replies.wait() == false)
-            #expect(model.isDirty)
+            #expect(model.document.isDirty)
             #expect(model.statusMessage.contains("Save failed"))
             #expect(request(model, coordinator, replies, answer: .discard) == .terminateNow)
         }
@@ -101,7 +101,7 @@ struct TerminationTests {
             model.addMarkerAtPlayhead()
             gate.release()
             #expect(await replies.wait() == false)
-            #expect(model.isDirty)
+            #expect(model.document.isDirty)
         }
     }
 
@@ -110,13 +110,13 @@ struct TerminationTests {
         try await withTemporaryDirectory { directory in
             let model = dirtyModel()
             let url = directory.appending(path: "A.lcbundle")
-            let save = Task { await model.saveAs(url: url) }
-            while !model.documentController.hasPendingWrite { await Task.yield() }
+            let save = Task { await model.document.saveAs(url: url) }
+            while !model.document.hasPendingWrite { await Task.yield() }
             let replies = Replies()
             #expect(request(model, TerminationCoordinator(), replies, answer: nil) == .terminateLater)
             #expect(await replies.wait())
             await save.value
-            #expect(!model.isDirty)
+            #expect(!model.document.isDirty)
         }
     }
 
@@ -131,7 +131,7 @@ struct TerminationTests {
                 return
             }
             #expect(await task.value)
-            #expect(!model.closeSaveInProgress)
+            #expect(!model.document.closeSaveInProgress)
         }
     }
 
@@ -139,8 +139,8 @@ struct TerminationTests {
     func confirmWaitsForRunningSave() async throws {
         try await withTemporaryDirectory { directory in
             let model = dirtyModel()
-            let save = Task { await model.saveAs(url: directory.appending(path: "A.lcbundle")) }
-            while !model.documentController.hasPendingWrite { await Task.yield() }
+            let save = Task { await model.document.saveAs(url: directory.appending(path: "A.lcbundle")) }
+            while !model.document.hasPendingWrite { await Task.yield() }
             let mayProceed = await model.confirmSaveIfNeeded { _ in
                 Issue.record("Unexpected prompt")
                 return .cancel

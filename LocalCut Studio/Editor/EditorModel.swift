@@ -39,6 +39,7 @@ final class EditorModel {
     // Each owner keeps its own state and reaches the project through the editor.
     // An owner's async method holds the editor until it returns, because only
     // the editor keeps the owner's `unowned` reference valid.
+    @ObservationIgnored private(set) lazy var document = DocumentController(editor: self)
     @ObservationIgnored private(set) lazy var history = EditHistory(editor: self)
     @ObservationIgnored private(set) lazy var preview = PreviewPlayer(editor: self)
     @ObservationIgnored private(set) lazy var recorder = Recorder(editor: self)
@@ -112,7 +113,6 @@ final class EditorModel {
     @ObservationIgnored private let importService = ImportService()
     @ObservationIgnored private let projectEditingService = ProjectEditingService()
     @ObservationIgnored private let exportCoordinator = ExportCoordinator()
-    @ObservationIgnored let documentController = DocumentController()
 
     // Skin smoothing debug
     var showSkinMask = false
@@ -169,55 +169,6 @@ final class EditorModel {
         clipIndex = index
     }
 
-    // MARK: Document state
-    /// The current document's local filesystem URL and storage representation
-    /// move together so Save cannot observe only half of the session identity.
-    var projectSessionLocation: ProjectSessionLocation = .unsaved
-    var documentURL: URL? { projectSessionLocation.url }
-    var projectStorageKind: ProjectStorageKind? { projectSessionLocation.storageKind }
-    /// Whether the project has unsaved changes (drives the window's edited dot).
-    var isDirty = false
-    /// True while a window-close Save choice is already writing asynchronously.
-    /// Ignored: transient guard; not user-visible (close is blocked while true).
-    @ObservationIgnored var closeSaveInProgress = false
-    /// Media references whose files couldn't be resolved on open; awaiting relink.
-    var unresolvedMedia: [MediaRef] = []
-    /// Event logs the open project names but whose files could not be read.
-    /// Saved back unchanged so the reference outlives a temporary problem.
-    @ObservationIgnored var unresolvedEventLogs: [EventLogRef] = []
-    /// SHA-256 of every bundled asset as of the last successful bundle read or
-    /// write. Used by the next bundle save's fast path to skip re-copying media
-    /// whose source hasn't changed since the previous save.
-    /// Ignored: internal bookkeeping for bundle save optimisation; never rendered.
-    @ObservationIgnored var lastBundleFingerprints = FingerprintIndex()
-
-    /// Monotonically increases on every mutation; lets an async save tell whether
-    /// the project changed between snapshotting its data and finishing the write.
-    /// Ignored: monotonic token for stale-cancellation; never rendered.
-    @ObservationIgnored var mutationRevision = 0
-
-    /// Security-scoped resources retained for the session, stopped on teardown.
-    /// Holds **per-file** bookmark-resolved URLs only — never the outer
-    /// `.lcbundle` directory URL. The bundle's grant lives on
-    /// `bundleAccessURL` so `reconcileAccessedURLs` (which compares this set
-    /// to `project.mediaItems.map(\.url)`) can't accidentally revoke it on
-    /// undo/redo (the bundle URL is never equal to any media item URL —
-    /// item URLs point at files *inside* the bundle).
-    // Security-scoped access bookkeeping — ignored: these URLs exist only for
-    // `start/stopAccessingSecurityScopedResource()` in `deinit`; never rendered.
-    @ObservationIgnored var accessedURLs: Set<URL> = []
-
-    /// Security-scoped access on the outer `.lcbundle` directory, when the
-    /// current document is a bundle. Tracked separately from `accessedURLs`
-    /// for the reason in that property's doc. Stopped on session teardown.
-    @ObservationIgnored var bundleAccessURL: URL?
-
-    /// Bumped on every session swap (New/Open). Async import/relink capture it
-    /// and bail if it changes across their awaits, so work started for one
-    /// document can neither leak security-scoped access nor land clips in another.
-    /// Ignored: monotonic token for stale-cancellation; never rendered.
-    @ObservationIgnored var sessionGeneration = 0
-
     init() {
         // Initialise the render queue first — it's the one `let` without an
         // inline default, so it must be set before any other access on self.
@@ -236,11 +187,6 @@ final class EditorModel {
         // runner (running jobs are rewound to queued; stale bookmarks flip to
         // failed — see RenderQueue.reconcile).
         renderQueue.load()
-    }
-
-    isolated deinit {
-        for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
-        bundleAccessURL?.stopAccessingSecurityScopedResource()
     }
 
     /// Starts or stops the diagnostics agent to match the panel's visibility.

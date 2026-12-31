@@ -87,7 +87,7 @@ struct AppIntentsTests {
     @Test func coldLaunchNewProjectWaitsForEditorReadiness() async throws {
         let model = EditorModel()
         model.project.name = "Dirty"
-        model.isDirty = true
+        model.document.isDirty = true
         let registry = ActiveEditorRegistry()
         let tracker = AppIntentEventTracker()
         let router = LocalCutAppIntentRouter(editorRegistry: registry) { action, routed in

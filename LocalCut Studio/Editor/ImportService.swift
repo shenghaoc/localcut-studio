@@ -7,7 +7,7 @@ final class ImportService {
     @MainActor
     func importMedia(urls: [URL], wantsBundling: Bool = true, model: EditorModel) async -> EditorCommandOutcome {
         guard !urls.isEmpty else { return .actionCancelled }
-        let generation = model.sessionGeneration
+        let generation = model.document.generation
         var loaded: [(item: MediaItem, didAccess: Bool)] = []
         var failureMessages: [String] = []
         for url in urls {
@@ -24,7 +24,7 @@ final class ImportService {
                 }
                 item.hasAudio = try await !item.asset.loadTracks(withMediaType: .audio).isEmpty
 
-                guard !Task.isCancelled, model.sessionGeneration == generation else {
+                guard !Task.isCancelled, model.document.generation == generation else {
                     if didAccess { url.stopAccessingSecurityScopedResource() }
                     stopPendingAccesses(loaded)
                     return .actionCancelled
@@ -51,19 +51,19 @@ final class ImportService {
             model.statusMessage = Self.boundedFailureSummary(failureMessages)
             return .failed
         }
-        guard !Task.isCancelled, model.sessionGeneration == generation else {
+        guard !Task.isCancelled, model.document.generation == generation else {
             stopPendingAccesses(loaded)
             return .actionCancelled
         }
 
         for entry in loaded {
-            model.retainAccess(entry.item.url, didStart: entry.didAccess)
+            model.document.retainAccess(entry.item.url, didStart: entry.didAccess)
         }
 
         let before = model.captureState()
         model.project.mediaItems.append(contentsOf: loaded.map { $0.item })
         model.history.register(name: "Import Media", before: before)
-        model.markDirty()
+        model.document.markDirty()
         let successMessage = loaded.count == 1
             ? "Imported \(loaded[0].item.name)."
             : "Imported \(loaded.count) items."

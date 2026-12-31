@@ -239,10 +239,10 @@ final class RecordedTake {
     func landProgramRecovery(_ result: CaptureSessionResult) async -> Bool {
         let editor = editor
         defer { withExtendedLifetime(editor) {} }
-        let generation = editor.sessionGeneration
+        let generation = editor.document.generation
         let recovery = await ProgramRecovery.recover(from: result)
         // Another project opened meanwhile. The session can still be added there.
-        guard editor.sessionGeneration == generation else { return false }
+        guard editor.document.generation == generation else { return false }
         guard let recovery else {
             editor.statusMessage = "The Program Mode recording has no readable manifest."
             return false
@@ -323,7 +323,7 @@ final class RecordedTake {
         }
 
         var loaded: [LoadedCapturedSource] = []
-        let generation = editor.sessionGeneration
+        let generation = editor.document.generation
         var loadErrors: [String] = []
         for source in recoveredSources {
             let chunkInfos = CaptureChunkResolver.chunks(for: source, result: result)
@@ -374,7 +374,7 @@ final class RecordedTake {
         }
 
         // Another project opened while the files were read.
-        guard editor.sessionGeneration == generation else {
+        guard editor.document.generation == generation else {
             for entry in loaded where entry.didAccess {
                 entry.item.url.stopAccessingSecurityScopedResource()
             }
@@ -421,7 +421,7 @@ final class RecordedTake {
         let addRecording = {
             editor.project.mediaItems.append(contentsOf: loaded.map(\.item))
             for entry in loaded {
-                editor.retainAccess(entry.item.url, didStart: entry.didAccess)
+                editor.document.retainAccess(entry.item.url, didStart: entry.didAccess)
                 let duration = entry.item.duration > .zero ? entry.item.duration : entry.source.duration
                 guard duration > .zero else { continue }
                 if entry.item.hasVideo {
@@ -494,7 +494,7 @@ final class RecordedTake {
             name: actionName,
             before: projectUndoBefore,
             beforeRecording: takeUndoBefore) {
-            editor.markDirty()
+            editor.document.markDirty()
         }
 
         // Clear retake state and PiP preset after use so stale values don't

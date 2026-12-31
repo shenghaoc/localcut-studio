@@ -13,7 +13,7 @@ final class ExportCoordinator {
         await export(to: url, model: model) { preparedBookmark in
             let snapshot = ProjectDocument(
                 project: model.project,
-                queueSessionLocation: model.projectSessionLocation)
+                queueSessionLocation: model.document.location)
             let job = QueueJob(
                 preset: preset,
                 outputBookmark: preparedBookmark.data,
