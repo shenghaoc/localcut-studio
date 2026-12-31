@@ -42,8 +42,6 @@ public nonisolated final class ContinuousCaptureWriter: Sendable {
     // has let no more samples through.
     private nonisolated(unsafe) let writer: AVAssetWriter
     private nonisolated(unsafe) let receiver: AVAssetWriterInput.SampleBufferReceiver
-    /// The encoder's target bitrate, used to estimate replay chunk sizes.
-    private let bitrate: Int?
     private let mediaType: AVMediaType
     private let sessionStartHostTimeUs: Int64
     private let manifest: CaptureManifestFileWriter
@@ -88,8 +86,6 @@ public nonisolated final class ContinuousCaptureWriter: Sendable {
         self.writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
         self.writer.movieFragmentInterval = fragmentInterval
         self.mediaType = mediaType
-        let compression = outputSettings[AVVideoCompressionPropertiesKey] as? [String: Any]
-        self.bitrate = (compression?[AVVideoAverageBitRateKey] ?? outputSettings[AVEncoderBitRateKey]) as? Int
         self.sessionStartHostTimeUs = sessionStartHostTimeUs
         self.manifest = manifest
         self.onSustainedBackpressure = onSustainedBackpressure
@@ -289,14 +285,12 @@ public nonisolated final class ContinuousCaptureWriter: Sendable {
         // treat every frame as a keyframe. Mark video as non-keyframe;
         // the finalizer's alignedVideoStart finds the actual sync sample.
         let isSyncSample = type == .audio
-        let byteSize = encodedByteEstimate(for: sampleBuffer, duration: duration)
 
         let chunk = EncodedChunk(
             presentationTimeStamp: timelinePTS,
             decodeTimeStamp: timelineDTS,
             sourceTimeStamp: sourcePTS,
             duration: duration,
-            byteSize: byteSize,
             isKeyframe: isSyncSample,
             mediaType: type,
             sourceID: source.id,
@@ -329,21 +323,5 @@ public nonisolated final class ContinuousCaptureWriter: Sendable {
         return CMTime(
             value: max(0, timeUs - sessionStartHostTimeUs),
             timescale: 1_000_000)
-    }
-
-    private func encodedByteEstimate(for sampleBuffer: CMSampleBuffer,
-                                     duration: CMTime) -> Int {
-        if mediaType == .video,
-           let frameRate = source.frameRate,
-           frameRate > 0,
-           let bitrate {
-            return max(1, Int(Double(bitrate) / 8.0 / frameRate))
-        }
-        if mediaType == .audio,
-           duration.seconds.isFinite,
-           let bitrate {
-            return max(1, Int(Double(bitrate) / 8.0 * max(0, duration.seconds)))
-        }
-        return max(1, KeyframeDetector.byteSize(sampleBuffer))
     }
 }

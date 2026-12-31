@@ -44,14 +44,12 @@ final class ReplayBufferManager {
     /// The last save error message.
     private(set) var lastSaveError: String?
 
-    /// The session UUID used for spill directory naming.
+    /// The session UUID for the log.
     private let sessionUUID: UUID
 
     /// The URL where saved replay clips are written. Projects use the files, so
     /// it must not be a folder that the system may empty.
     let savedClipsDirectory: URL
-    /// The URL where spilled replay metadata is written.
-    private let spillDirectory: URL
 
     /// Callback to insert saved clips into the timeline.
     private let onClipsSaved: (@MainActor ([ReplayBufferSavedClip]) -> Void)?
@@ -67,14 +65,8 @@ final class ReplayBufferManager {
         self.sessionUUID = sessionUUID
         self.onClipsSaved = onClipsSaved
 
-        let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("ReplayBuffer", isDirectory: true)
-            .appendingPathComponent(sessionUUID.uuidString, isDirectory: true)
         self.savedClipsDirectory = recordingsFolder.appendingPathComponent("Replays", isDirectory: true)
-        self.spillDirectory = caches.appendingPathComponent("spill", isDirectory: true)
-
-        self.ring = EncodedChunkRing(config: config, spillDirectory: spillDirectory)
+        self.ring = EncodedChunkRing(config: config)
     }
 
     /// Enables the replay buffer and prepares the saved clips directory.
@@ -82,9 +74,6 @@ final class ReplayBufferManager {
         guard !isEnabled else { return }
         try FileManager.default.createDirectory(
             at: savedClipsDirectory,
-            withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(
-            at: spillDirectory,
             withIntermediateDirectories: true)
         isEnabled = true
         log.info("Replay buffer enabled (session \(self.sessionUUID.uuidString))")
