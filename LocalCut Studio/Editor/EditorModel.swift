@@ -499,6 +499,8 @@ final class EditorModel {
             }
         }
 
+        renderQueue.onStatusMessage = { [weak self] in self?.statusMessage = $0 }
+
         // Restore any jobs persisted from the previous session and resume the
         // runner (running jobs are rewound to queued; stale bookmarks flip to
         // failed — see RenderQueue.reconcile).

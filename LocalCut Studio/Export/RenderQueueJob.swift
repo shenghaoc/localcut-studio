@@ -31,10 +31,7 @@ nonisolated enum QueueEnqueueOutcome: Equatable, Sendable {
 /// (`outputBookmark`) + a frozen project snapshot the runner expands into an
 /// `AVComposition` at job-start.
 ///
-/// The job is the persistence unit — every field round-trips through
-/// `RenderQueueDoc`. The `projectSnapshot` field reuses `ProjectDocument`
-/// rather than introducing a parallel snapshot type so the queue inherits the
-/// document model's existing schema-versioning + lenient decoding.
+/// The job is the persistence unit: `queue.json` is an array of jobs.
 ///
 /// Implicitly MainActor (no `nonisolated` marker) to match the surrounding
 /// document model — `ProjectDocument`'s Codable methods are MainActor, so
@@ -45,9 +42,8 @@ nonisolated enum QueueEnqueueOutcome: Equatable, Sendable {
 struct QueueJob: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     var preset: ExportPreset
-    /// Security-scoped bookmark to the selected output file. Older jobs may
-    /// carry a destination-directory bookmark; resolution handles both shapes
-    /// so queued renders survive upgrades and retries.
+    /// Security-scoped bookmark to the selected output file, or to its
+    /// directory when the file itself could not be bookmarked.
     var outputBookmark: Data
     /// Display filename for the inspector list and the leaf name appended when
     /// `outputBookmark` resolves to a directory URL.
@@ -60,21 +56,10 @@ struct QueueJob: Codable, Equatable, Sendable, Identifiable {
     /// status. Persisted so the inspector can show "completed in 12.3 s"
     /// across relaunches.
     var runtimeSeconds: Double?
-    /// New Save-panel files are reserved before their file bookmark is encoded.
-    /// Optional keeps persisted jobs from older builds source-compatible.
-    var outputReservationCreated: Bool?
-    /// Set when the saved destination cannot safely be reused. This stays
-    /// optional so older persisted queue documents decode as retryable.
-    private(set) var retryUnavailable: Bool?
-    /// Set as soon as encoding leaves a complete movie at the output URL and
-    /// retained if later post-work fails. Normal completion clears it; crash
-    /// recovery uses it to avoid requeueing over the finished movie.
-    private(set) var completedOutputPreserved: Bool?
-    /// Set before the runner removes the selected file/reservation and begins
-    /// writing. If the process exits mid-run, the destination may contain the
-    /// user's prior file, a partial encode, or a complete movie, so recovery
-    /// must leave it untouched instead of automatically requeueing the job.
-    private(set) var outputWriteStarted: Bool?
+    /// The Save panel's file was reserved with an empty placeholder.
+    var outputReservationCreated: Bool
+    /// Whether the saved destination can be written again.
+    private(set) var destinationProtection: DestinationProtection
 
     init(id: UUID = UUID(),
          preset: ExportPreset,
@@ -96,11 +81,8 @@ struct QueueJob: Codable, Equatable, Sendable, Identifiable {
         self.progress = progress
         self.errorMessage = errorMessage
         self.runtimeSeconds = runtimeSeconds
-        self.outputReservationCreated = outputReservationCreated ? true : nil
-        self.retryUnavailable = nil
-        self.completedOutputPreserved = nil
-        self.outputWriteStarted = nil
-        applyDestinationProtection(destinationProtection)
+        self.outputReservationCreated = outputReservationCreated && destinationProtection == .reusable
+        self.destinationProtection = destinationProtection
     }
 
     var isTerminal: Bool {
@@ -110,10 +92,8 @@ struct QueueJob: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    /// Coalesces the optional destination flags into one policy value so
-    /// callers reason about states, not independent bool combinations.
-    /// On-disk JSON still stores the optional flags for older builds.
-    enum DestinationProtection: Equatable, Sendable {
+    /// What the queue may do with the destination, also after a crash.
+    enum DestinationProtection: String, Codable, Sendable {
         /// Destination may be reused by Retry / auto-requeue.
         case reusable
         /// Encoding took ownership of the leaf; crash recovery must not requeue.
@@ -124,64 +104,13 @@ struct QueueJob: Codable, Equatable, Sendable, Identifiable {
         case permanentlyUnavailable
     }
 
-    /// Derived destination safety. Precedence matches crash-recovery needs:
-    /// preserved movie and permanent failure outrank a mid-write flag.
-    var destinationProtection: DestinationProtection {
-        if completedOutputPreserved == true { return .completedPreserved }
-        if retryUnavailable == true { return .permanentlyUnavailable }
-        if outputWriteStarted == true { return .writeStarted }
-        return .reusable
-    }
-
     /// A row can only reuse its saved destination when protection is `.reusable`.
     var canRetry: Bool { destinationProtection == .reusable }
 
-    /// Applies one canonical protection state to the persisted optional flags.
+    /// Only a reusable destination keeps its reservation.
     mutating func applyDestinationProtection(_ protection: DestinationProtection) {
-        switch protection {
-        case .reusable:
-            retryUnavailable = nil
-            completedOutputPreserved = nil
-            outputWriteStarted = nil
-        case .writeStarted:
-            outputReservationCreated = nil
-            retryUnavailable = nil
-            completedOutputPreserved = nil
-            outputWriteStarted = true
-        case .completedPreserved:
-            outputReservationCreated = nil
-            retryUnavailable = true
-            completedOutputPreserved = true
-            outputWriteStarted = true
-        case .permanentlyUnavailable:
-            outputReservationCreated = nil
-            retryUnavailable = true
-            completedOutputPreserved = nil
-            outputWriteStarted = nil
-        }
-    }
-}
-
-/// Versioned on-disk shape for the queue. A build that opens a newer-version
-/// file refuses to overwrite it, matching `ProjectDocument`'s schema-version
-/// guard. Implicitly MainActor for the same nested-decode reason as
-/// `QueueJob`.
-struct RenderQueueDoc: Codable, Equatable, Sendable {
-    static let currentVersion = 1
-    var version: Int
-    var jobs: [QueueJob]
-
-    init(version: Int = RenderQueueDoc.currentVersion, jobs: [QueueJob]) {
-        self.version = version
-        self.jobs = jobs
-    }
-
-    private enum CodingKeys: String, CodingKey { case version, jobs }
-
-    init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? RenderQueueDoc.currentVersion
-        jobs = try c.decodeIfPresent([QueueJob].self, forKey: .jobs) ?? []
+        destinationProtection = protection
+        if protection != .reusable { outputReservationCreated = false }
     }
 }
 
