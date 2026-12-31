@@ -28,7 +28,7 @@ enum WhipPublishStartError: LocalizedError, Sendable {
 @MainActor
 final class Publishing {
     @ObservationIgnored private unowned let editor: EditorModel
-    /// Endpoint, token and codec, kept between sessions.
+    /// Endpoint and token, kept between sessions.
     let settings = PublishSettings()
 
     var session: WhipSession?

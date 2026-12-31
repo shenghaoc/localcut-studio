@@ -86,12 +86,8 @@ struct PublishPanel: View {
 
     private var codecSection: some View {
         Section {
-            Picker("Codec", selection: $publishState.selectedCodec) {
-                ForEach(publishState.availableCodecs) { codec in
-                    Text(codec.displayName).tag(codec)
-                }
-            }
-            .accessibilityLabel("Video codec")
+            LabeledContent("Codec", value: "H.264")
+                .font(.caption)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -121,14 +117,14 @@ struct PublishPanel: View {
 
             Stepper(value: $publishState.keyframeInterval, in: 1...10) {
                 HStack {
-                    Text("Keyframe Interval (Best Effort)").font(.caption)
+                    Text("Keyframe Interval").font(.caption)
                     Spacer()
                     Text("\(publishState.keyframeInterval)s")
                         .monospacedCaption()
                 }
             }
             .accessibilityLabel("Keyframe interval")
-            .accessibilityValue("\(publishState.keyframeInterval) seconds, best effort")
+            .accessibilityValue("\(publishState.keyframeInterval) seconds")
         } header: {
             Text("Codec")
                 .font(.caption.bold())

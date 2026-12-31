@@ -306,8 +306,6 @@ struct WhipPublishTests {
         #expect(state.endpointURL == PublishEndpointType.mediaMTX.defaultEndpointURL)
         #expect(state.bearerToken.isEmpty)
         #expect(!state.rememberToken)
-        #expect(state.selectedCodec == .h264Baseline)
-        #expect(!state.availableCodecs.contains(.av1))
     }
 
     @MainActor

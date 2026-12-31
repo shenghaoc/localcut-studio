@@ -33,20 +33,17 @@ public struct PublishStats: Sendable, Equatable {
 // MARK: - Publish config
 
 public struct PublishConfig: Sendable {
-    public var videoCodec: String
     public var videoBitrate: UInt
     public var keyframeInterval: Double
     public var audioStereo: Bool
     public var audioBitrate: UInt
 
     public init(
-        videoCodec: String = "H264",
         videoBitrate: UInt = 2_500_000,
         keyframeInterval: Double = 2.0,
         audioStereo: Bool = true,
         audioBitrate: UInt = 128_000
     ) {
-        self.videoCodec = videoCodec
         self.videoBitrate = videoBitrate
         self.keyframeInterval = keyframeInterval
         self.audioStereo = audioStereo
@@ -415,16 +412,9 @@ public actor WhipSession {
             trackId: "localcut-master-audio")
         audioTransceiver = pc.addTransceiver(with: audioTrack, init: sendOnly)
 
-        // Apply codec preferences from the publish config.
-        if config.videoCodec == "H264" {
-            let codecs = factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
-            if !codecs.isEmpty {
-                let h264 = codecs.filter { $0.name == "H264" }
-                if !h264.isEmpty, let videoTransceiver {
-                    videoTransceiver.codecPreferences = h264
-                }
-            }
-        }
+        let h264 = factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
+            .filter { $0.name == "H264" }
+        if !h264.isEmpty { videoTransceiver?.codecPreferences = h264 }
 
         // Apply bitrate limits to the video sender.
         let params = videoTransceiver?.sender.parameters ?? RTCRtpParameters()
