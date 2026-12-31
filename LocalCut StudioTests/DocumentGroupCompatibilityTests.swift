@@ -5,7 +5,7 @@ import Testing
 import UniformTypeIdentifiers
 @testable import LocalCut_Studio
 
-/// Compile-tested probe of macOS 26 `ReferenceFileDocument` / `DocumentGroup`
+/// Compile-tested probe of the `ReferenceFileDocument` / `DocumentGroup`
 /// surface area. This does **not** prove production package I/O equivalence;
 /// it only records that both flat and package content types can be advertised
 /// and that the scene initializer accepts the adapter type.
@@ -34,7 +34,7 @@ extension UTType {
         conformingTo: .package) ?? .package
 }
 
-/// `ReferenceFileDocument` has synchronous read/write callbacks on macOS 26.
+/// `ReferenceFileDocument` has synchronous read/write callbacks.
 /// The `Mutex` merely makes this test adapter meet the protocol's Sendable
 /// contract; it intentionally does not attempt production package I/O.
 nonisolated final class DocumentGroupCompatibilityAdapter: @unchecked Sendable, ReferenceFileDocument {
@@ -78,7 +78,7 @@ nonisolated final class DocumentGroupCompatibilityAdapter: @unchecked Sendable, 
     }
 }
 
-/// Compiled with the test target to prove the adapter reaches the macOS 26
+/// Compiled with the test target to prove the adapter reaches the
 /// `DocumentGroup` overload without adopting it in the app scene.
 private func documentGroupCompatibilityScene() -> some Scene {
     DocumentGroup(newDocument: { DocumentGroupCompatibilityAdapter() }) { _ in

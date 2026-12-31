@@ -93,8 +93,6 @@ struct Phase44TutorialFinishingTests {
         session.metadata = ChapterExporter.chapterMetadataItems(
             from: model.project.markers,
             projectDuration: model.project.duration)
-        session.outputURL = outputURL
-        session.outputFileType = .mov
         try await session.export(to: outputURL, as: .mov)
 
         let sidecar = ChapterExporter.writeYouTubeSidecar(

@@ -25,10 +25,6 @@
 - [x] **T3.2** Preserve-pitch toggle, algorithm picker, output-duration readout.
 - [x] **T3.3** Coalesced updates while dragging.
 
-## Cache
-
-- [x] **T4.1** Invalidate render-cache entries for the affected output time range on ramp edit (no-op if pitch-only change).
-
 ## Verification
 
 - [x] **T5.1** Unit tests for evaluation, segment-plan, clamping, codable.

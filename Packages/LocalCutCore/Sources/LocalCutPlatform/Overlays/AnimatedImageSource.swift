@@ -21,7 +21,7 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource, @uncheck
     /// Cumulative start time for each frame.
     private let frameStarts: [TimeInterval]
     /// Sliding-window cache: index → CIImage. Protected by lock.
-    /// CIImage is Sendable in macOS 26+ SDK; the lock provides thread safety.
+    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
     }

@@ -18,11 +18,36 @@ Both formats share the same `ProjectDocument` structure. The version is stored i
 | 1–4 | 1–38 | `name`, `renderWidth`, `renderHeight`, `frameRate`, `media`, `videoTracks`, `audioTracks`, `captionTracks`, `markers` |
 | 5–6 | 38a | Look effects on clips |
 | 6–7 | 38b | `overlays` (OverlayClip persistence) |
-| 8 | 43 | `callouts`, `paddedBackground`, `screencastEventLogs`, per-clip `transformKeyframes` |
+| 8 | 43 | `callouts`, `paddedBackground`, `eventLogs`, per-clip `transformKeyframes` |
 | 9 | 44 | `keystrokeOverlayClips` |
 | 10 | 45 | `sceneDoc`, `layoutTracks` |
 
 > **Note:** Phase 39 added `aspect` and `coverFrame` but did not bump the schema version. These fields decode with defaults on older documents.
+
+## Screencast event logs
+
+A log records every mouse and key event of a recording, so it grows with the recording. The document holds only a reference per log, in `eventLogs`:
+
+```json
+{ "sessionID": "…", "digest": "<SHA-256 of the log file>" }
+```
+
+The log itself is a separate file named `<digest>.json`:
+
+| Format | Location |
+|--------|----------|
+| Bundle | `events/` inside the package |
+| Single-file | `Application Support/LocalCut Studio/EventLogs/` in the app container |
+
+- A single-file project cannot keep its logs beside itself: the sandbox grants access to the selected file only. The logs therefore do not follow a `.lcstudio` file to another Mac, just as its media bookmarks do not. Use a bundle to move a project.
+- Logs are written before the document that names them, and a log that cannot be written fails the save.
+- A log that is missing or does not match its digest is reported when the project opens. Its reference is kept on the next save.
+- Saving a bundle removes logs that the project no longer names. Nothing is removed from the app container, because projects can share a log.
+- Render-queue snapshots carry no event logs; rendering does not read them.
+
+## Document size
+
+Documents have no size limit. The open panel and Open Recent reject a file that does not start like a JSON object, so a renamed movie is turned away without being read.
 
 ## Compatibility model
 
@@ -40,7 +65,7 @@ The project opens normally. Missing fields receive their defaults:
 | `renderHeight` | `1080` |
 | `frameRate` | `30` |
 | `workingColourSpace` | `.sRGB` |
-| `media`, `videoTracks`, `audioTracks`, `captionTracks`, `markers`, `overlays`, `callouts`, `screencastEventLogs`, `keystrokeOverlayClips`, `layoutTracks` | `[]` |
+| `media`, `videoTracks`, `audioTracks`, `captionTracks`, `markers`, `overlays`, `callouts`, `eventLogs`, `keystrokeOverlayClips`, `layoutTracks` | `[]` |
 | `audioBus` | `AudioBusDoc()` (gain 1, no track inputs, default voice cleanup) |
 | `aspect` | inferred from render width/height |
 | `paddedBackground`, `coverFrame` | `nil` |

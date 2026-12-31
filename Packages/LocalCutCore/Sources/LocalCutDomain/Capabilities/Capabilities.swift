@@ -24,8 +24,7 @@ public enum CapabilityFeature: Sendable, Hashable {
     case frameInterpolation
     case simultaneousCaptureStreams(count: Int)
     case metalEffectChain
-    /// Phase 45: Program Mode requires accelerated tier (hardware encoder +
-    /// Apple Silicon or equivalent).
+    /// Phase 45: Program Mode requires accelerated tier (hardware encoder).
     case programMode
 }
 
@@ -48,96 +47,69 @@ public struct CapabilityVerdict: Sendable, Hashable {
 /// type + `Sendable`, so every actor reads the same numbers without `await`.
 public struct Capabilities: Sendable, Hashable {
 
-    public enum ChipFamily: Sendable, Hashable {
-        case intel
-        /// `generation: 0` means Apple Silicon was detected but the board
-        /// string didn't match any known M-series generation — the resolver
-        /// treats it as baseline rather than guessing high.
-        case appleSilicon(generation: Int)
-
-        public var isAppleSilicon: Bool {
-            if case .appleSilicon = self { return true } else { return false }
-        }
-
-        public var generation: Int? {
-            if case .appleSilicon(let g) = self { return g } else { return nil }
-        }
-    }
-
-    /// Major / minor / patch triple, stored directly rather than as
-    /// `OperatingSystemVersion` so the snapshot stays trivially `Hashable`
-    /// without leaning on a retroactive Foundation conformance.
-    public struct OSVersion: Sendable, Hashable, Comparable {
-        public let major: Int
-        public let minor: Int
-        public let patch: Int
-
-        public init(major: Int, minor: Int, patch: Int = 0) {
-            self.major = major
-            self.minor = minor
-            self.patch = patch
-        }
-
-        public init(_ os: OperatingSystemVersion) {
-            self.major = os.majorVersion
-            self.minor = os.minorVersion
-            self.patch = os.patchVersion
-        }
-
-        public static func < (lhs: OSVersion, rhs: OSVersion) -> Bool {
-            (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
-        }
-    }
-
-    public let chip: ChipFamily
+    /// M-series generation, or 0 when the board string matches no known one.
+    /// The resolver treats 0 as baseline rather than guessing high.
+    public let chipGeneration: Int
     public let unifiedMemoryBytes: UInt64
-    public let videoEncoderCount: Int
-    public let osVersion: OSVersion
+    /// Whether VideoToolbox lists a hardware H.264 or HEVC encoder. This is not
+    /// a count: the list has one row per codec and encoder, so it says nothing
+    /// about how many streams the media engine can encode at once.
+    public let hasHardwareVideoEncoder: Bool
 
     public var unifiedMemoryGiB: Double {
         Double(unifiedMemoryBytes) / (1024 * 1024 * 1024)
     }
 
-    public init(chip: ChipFamily,
+    public init(chipGeneration: Int,
                 unifiedMemoryBytes: UInt64,
-                videoEncoderCount: Int,
-                osVersion: OSVersion) {
-        self.chip = chip
+                hasHardwareVideoEncoder: Bool) {
+        self.chipGeneration = chipGeneration
         self.unifiedMemoryBytes = unifiedMemoryBytes
-        self.videoEncoderCount = videoEncoderCount
-        self.osVersion = osVersion
+        self.hasHardwareVideoEncoder = hasHardwareVideoEncoder
+    }
+
+    /// How many video encode sessions the app opens at once. Sessions share the
+    /// media engine, so this bounds memory and scheduling, not throughput.
+    public var maxVideoEncodeSessions: Int { hasHardwareVideoEncoder ? 4 : 1 }
+
+    /// The combined width × height × frame rate that the hardware encoder is
+    /// sure to sustain in real time, across all video sources.
+    ///
+    /// VideoToolbox does not publish its throughput. Every Apple silicon Mac
+    /// has at least one media engine that encodes 4K60 in real time, and
+    /// parallel streams share that throughput, so the budget is one total and
+    /// does not depend on the number of sources. Many chips do more, so on a
+    /// known chip a recording may exceed it with a warning. An unrecognised
+    /// host stays at 1080p30.
+    public var capturePixelRateBudget: Double {
+        guard hasHardwareVideoEncoder else { return 0 }
+        return chipGeneration > 0 ? 3840 * 2160 * 60 : 1920 * 1080 * 30
     }
 }
 
 // MARK: - Pure Apple hardware classification
 
 extension Capabilities {
-    /// Maps the `hw.model` board string to an M-series generation. Apple ships
-    /// a handful of board prefixes per generation; the table covers shipping
-    /// Macs through M4. New boards land here on each Mac release. Unknown ⇒ 0,
-    /// which the resolver treats as baseline.
+    /// The newest M-series generation the resolver knows about.
+    static let newestKnownGeneration = 5
+
+    /// Maps the `hw.model` board string to an M-series generation. `Mac13` is
+    /// M1 and each later family adds one. A family newer than the newest known
+    /// generation counts as that generation, because a new Mac is never slower
+    /// than the last one. Anything else is 0, which the resolver treats as
+    /// baseline.
     public static func appleSiliconGeneration(forBoard board: String) -> Int {
         let lower = board.lowercased()
-        // The `Mac` family numbering is stable per generation. `Mac13` = M1,
-        // `Mac14` = M2, `Mac15` = M3, `Mac16` = M4 (and Studio variants share
-        // the family). `MacBookAir10,1` and friends are the original M1
-        // entries — also generation 1.
-        if lower.hasPrefix("mac16") { return 4 }
-        if lower.hasPrefix("mac15") { return 3 }
-        if lower.hasPrefix("mac14") { return 2 }
-        if lower.hasPrefix("mac13") { return 1 }
-        // Pre-`MacNN,X` board strings shipped on the original M1 line
-        // (MacBookAir10,1, MacBookPro17/18,X, Macmini9,1, iMac21,X).
-        if lower.hasPrefix("macbookair10")
-            || lower.hasPrefix("macbookpro17")
-            || lower.hasPrefix("macbookpro18")
-            || lower.hasPrefix("macmini9")
-            || lower.hasPrefix("imac21") {
+        // The first M1 Macs shipped before Apple moved to `MacNN,X` names.
+        if ["macbookair10,", "macbookpro17,", "macbookpro18,", "macmini9,", "imac21,"]
+            .contains(where: lower.hasPrefix) {
             return 1
         }
-        return 0
+        guard lower.hasPrefix("mac"),
+              let family = Int(lower.dropFirst(3).prefix { $0 != "," }),
+              family >= 13 else { return 0 }
+        return min(family - 12, newestKnownGeneration)
     }
-
 }
 
 // MARK: - Decision API
@@ -160,19 +132,8 @@ extension Capabilities {
     }
 
     private func resolveFrameInterpolation() -> CapabilityVerdict {
-        // OS gate first — `VTFrameProcessor` is macOS 15.4+. Apple Silicon on
-        // an older OS still resolves to baseline.
-        if chip == .intel {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "VTFrameProcessor not available — Intel Mac")
-        }
-        if osVersion < Capabilities.OSVersion(major: 15, minor: 4) {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "VTFrameProcessor requires macOS 15.4+ (current: \(osVersionString))")
-        }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -209,42 +170,30 @@ extension Capabilities {
                 tier: .baseline,
                 reason: "No capture streams requested")
         }
-        if chip == .intel {
+        guard hasHardwareVideoEncoder else {
             return CapabilityVerdict(
                 tier: .baseline,
-                reason: "No hardware video encoder — Intel Mac")
+                reason: "No hardware video encoder reported by VideoToolbox")
         }
-        if videoEncoderCount <= 0 {
+        guard requested <= maxVideoEncodeSessions else {
             return CapabilityVerdict(
                 tier: .baseline,
-                reason: "No hardware video encoders reported by VideoToolbox")
+                reason: "Requested \(requested) streams but at most "
+                    + "\(maxVideoEncodeSessions) encoder sessions run at once")
         }
-        if requested > videoEncoderCount {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "Requested \(requested) streams but only "
-                    + "\(videoEncoderCount) hardware encoder(s) available")
-        }
+        let budget = "Hardware encoder; \(Int(capturePixelRateBudget / 1_000_000)) MPx/s "
+            + "across \(requested) stream(s)"
         if requested >= 3 && unifiedMemoryGiB >= 16 {
             return CapabilityVerdict(
                 tier: .pro,
-                reason: "\(videoEncoderCount) hardware encoders; ≥ 16 GiB unified memory")
+                reason: "\(budget); ≥ 16 GiB unified memory")
         }
-        return CapabilityVerdict(
-            tier: .accelerated,
-            reason: "\(videoEncoderCount) hardware encoder(s); request for \(requested) fits")
+        return CapabilityVerdict(tier: .accelerated, reason: budget)
     }
 
     private func resolveMetalEffectChain() -> CapabilityVerdict {
-        if chip == .intel {
-            // Intel Macs have a Metal-capable GPU but no unified memory; the
-            // effect chain runs but loses zero-copy IOSurface ↔ texture, so we
-            // call it baseline.
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "Metal effect chain runs on discrete GPU — no unified memory")
-        }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -261,19 +210,15 @@ extension Capabilities {
     }
 
     private func resolveProgramMode() -> CapabilityVerdict {
-        // Program Mode requires hardware encoders and Apple Silicon (or
-        // equivalent) for real-time multi-source capture + compositing.
-        if chip == .intel {
+        // Program Mode needs hardware encoders for real-time multi-source
+        // capture and compositing.
+        guard hasHardwareVideoEncoder else {
             return CapabilityVerdict(
                 tier: .baseline,
-                reason: "Program Mode requires Apple Silicon — Intel Mac")
+                reason: "No hardware video encoder reported by VideoToolbox")
         }
-        if videoEncoderCount <= 0 {
-            return CapabilityVerdict(
-                tier: .baseline,
-                reason: "No hardware video encoders reported by VideoToolbox")
-        }
-        guard let generation = chip.generation, generation > 0 else {
+        let generation = chipGeneration
+        guard generation > 0 else {
             return CapabilityVerdict(
                 tier: .baseline,
                 reason: "Unknown Apple Silicon generation — treating as baseline")
@@ -282,16 +227,10 @@ extension Capabilities {
         if generation >= 2 || unifiedMemoryGiB >= 16 {
             return CapabilityVerdict(
                 tier: .pro,
-                reason: "Apple Silicon M\(generation); "
-                    + "\(videoEncoderCount) hardware encoder(s)")
+                reason: "Apple Silicon M\(generation); hardware encoder")
         }
         return CapabilityVerdict(
             tier: .accelerated,
-            reason: "Apple Silicon M\(generation); "
-                + "\(videoEncoderCount) hardware encoder(s)")
-    }
-
-    private var osVersionString: String {
-        "\(osVersion.major).\(osVersion.minor).\(osVersion.patch)"
+            reason: "Apple Silicon M\(generation); hardware encoder")
     }
 }

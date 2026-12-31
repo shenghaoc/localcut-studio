@@ -125,6 +125,8 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
                 }
             }
         }
+        videoWriter?.setSampleClock(stream.synchronizationClock)
+        audioWriter?.setSampleClock(stream.synchronizationClock)
         withLockedState {
             self.stream = stream
         }
@@ -414,6 +416,7 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
                 // startRunning() is fire-and-forget; if the device is busy or
                 // access was revoked the session silently fails to start.
                 if self.session.isRunning {
+                    self.writer.setSampleClock(self.session.synchronizationClock)
                     continuation.resume()
                 } else {
                     let kind = self.mediaType == .video ? "camera" : "microphone"
@@ -483,8 +486,8 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     private static func processAudioCleanup(_ sampleBuffer: CMSampleBuffer,
                                             settings: VoiceCleanupSettings,
                                             state: inout VoiceCleanupProcessorState) -> CMSampleBuffer? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
-        let format = AVAudioFormat(cmAudioFormatDescription: formatDescription)
+        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let format = AVAudioFormat(formatDescription: formatDescription) else { return nil }
         let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
         guard frameCount > 0 else { return nil }
 
@@ -613,10 +616,10 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     }
 
     nonisolated static func audioPeakLevel(from sampleBuffer: CMSampleBuffer) -> Float? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else {
+        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let format = AVAudioFormat(formatDescription: formatDescription) else {
             return nil
         }
-        let format = AVAudioFormat(cmAudioFormatDescription: formatDescription)
         let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
         guard frameCount > 0,
               let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {

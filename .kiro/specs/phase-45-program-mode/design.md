@@ -1,6 +1,6 @@
 # Design: Phase 45 — Program Mode (Live Scenes)
 
-> Status: **Proposed**. Target tag: **v0.1.12**.
+> Status: **Draft implementation** (three open items in `tasks.md`). Target tag: **v0.1.12**.
 
 ## Goal
 
@@ -16,7 +16,7 @@ The browser-editor implements this entirely in the pipeline worker via MSTP + We
 
 ## Approach
 
-1. **Session orchestrator.** `ProgramSession` actor extends the Phase 41 session model: acquires `EncoderLease`s up front (or blocks with budget error), creates `TrackPipeline` instances per source (one `AVAssetWriter` each), manages the `ProgramCompositor`, writes `scene-switch` manifest records, and on stop lands the result.
+1. **Session orchestrator.** `ProgramSession` actor extends the Phase 41 session model: acquires `EncoderLease`s up front (or blocks with budget error), creates `TrackPipeline` instances per source (one `AVAssetWriter` each), manages the `ProgramCompositor`, writes `scene-switch` manifest records, and on stop lands the result. `EditorModel` owns the session and the panel state: a panel view goes away with its tab, and the Publish tab needs the session that the Program tab started. Closing the document ends the session without landing it.
 2. **LiveComposeTap.** Per-source bridge from each `TrackPipeline`'s frame reader to the compositor. Sources are `IOSurface`-backed, so the "clone" is a **zero-copy `CVPixelBuffer` wrapper** around the same underlying `IOSurface` (`CVPixelBufferCreateWithIOSurface`) — NOT a `vImageBuffer_Copy` / `memcpy` of pixels, which would saturate memory bandwidth on 4K multi-source sessions. Both the encode path and the compose path retain references to the same `IOSurface`; the source's frame reader and the compositor consume it concurrently with no extra copy. The tap is the lifecycle gate: active taps pass the same wrapper through, disposed taps drop late frames. `ProgramCompositor` is the single owner of the latest per-source frame cache, so invisible sources stay warm without duplicating buffer-retention state in the tap.
 3. **ProgramCompositor.** Wraps the existing Metal compositor with live-source frame management. Holds `Map<sourceId, CVPixelBuffer?>`. On each tick builds the layer list per the current scene's transforms + visibility, samples a `MTLTexture` view of each held buffer (via `CVMetalTextureCache`), and composites — same Metal pipeline the timeline preview uses, single `commandBuffer.commit()` per output frame.
 4. **Scene-switch one-frame invariant.** Switching scenes updates only `currentSceneId`. Next tick, `resolveSceneAt(currentSceneId)` returns the new layer set; uniform values change, no pipeline rebuild, no texture reallocation, no encoder restart. The 200 ms eased-transition variant lerps layer opacity values during the window; no extra textures or passes.

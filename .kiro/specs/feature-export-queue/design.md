@@ -135,37 +135,43 @@ enqueued while the old runner is draining, cleanup clears the old task and
 immediately restarts the queue. `stop()` suppresses that automatic restart so
 queued jobs remain paused when the user explicitly stops the runner.
 
-**Source-bookmark resolution.** Resolving source-media bookmarks (which may
-touch sleeping drives or network shares) happens off MainActor via
-`Task.detached`; only `startAccessingSecurityScopedResource()` and
-`MediaItem` assembly stay on MainActor. A `false` return from
-`startAccessing` counts as a missing source, failing the job cleanly
-rather than producing a silently partial export. If a source bookmark resolves
-with `bookmarkDataIsStale == true`, the queue creates a fresh security-scoped
-bookmark and stores it back into the job snapshot before persisting.
+**Loading the snapshot.** `ProjectLoader` turns a document into a `Project`,
+for opening a project and for exporting. Finding the source files can touch
+sleeping drives or network shares, so the queue does that part off MainActor. A
+source that can't be found fails the job rather than leaving it out. A source
+that moved gets a fresh bookmark, which is stored in the job snapshot. The
+snapshot of a bundle project gets bookmarks for the media, overlays and
+background image inside the bundle, because the job doesn't know the bundle.
 
-**Writer pump.** The `AVAssetWriter` fallback uses
-`input.markAsFinished()` to signal exhaustion. Note:
-`stopRequestingMediaData()` does **not** exist on `AVAssetWriterInput` —
-it is an `AVAssetReaderOutput` API only. The `ResumeBox` pattern handles
-any in-flight callback race after `markAsFinished()`.
+**Output size.** The project's canvas (`renderSize`) is what the user arranged
+things on, so it stays as authored. `CompositionBuilder.build(project:outputSize:)`
+places the whole canvas in the output frame through `CanvasPlacement`:
+
+- One scale factor for everything: clip geometry, captions, callouts, keystroke
+  overlays, masks, and the padded background. A 1080p project at 4K looks the
+  same, only sharper.
+- If the aspect ratio differs, the canvas is fitted and centred, and the rest is
+  black. Nothing is cropped, stretched or rearranged. To reframe, change the
+  project's canvas.
+- Sizes are scaled before drawing, so text and shapes are drawn at the output
+  resolution instead of being enlarged.
+
+**Writer path.** `MovieWriter` feeds video, audio and chapters to the writer at
+the same time, one task each. The writer interleaves its inputs and makes one
+wait while another is behind; feeding them one after another never finishes.
 
 **Path selection.** Each job picks one of two paths at start:
 
 1. **`AVAssetExportSession` (preferred).** A preset name table maps
-   `(codec, size, bracket)` → `AVAssetExportPresetName`. Covers every built-in
-   preset shipped today.
-2. **`AVAssetWriter` (fallback).** Used when no `AVAssetExportSession` preset
-   matches. Builds video / audio settings dicts from the `ExportPreset` and
-   runs a `AVAssetReader` → `AVAssetWriter` pipeline. The path is plumbed so
-   a future user-defined preset (custom HEVC at 720p, for example) lands here
-   instead of failing.
+   `(codec, size, bracket)` → `AVAssetExportPresetName`. Covers the landscape
+   built-in presets.
+2. **`AVAssetWriter` (`MovieWriter`).** Used when no session preset matches,
+   which includes every built-in preset that isn't landscape, and for voice
+   cleanup, chapters and live audio levels.
 
-**Cancellation.** `cancel(jobID:)` sets a flag and (if the job is in flight)
-calls `AVAssetExportSession.cancelExport()` or marks the writer's session as
-cancelled. The runner observes the flag at each await suspension point and
-exits the per-job function, which transitions the job to `.cancelled` and
-returns to the loop.
+**Cancellation.** The encode runs in one task. `cancel(jobID:)` sets a flag and
+cancels that task, which stops either path. The runner then marks the job
+`.cancelled` and returns to the loop.
 
 **Progress.** Inside the export path the runner subscribes to the session's
 `states(updateInterval:)` async sequence and writes `progress` into the active
@@ -275,11 +281,8 @@ who hasn't discovered the queue panel.
 
 ## Risks
 
-- **AVAssetExportSession preset matrix is finite.** A user-defined preset that
-  doesn't match any `AVAssetExport…` constant must route to the writer or be
-  rejected. The MVP rejects it; the writer path is a stub awaiting a follow-up.
-  All six built-ins map to known `AVAssetExport…` presets, so the MVP ships
-  without exercising the stub.
+- **AVAssetExportSession preset matrix is finite.** A preset that doesn't match
+  any `AVAssetExport…` constant goes through `MovieWriter`.
 - **Stale output bookmark.** `Documents/` or `Movies/` can move; the resume
   path catches this and transitions to `.failed` rather than crashing.
 - **A queue.json from a newer version** must not lose unknown fields on save.

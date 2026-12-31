@@ -47,7 +47,7 @@ jobs:
 
   package-test:
     name: Test (LocalCutCore package)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 15
 
     env:
@@ -57,13 +57,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Read Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | awk '/^Xcode/ {v=$2} /^Build version/ {b=$3} END {print v "-" b}')" >> "$GITHUB_OUTPUT"
+
       - name: Cache LocalCutCore build
         uses: actions/cache@v6
         with:
           path: Packages/LocalCutCore/.build
-          key: localcutcore-${{ runner.os }}-${{ hashFiles('Packages/LocalCutCore/Package.swift', 'Packages/LocalCutCore/Sources/**/*.swift', 'Packages/LocalCutCore/Tests/**/*.swift') }}
+          key: localcutcore-${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('Packages/LocalCutCore/Package.swift', 'Packages/LocalCutCore/Sources/**/*.swift', 'Packages/LocalCutCore/Tests/**/*.swift') }}
           restore-keys: |
-            localcutcore-${{ runner.os }}-
+            localcutcore-${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-
 
       - name: Validate core/app layer boundary
         run: ./Scripts/validate-layer-boundaries.sh
@@ -88,8 +92,8 @@ jobs:
         run: ./Scripts/validate-otio-goldens.sh
 
   test:
-    name: Test (macOS 26 / Xcode)
-    runs-on: macos-26
+    name: Test (macOS 27 / Xcode)
+    runs-on: xcode-27
     timeout-minutes: 30
 
     env:
@@ -109,6 +113,10 @@ jobs:
           swift --version
           sw_vers
 
+      - name: Read Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | awk '/^Xcode/ {v=$2} /^Build version/ {b=$3} END {print v "-" b}')" >> "$GITHUB_OUTPUT"
+
       - name: Restore DerivedData cache
         id: deriveddata-cache
         uses: actions/cache/restore@v6
@@ -117,8 +125,9 @@ jobs:
           # Source-only changes can safely reuse the main-branch cache; Xcode
           # invalidates changed objects. Package/project graph changes must
           # miss exactly, because restoring modules built from an older graph
-          # can expose duplicate package products under Xcode 26.5.
-          key: deriveddata-${{ runner.os }}-v2-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.pbxproj', '**/*.xcconfig') }}
+          # can expose duplicate package products. The Xcode build is part of
+          # the key because modules never load across compiler versions.
+          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}
 
       - name: Build and test (with flake detection)
         run: ./Scripts/run-xcode-tests-with-flake-detection.sh
@@ -158,4 +167,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: DerivedData
-          key: deriveddata-${{ runner.os }}-v2-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.pbxproj', '**/*.xcconfig') }}
+          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}

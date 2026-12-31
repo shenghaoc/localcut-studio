@@ -1,52 +1,109 @@
 # Design: Phase 29 — On-Device Auto Captions
 
-> Status: **Proposed**. Target tag: **v0.2.1**. Blocked on macOS 27 leaving beta.
+> Status: **Implemented**. Target tag: **v0.2.1**.
 
 ## Goal
 
-Apple-provided on-device ASR over selected clip audio, populating the Phase 30 caption-track model. Runs off-main-actor on a dedicated `actor`; ships as review-before-apply caption proposals; fully offline.
+Transcribe the audio of one timeline clip on the Mac, let the user review the
+proposed lines, and add the chosen ones to a Phase 30 caption track with
+word timings for the karaoke highlight.
 
-The browser-editor ships Whisper Base / Tiny ONNX via ORT-WASM because the web platform has no native ASR. The native port doesn't need to vendor a model: **Apple ships on-device ASR as a first-party framework (`Speech`)** — no model bundle, no manifest, no SHA-256 pinning, no download UX.
+The browser-editor ships Whisper because the web has no speech recogniser. The
+native port uses the `Speech` framework: `SpeechAnalyzer` with a
+`SpeechTranscriber` module. macOS owns, downloads, and updates the models.
 
 ## Prerequisites
 
-- Phase 30 caption track model (`CaptionTrack`, `CaptionLine`, `WordTiming`).
-- `feature-project-persistence` for caption proposals to survive bundle round-trip.
+- Phase 30 caption tracks (`CaptionTrack`, `CaptionLine`, `WordTiming`).
+- Phase 35 speed ramps (`TimeRemapping`) and transition layout (`TransitionLayout`).
 
 ## Approach
 
-1. **Availability + authorisation.** Three-step gate before the feature is exposed:
-   ```swift
-   guard let recognizer = SFSpeechRecognizer(locale: locale),
-         recognizer.supportsOnDeviceRecognition else { return .unavailable }
-   await SFSpeechRecognizer.requestAuthorization(...)   // .authorized required
+1. **Support check.** `SpeechTranscriber.isAvailable` says whether this Mac can
+   transcribe. `SpeechTranscriber.supportedLocales` fills the language menu, and
+   `supportedLocale(equivalentTo:)` resolves the chosen language. Both run at
+   runtime; no language list is hard-coded.
+2. **Language.** In order: the language chosen in the inspector; the language tag
+   on the clip's audio track; the system language. The resolved language is shown
+   in the review sheet.
+3. **Model.** `AssetInventory.assetInstallationRequest(supporting:)` reserves the
+   language for the app and returns a request only when something must be
+   installed. Its `progress` drives a progress bar. An app may reserve
+   `maximumReservedLocales` languages, so an older reservation is released when the
+   limit is reached.
+4. **Audio.** `AssetInputSequenceProvider` decodes and converts the audio. It has no
+   time range, so the clip's used source range goes into an `AVMutableComposition`
+   and the provider reads that. Only the used range is decoded, and no
+   `AVAssetReader` code is needed. The first audio track is used, as in playback.
+5. **Transcription.** One `SpeechAnalyzer` run covers the whole range. There are no
+   windows, overlap, or stitching. `attributeOptions: [.audioTimeRange]` is
+   required: without it the text carries no timings.
+6. **Lines and words.** The timed runs are words in English but single characters in
+   Chinese. `TranscriptLineBuilder` joins runs that `NLTokenizer` sees as one word,
+   attaches punctuation to the word before it, and starts a new line at each sentence.
+   Longer sentences are split to a readable width, at clause punctuation when
+   possible. Wide (CJK) characters count as two columns.
+7. **Timeline mapping.** Proposals keep times in the *source* media. They are mapped
+   when shown and again when applied, with the clip as it is then:
    ```
-   `SFSpeechRecognizer(locale:)` returns `nil` for unsupported locales. `supportsOnDeviceRecognition` is locale-dependent. `requestAuthorization(_:)` is required even for on-device recognition — without it the first transcribe call returns `.denied` despite passing the probe. The entitlements file and `Info.plist` ship `NSSpeechRecognitionUsageDescription` so the OS can display the prompt. The request-side flag `SFSpeechRecognitionRequest.requiresOnDeviceRecognition = true` is also set as belt-and-braces, but the gate is the three steps above.
-2. **Engine + locale.** `SFSpeechRecognizer(locale:)` takes the language at init and cannot change it after; the language must be chosen BEFORE recognition starts. Three sources, in order: (a) explicit user override in the inspector; (b) language read from the clip's source asset metadata where available; (c) the system locale as a documented default. Auto-detect from the transcript happens too late to be the primary path — `NLLanguageRecognizer` only runs as a verification step AFTER recognition, flagging the proposal as "likely wrong language — re-run as XX?" when it disagrees with the chosen locale. Word-level segment timings come from `SFTranscriptionSegment.timestamp + duration`.
-3. **Audio extraction + windowing.** `AVAssetReader` pulls clip audio. A `VadGate` (energy-based, hysteresis tuned for speech) skips silence and tightens segment boundaries before recognition. Apple's `SFSpeechRecognizer` guidance bounds each recognition request to **~1 minute** of audio, so we cap window duration at **50 s** with a **2 s overlap stride** for context across boundaries. A multi-minute clip therefore breaks into a sequence of `≤50 s` windows; the stitcher merges adjacent windows by deduplicating word sequences in the overlap region. Each recognition window carries `(clipTimelineStart, windowOffsetInClip, windowDuration)` so step 4 / step 5 can place every word at the correct timeline position.
-4. **Worker.** A background `actor TranscriptionService` exposes `(asset, clip, locale) -> AsyncThrowingStream<CaptionLine>` and runs windowed recognition with overlap stride. The actor isolates Speech-framework calls from the main actor.
-5. **Timeline offset.** `SFTranscriptionSegment.timestamp` is relative to the audio buffer fed to the recognizer (window-start, NOT clip-start, NOT timeline-start). The mapping must go through the clip's source-to-timeline evaluator so that a Phase 35 speed ramp is honoured — a linear `timelineStart + offset + timestamp` would desync as soon as the clip is ramped:
+   offset   = sourceTime - clip.sourceStart           // clamped to the used range
+   authored = clip.timelineStart + outputOffset(offset) // speed-ramp evaluator
+   rendered = authored - transition ripple             // TransitionLayout.pieces
    ```
-   sourceTime  = clip.sourceStart + windowOffsetInClip + segment.timestamp
-   timelinePTS = clip.mapSourceTimeToTimeline(sourceTime)   // identity when no ramp
-   ```
-   Same chain for `WordTiming` and `CaptionLine.range`. Apply before the result reaches `CaptionTrack`; the review modal previews validate the offset against the playhead. Tests cover both the unramped case (`mapSourceTimeToTimeline` is identity → matches `clip.timelineStart + windowOffsetInClip + segment.timestamp`) and the ramped case (must pass through the speed-curve evaluator).
-6. **Review-before-apply.** A modal surfaces proposed `CaptionLine`s with per-line apply / skip. Apply commits to the existing `CaptionTrack` in a single undoable transaction. Mirrors the Phase 44 silence-trim and Phase 33 reframe review patterns.
+   Captions live in rendered time, so the transition ripple must be included. A clip
+   that was moved, trimmed, or retimed after the transcription still gets correct
+   captions. Words that were trimmed away are left out, and a deleted clip produces a
+   message instead of captions.
+8. **Review before apply.** A sheet lists the lines with a checkbox and a scrub button
+   for each. Apply adds the checked lines to the "Auto Captions" track as one undo step.
+   Cancel changes nothing.
+
+   Applying replaces the lines that an earlier transcription of the same clip added,
+   edited or not, and the sheet says how many. Each line stores its
+   `AutoCaptionOrigin`: clip, media, and start in the source. After a split, a line
+   belongs to the part that plays it, so transcribing one part keeps the captions of
+   the other. Captions of other clips, and lines without an origin, are never touched.
+9. **Highlighting.** `CaptionDrawing.wordRange` finds each word's text in order within
+   the line. Splitting on whitespace cannot do this for Chinese, where a line has few or
+   no spaces. Lines whose whitespace tokens match their words one to one keep the
+   Phase 30 behaviour.
+
+## Permission
+
+`SpeechAnalyzer` needs no speech-recognition authorisation and no
+`NSSpeechRecognitionUsageDescription`. Those belong to `SFSpeechRecognizer`, which can
+send audio to Apple. File transcription works with the authorisation status still
+`notDetermined`, also inside the App Sandbox, and shows no prompt.
+
+## Layers
+
+| Code | Place |
+|---|---|
+| Proposal models, line builder, timeline mapper | `LocalCutCore` |
+| `SpeechClipTranscriber` (Speech + AVFoundation) behind `ClipTranscribing` | `LocalCutPlatform` |
+| Workflow state, apply, inspector controls, review sheet | app |
+
+`ClipTranscribing` lets tests replace the recogniser, so failures and cancellation are
+tested without a model.
 
 ## Trade-offs
 
-- Apple-provided model only — no BYO Whisper / Core AI custom model. The browser-editor needed Whisper because the web has no ASR API; we don't. We accept Apple's quality on Mandarin / code-switching as the v1 baseline and revisit only if creator feedback says otherwise.
-- Word-level timing in Apple Speech is per-segment; Phase 30 karaoke highlight activates at segment granularity.
+- Apple's models only. Quality and languages are what macOS offers.
+- Mandarin is supported (`zh-CN`, `zh-TW`), as are `zh-HK` and `yue-CN`.
+- Proposals are not saved with the project. Accepted lines are ordinary caption lines
+  and are saved like any other.
+- The transcriber writes in its own language whatever is spoken, so a wrong language
+  setting gives poor text, not an error. The review sheet shows a warning when
+  `NLLanguageRecognizer` is confident that the text is in another language.
 
 ## Risks
 
-- `SFSpeechRecognizer.supportsOnDeviceRecognition` is `false` on older Macs and on locales that lack on-device support. On those hosts the feature is hidden — no cloud fallback, no degraded path.
-- DRM-protected audio sources fail at `AVAssetReader`; we surface this explicitly.
+- A language that is not installed needs a network connection once. The system does this
+  download; the app sends no audio anywhere and has no cloud fallback.
+- `SpeechAnalyzer` does not throw when its task is cancelled. It returns the results so
+  far, so the caller must check for cancellation before it uses them.
 
 ## Non-goals
 
-- Translation (Phase 40).
-- Speaker diarization.
-- Filler-word removal (follow-up once richer timestamps are available).
-- Streaming live captions.
-- Bundled or downloadable Whisper / Core AI custom models.
+- Translation (Phase 40), speaker labels, filler-word removal, live captions.
+- Custom or bundled speech models.

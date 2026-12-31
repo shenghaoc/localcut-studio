@@ -22,7 +22,7 @@ public nonisolated final class AlphaVideoSource: OverlayFrameSource, @unchecked 
     private let frameStarts: [TimeInterval]
     private let duration: TimeInterval
 
-    /// CIImage is Sendable in macOS 26+ SDK; the lock provides thread safety.
+    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
         var cacheOrder: [Int] = []
@@ -76,24 +76,20 @@ public nonisolated final class AlphaVideoSource: OverlayFrameSource, @unchecked 
         // Index frame timestamps using AVAssetReader.
         guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { return nil }
-        reader.add(output)
-        guard reader.startReading() else { return nil }
+        // This also adds the output to the reader.
+        let provider = reader.outputProvider(for: output)
 
         var frameStarts: [TimeInterval] = []
-        while let sampleBuffer = output.copyNextSampleBuffer() {
-            autoreleasepool {
-                let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).sanitized.seconds
-                frameStarts.append(timestamp)
+        do {
+            try reader.start()
+            while let sample = try await provider.next() {
+                frameStarts.append(sample.presentationTimeStamp.sanitized.seconds)
             }
-        }
-
-        guard !frameStarts.isEmpty,
-              reader.status != .failed,
-              reader.status != .cancelled else {
+        } catch {
             return nil
         }
+        guard !frameStarts.isEmpty else { return nil }
         let firstStart = frameStarts.first ?? 0
         let normalizedStarts = frameStarts.map { max(0, $0 - firstStart) }
 

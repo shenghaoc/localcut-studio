@@ -19,8 +19,7 @@
 
 ## R4 — Cache invalidation
 
-- **R4.1** Editing the speed curve invalidates render-cache entries for the clip's affected output time range only (depends on render cache spec).
-- **R4.2** Toggling preserve-pitch or changing the algorithm does NOT invalidate the video cache (audio-only change).
+Removed together with the render cache.
 
 ## R5 — Export
 

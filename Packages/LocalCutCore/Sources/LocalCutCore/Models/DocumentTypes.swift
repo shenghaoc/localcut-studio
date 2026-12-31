@@ -41,8 +41,10 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
     public var callouts: [CalloutClip]
     /// Phase 43 padded background preset.
     public var paddedBackground: PaddedBackgroundPreset?
-    /// Phase 43 screencast event logs persisted with the project.
-    public var screencastEventLogs: [ScreencastEventLog]
+    /// Phase 43 screencast event logs. A log grows with the length of the
+    /// recording, so the document names each one and the logs live in files of
+    /// their own.
+    public var eventLogs: [EventLogRef]
     /// Phase 44 keystroke overlay clips derived from event logs.
     public var keystrokeOverlayClips: [KeystrokeOverlayClip]
     public var aspect: ProjectAspect
@@ -68,7 +70,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
                 overlays: [OverlayClipDoc] = [],
                 callouts: [CalloutClip] = [],
                 paddedBackground: PaddedBackgroundPreset? = nil,
-                screencastEventLogs: [ScreencastEventLog] = [],
+                eventLogs: [EventLogRef] = [],
                 keystrokeOverlayClips: [KeystrokeOverlayClip] = [],
                 aspect: ProjectAspect? = nil,
                 coverFrame: CoverFrameDoc? = nil,
@@ -90,7 +92,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
         self.overlays = overlays
         self.callouts = callouts
         self.paddedBackground = paddedBackground
-        self.screencastEventLogs = screencastEventLogs
+        self.eventLogs = eventLogs
         self.keystrokeOverlayClips = keystrokeOverlayClips
         self.aspect = aspect ?? ProjectAspect.infer(width: renderWidth, height: renderHeight)
         self.coverFrame = coverFrame
@@ -101,7 +103,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, bundleFormat, name, renderWidth, renderHeight, frameRate,
              workingColourSpace, media, videoTracks, audioTracks, captionTracks,
-             markers, audioBus, overlays, callouts, paddedBackground, screencastEventLogs,
+             markers, audioBus, overlays, callouts, paddedBackground, eventLogs,
              keystrokeOverlayClips, aspect, coverFrame, sceneDoc, layoutTracks
     }
 
@@ -127,7 +129,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
         overlays = try c.decodeIfPresent([OverlayClipDoc].self, forKey: .overlays) ?? []
         callouts = try c.decodeIfPresent([CalloutClip].self, forKey: .callouts) ?? []
         paddedBackground = try c.decodeIfPresent(PaddedBackgroundPreset.self, forKey: .paddedBackground)
-        screencastEventLogs = try c.decodeIfPresent([ScreencastEventLog].self, forKey: .screencastEventLogs) ?? []
+        eventLogs = try c.decodeIfPresent([EventLogRef].self, forKey: .eventLogs) ?? []
         keystrokeOverlayClips = try c.decodeIfPresent([KeystrokeOverlayClip].self, forKey: .keystrokeOverlayClips) ?? []
         // Lenient: an unknown future aspect raw value falls back to render-size
         // inference rather than failing the whole document open.
@@ -155,6 +157,34 @@ public struct ProjectDocument: Codable, Equatable, Sendable {
 
     public init(data: Data) throws {
         self = try JSONDecoder().decode(ProjectDocument.self, from: data)
+    }
+}
+
+// MARK: - Event log references
+
+/// Names a screencast event log stored outside the project JSON.
+///
+/// The file is named after the SHA-256 of its contents, so a log is never
+/// overwritten by a different one and a damaged file is recognized on read.
+public struct EventLogRef: Codable, Hashable, Sendable {
+    /// The recording session the log belongs to.
+    public var sessionID: UUID
+    /// Lowercase hexadecimal SHA-256 of the log file.
+    public var digest: String
+
+    public init(sessionID: UUID, digest: String) {
+        self.sessionID = sessionID
+        self.digest = digest
+    }
+
+    /// The log's file name, or `nil` when `digest` is not a SHA-256. The digest
+    /// comes from a file the user opened, so it must not be able to name a path.
+    public var fileName: String? {
+        guard digest.utf8.count == 64,
+              digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            return nil
+        }
+        return "\(digest).json"
     }
 }
 

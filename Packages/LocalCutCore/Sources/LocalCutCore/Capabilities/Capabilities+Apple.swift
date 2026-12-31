@@ -9,34 +9,25 @@ extension Capabilities {
     public static var current: Capabilities { AppleCapabilityProbe.current }
 
     public static func probe() -> Capabilities {
-        let chip = probeAppleChipFamily()
-        let memory = sysctlUInt64("hw.memsize") ?? 0
-        let encoders = probeHardwareEncoderCount()
-        let os = OSVersion(ProcessInfo.processInfo.operatingSystemVersion)
-        return Capabilities(
-            chip: chip,
-            unifiedMemoryBytes: memory,
-            videoEncoderCount: encoders,
-            osVersion: os)
-    }
-
-    private static func probeAppleChipFamily() -> ChipFamily {
-        let isAppleSilicon = sysctlInt("hw.optional.arm64") == 1
-        guard isAppleSilicon else { return .intel }
         let board = sysctlString("hw.model") ?? ""
-        return .appleSilicon(generation: appleSiliconGeneration(forBoard: board))
+        return Capabilities(
+            chipGeneration: appleSiliconGeneration(forBoard: board),
+            unifiedMemoryBytes: sysctlUInt64("hw.memsize") ?? 0,
+            hasHardwareVideoEncoder: probeHardwareVideoEncoder())
     }
 
-    /// Counts hardware-accelerated encoders reported by VideoToolbox.
-    public static func probeHardwareEncoderCount() -> Int {
+    /// Whether VideoToolbox lists a hardware encoder for a codec the app
+    /// records. ProRes and JPEG rows do not count.
+    static func probeHardwareVideoEncoder() -> Bool {
         var listRef: CFArray?
-        let status = VTCopyVideoEncoderList(nil, &listRef)
-        guard status == noErr, let list = listRef else { return 0 }
-        let hardwareKey = kVTVideoEncoderList_IsHardwareAccelerated as String
-        return (list as NSArray).reduce(into: 0) { count, entry in
-            guard let properties = entry as? [String: Any],
-                  properties[hardwareKey] as? Bool == true else { return }
-            count += 1
+        guard VTCopyVideoEncoderList(nil, &listRef) == noErr,
+              let list = listRef as? [[String: Any]] else { return false }
+        let codecs = [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC]
+        return list.contains { encoder in
+            guard encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool == true,
+                  let codec = (encoder[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value
+            else { return false }
+            return codecs.contains(codec)
         }
     }
 }
@@ -54,13 +45,6 @@ private func sysctlString(_ name: String) -> String? {
         buffer.removeSubrange(nul...)
     }
     return String(decoding: buffer, as: UTF8.self)
-}
-
-private func sysctlInt(_ name: String) -> Int? {
-    var value: Int32 = 0
-    var size = MemoryLayout<Int32>.size
-    guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
-    return Int(value)
 }
 
 private func sysctlUInt64(_ name: String) -> UInt64? {

@@ -21,6 +21,7 @@ The single-file `.lcstudio` format keeps working and is the migration source. Ex
 MyProject.lcbundle/                       (directory, declared as a UTType conforming to .package)
 ├── project.json                          ProjectDocument JSON; v3 schema with bundleFormat: "1"
 ├── fingerprints.json                     SHA-256 of every file under assets/, keyed by relative path
+├── events/<sha256>.json                  screencast event logs named by the document's eventLogs
 └── assets/                               copies (or APFS clones / hard links) of imported media
     ├── 6E8D…F2.mov                       file name = MediaRef.id (UUID).extension
     ├── 6E8D…F2.mov.json                  (optional, future) per-asset metadata sidecar
@@ -169,7 +170,7 @@ Lenient decoding is the existing pattern (`decodeIfPresent` everywhere); no beha
 
 ## Non-goals
 
-- **No proxy / render cache yet.** Phase 19's render cache slots cleanly into a future `bundle/Caches/` subdirectory, but is not part of this spec.
+- **No proxies yet.** They slot cleanly into a future `bundle/Caches/` subdirectory, but are not part of this spec.
 - **No per-asset metadata sidecar yet.** A `assets/<id>.<ext>.json` for waveform peaks / thumbnails is reserved but not written here.
 - **No Quick Look bundle preview.** Default Finder behaviour applies; a thumbnail provider is a follow-up.
 - **No automatic .lcstudio cleanup on conversion.** The migration leaves the original alone so the user can verify the bundle first.

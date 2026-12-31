@@ -1,7 +1,6 @@
 import Foundation
 import AVFoundation
 import CoreGraphics
-import Darwin
 import ScreenCaptureKit
 
 public enum CaptureSourceCatalog {
@@ -15,22 +14,24 @@ public enum CaptureSourceCatalog {
         var options: [CaptureSourceOption] = []
 
         for display in content.displays {
-            let width = max(16, display.width)
-            let height = max(16, display.height)
+            let size = pixelSize(
+                of: SCContentFilter(display: display, excludingWindows: []),
+                fallback: display.frame.size)
             options.append(CaptureSourceOption(
                 id: "display-\(display.displayID)",
                 title: "Display \(display.displayID)",
-                subtitle: "\(width) x \(height)",
-                target: .display(displayID: display.displayID, width: width, height: height),
-                width: width,
-                height: height))
+                subtitle: "\(size.width) x \(size.height)",
+                target: .display(displayID: display.displayID, width: size.width, height: size.height),
+                width: size.width,
+                height: size.height))
         }
 
         for window in content.windows where window.isOnScreen {
             let owner = window.owningApplication?.applicationName ?? "Window"
             let title = window.title ?? ""
-            let width = max(16, Int(window.frame.width.rounded()))
-            let height = max(16, Int(window.frame.height.rounded()))
+            let size = pixelSize(
+                of: SCContentFilter(desktopIndependentWindow: window),
+                fallback: window.frame.size)
             options.append(CaptureSourceOption(
                 id: "window-\(window.windowID)",
                 title: title.isEmpty ? owner : title,
@@ -39,11 +40,11 @@ public enum CaptureSourceCatalog {
                     windowID: window.windowID,
                     title: title,
                     owner: owner,
-                    width: width,
-                    height: height,
+                    width: size.width,
+                    height: size.height,
                     frame: window.frame),
-                width: width,
-                height: height))
+                width: size.width,
+                height: size.height))
         }
 
         let firstDisplay = content.displays.first
@@ -59,8 +60,9 @@ public enum CaptureSourceCatalog {
                 appWindows.contains(where: { display.frame.intersects($0.frame) })
             }) ?? firstDisplay
             guard let display else { continue }
-            let width = max(16, display.width)
-            let height = max(16, display.height)
+            let size = pixelSize(
+                of: SCContentFilter(display: display, including: [application], exceptingWindows: []),
+                fallback: display.frame.size)
             options.append(CaptureSourceOption(
                 id: "app-\(application.processID)",
                 title: application.applicationName,
@@ -70,13 +72,18 @@ public enum CaptureSourceCatalog {
                     bundleIdentifier: application.bundleIdentifier,
                     name: application.applicationName,
                     displayID: display.displayID,
-                    width: width,
-                    height: height),
-                width: width,
-                height: height))
+                    width: size.width,
+                    height: size.height),
+                width: size.width,
+                height: size.height))
         }
 
         return options
+    }
+
+    private static func pixelSize(of filter: SCContentFilter, fallback: CGSize) -> CapturePixelSize {
+        let points = filter.contentRect.isEmpty ? fallback : filter.contentRect.size
+        return CapturePixelSize(points: points, pointPixelScale: CGFloat(filter.pointPixelScale))
     }
 
     @MainActor
@@ -95,21 +102,5 @@ public enum CaptureSourceCatalog {
             mediaType: .audio,
             position: .unspecified)
         return discovery.devices.map { CaptureDeviceOption(id: $0.uniqueID, title: $0.localizedName) }
-    }
-
-    /// True when the host supports system audio capture via ScreenCaptureKit.
-    /// System audio requires macOS 13+ and a chip with hardware audio routing
-    /// (Apple Silicon). Intel Macs running macOS 13+ may report the capability
-    /// but cannot reliably deliver system audio through SCStream.
-    public static nonisolated var isSystemAudioAvailable: Bool {
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-        if os.majorVersion < 13 { return false }
-        let isAppleSilicon = {
-            var value: Int32 = 0
-            var size = MemoryLayout<Int32>.size
-            guard sysctlbyname("hw.optional.arm64", &value, &size, nil, 0) == 0 else { return false }
-            return value == 1
-        }()
-        return isAppleSilicon
     }
 }

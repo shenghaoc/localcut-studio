@@ -5,17 +5,11 @@ import CoreMedia
 import LocalCutCore
 @testable import LocalCut_Studio
 
-// The pure detection-core unit tests (peak picking, tempo, quantisation,
-// synthetic determinism, DP track-back, cache round-trip) live in
-// `Packages/LocalCutCore/Tests/LocalCutCoreTests/BeatDetectionTests.swift` and
-// run via the fast `swift test` loop. The app test target keeps the tests that
-// genuinely need AVFoundation decode or the `EditorModel` integration.
+@Suite("Beat tools — analyzer")
+struct BeatAnalyzerTests {
 
-@Suite("Beat tools — asset decode")
-struct BeatAssetDecodeTests {
-
-    @Test("Analysing the same WAV file fixture twice is deterministic")
-    func deterministicFileAnalysis() async throws {
+    @Test("Analysing the same file twice gives the same beats")
+    func deterministic() async throws {
         let url = try writeFixtureWAV(sampleRate: 22_050, duration: 5, bpm: 120)
         defer { try? FileManager.default.removeItem(at: url) }
         let analyzer = BeatAnalyzer()
@@ -27,11 +21,72 @@ struct BeatAssetDecodeTests {
         #expect(!first.beatTimes.isEmpty)
         #expect(abs(first.tempoBPM - 120) < 5)
     }
+
+    @Test("Beats land on the pulses, inside the file", arguments: [90.0, 120, 174])
+    func beatPositions(bpm: Double) async throws {
+        let duration = 20.0
+        let url = try writeFixtureWAV(sampleRate: 22_050, duration: duration, bpm: bpm)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let analysis = try await BeatAnalyzer().analyze(url: url)
+
+        let interval = 60 / bpm
+        #expect(abs(analysis.tempoBPM - bpm) < 1)
+        #expect(abs(analysis.beatTimes.count - Int((duration / interval).rounded(.up))) <= 1)
+        for beat in analysis.beatTimes {
+            let nearestPulse = (beat.seconds / interval).rounded() * interval
+            #expect(abs(beat.seconds - nearestPulse) < 0.03)
+            #expect(beat.seconds < duration)
+            #expect(beat.timescale == BeatAnalysis.timescale)
+        }
+    }
+
+    /// An analysis blocks its thread, and Core ML needs one of the threads that
+    /// Swift tasks share to finish it.
+    @Test("More analyses than processor cores finish at the same time", .timeLimit(.minutes(2)))
+    func parallelAnalyses() async throws {
+        let url = try writeFixtureWAV(sampleRate: 22_050, duration: 5, bpm: 120)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let tempos = try await withThrowingTaskGroup(of: Double.self) { group in
+            for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount + 4) {
+                group.addTask { try await BeatAnalyzer().analyze(url: url).tempoBPM }
+            }
+            var tempos: [Double] = []
+            for try await tempo in group { tempos.append(tempo) }
+            return tempos
+        }
+
+        #expect(tempos.allSatisfy { abs($0 - 120) < 5 })
+    }
+
+    @Test("Silence has no beats")
+    func silence() async throws {
+        let url = try writeFixtureWAV(sampleRate: 22_050, duration: 8, bpm: 120, amplitude: 0)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let analysis = try await BeatAnalyzer().analyze(url: url)
+
+        #expect(analysis.beatTimes.isEmpty)
+        #expect(analysis.tempoBPM == 0)
+    }
+
+    @Test("A file without audio reports why it failed")
+    func noAudio() async throws {
+        let url = try await makeVideoFixture(seconds: 1)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        await #expect {
+            try await BeatAnalyzer().analyze(url: url)
+        } throws: { error in
+            error.localizedDescription == "No audio track was found."
+        }
+    }
 }
 
 // MARK: - WAV fixture helpers (shared by the decode + reopen tests)
 
-func writeFixtureWAV(sampleRate: Int, duration: Double, bpm: Double) throws -> URL {
+func writeFixtureWAV(sampleRate: Int, duration: Double, bpm: Double, amplitude: Float = 0.8) throws -> URL {
     let count = Int(Double(sampleRate) * duration)
     var samples = [Float](repeating: 0, count: count)
     let interval = 60.0 / bpm
@@ -40,7 +95,7 @@ func writeFixtureWAV(sampleRate: Int, duration: Double, bpm: Double) throws -> U
         let start = Int(t * Double(sampleRate))
         for offset in 0..<min(256, count - start) {
             let env = 1.0 - Float(offset) / 256.0
-            samples[start + offset] = sin(Float(2 * Double.pi * 440 * Double(offset) / Double(sampleRate))) * env * 0.8
+            samples[start + offset] = sin(Float(2 * Double.pi * 440 * Double(offset) / Double(sampleRate))) * env * amplitude
         }
         t += interval
     }
@@ -106,8 +161,7 @@ struct BeatToolsEditorTests {
 
         model.beatAnalyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
-            beatTimes: [time(1), time(2), time(3), time(4)],
-            confidence: 0.9)
+            beatTimes: [time(1), time(2), time(3), time(4)])
 
         return (model, media, audioClip, videoClip)
     }
@@ -191,8 +245,7 @@ struct BeatToolsEditorTests {
         model.selectedClipID = clip.id
         model.beatAnalyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
-            beatTimes: [sourceStart + time(3), sourceStart + time(7)],
-            confidence: 1)
+            beatTimes: [sourceStart + time(3), sourceStart + time(7)])
         return (model, clip, scalarTrack, speedTrack, transformTrack)
     }
 
@@ -307,7 +360,7 @@ struct BeatToolsEditorTests {
         // Beats every 5 ms — far below one frame (1/30 s) — would yield sub-frame
         // clips without the consecutive min-gap filter.
         let dense = stride(from: 0.2, through: 1.8, by: 0.005).map { time($0) }
-        model.beatAnalyses[media.id] = BeatAnalysis(tempoBPM: 200, beatTimes: dense, confidence: 0.9)
+        model.beatAnalyses[media.id] = BeatAnalysis(tempoBPM: 200, beatTimes: dense)
 
         model.cutSelectedClipAtBeats()
 
@@ -324,8 +377,7 @@ struct BeatToolsEditorTests {
         model.selectedClipID = videoClip.id
         model.beatAnalyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
-            beatTimes: [.zero, videoClip.duration],
-            confidence: 1)
+            beatTimes: [.zero, videoClip.duration])
 
         model.cutSelectedClipAtBeats()
 

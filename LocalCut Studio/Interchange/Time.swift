@@ -93,7 +93,7 @@ func interchangeTimebase(for doc: ProjectDocument) -> InterchangeTimebase {
 
 /// Builds a timebase from a Double frame rate, preserving exact rational
 /// representation for fractional rates (23.976, 29.97, 59.94).
-private func timebase(for fps: Double) -> InterchangeTimebase {
+func timebase(for fps: Double) -> InterchangeTimebase {
     // Check for well-known fractional rates.
     if abs(fps - 23.976) < 0.002 {
         return InterchangeTimebase(rate: 24000, frameDurationTimescale: 1001)

@@ -65,7 +65,7 @@ We picked libproc over Mach's `task_info` for two reasons. First, the Mach inter
 
 ### GPU utilisation (best-effort proxy)
 
-macOS 26 has no public entitlement-free GPU counter accessor (`IOReport` requires `com.apple.private.iokit.ioreporting`; `MTLCounterSet` requires per-encoder counter buffers we don't allocate). The agent estimates GPU pressure as `mean(renderTime) / frameDuration` clamped to 0…1 — the proportion of frame budget the compositor (Core Image → Metal under the hood) is consuming. The bridge also exposes a monotonic `totalFrameCount`; if no new frames landed during a tick (player paused, no composition), the agent reports GPU = 0 instead of dragging the historical mean off the ring. The label in the panel reads "GPU (est.)" with a help tooltip explaining the heuristic. When macOS 27 ships a public counter API the probe swaps in without changing the bridge contract.
+macOS has no public entitlement-free GPU counter accessor (`IOReport` requires `com.apple.private.iokit.ioreporting`; `MTLCounterSet` requires per-encoder counter buffers we don't allocate). The agent estimates GPU pressure as `mean(renderTime) / frameDuration` clamped to 0…1 — the proportion of frame budget the compositor (Core Image → Metal under the hood) is consuming. The bridge also exposes a monotonic `totalFrameCount`; if no new frames landed during a tick (player paused, no composition), the agent reports GPU = 0 instead of dragging the historical mean off the ring. The label in the panel reads "GPU (est.)" with a help tooltip explaining the heuristic. When macOS 27 ships a public counter API the probe swaps in without changing the bridge contract.
 
 ### Active decoder count
 

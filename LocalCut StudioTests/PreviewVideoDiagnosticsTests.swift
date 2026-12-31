@@ -156,8 +156,6 @@ struct PreviewVideoDiagnosticsTests {
             asset: built.composition,
             presetName: AVAssetExportPresetHighestQuality))
         session.videoComposition = videoComp
-        session.outputURL = exportURL
-        session.outputFileType = .mov
         try await session.export(to: exportURL, as: .mov)
 
         // Verify the exported file has video.

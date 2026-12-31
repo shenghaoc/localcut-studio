@@ -11,7 +11,7 @@ The editing core turns a `Project` into AVFoundation objects that drive preview 
 
 ## Rules
 
-1. **One build, two consumers** — `CompositionBuilder.build(project:)` returns a `BuiltComposition` (composition + optional `AVVideoComposition` + duration). Preview wraps it in `AVPlayerItem`; export feeds it to `AVAssetExportSession`. Never compute effects/transforms in only one path.
+1. **One build, two consumers** — `CompositionBuilder.build(project:)` returns a `BuiltComposition` (composition + optional `AVVideoComposition` + duration). Preview wraps it in `AVPlayerItem`; export passes `outputSize:` and feeds it to `AVAssetExportSession` or `MovieWriter`. Never compute effects/transforms in only one path.
 2. **`CMTime` everywhere** — all editing math uses `CMTime`/`CMTimeRange` at timescale `600`. Convert to `Double` seconds only at the UI boundary (pixels ↔ time).
 3. **Async loading only** — `try await asset.load(.duration)`, `loadTracks(withMediaType:)`, `track.load(.naturalSize)`, `.preferredTransform`. Never the deprecated synchronous accessors.
 4. **One composition track per project track** — clips on a track share a composition track (a layer). Insert with `insertTimeRange(_:of:at:)` using the clip's source range and timeline start.

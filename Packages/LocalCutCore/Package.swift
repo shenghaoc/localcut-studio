@@ -65,7 +65,7 @@ targets.append(
 let package = Package(
     name: "LocalCutCore",
     platforms: [
-        .macOS("26.0"),
+        .macOS("27.0"),
     ],
     products: products,
     dependencies: dependencies,

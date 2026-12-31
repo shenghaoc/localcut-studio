@@ -1,0 +1,7 @@
+// LocalCut StudioTests.xcconfig: the unit tests, which run inside the app.
+
+PRODUCT_BUNDLE_IDENTIFIER = com.shenghaoc.LocalCutStudioTests
+GENERATE_INFOPLIST_FILE = YES
+TEST_HOST = $(BUILT_PRODUCTS_DIR)/LocalCut Studio.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LocalCut Studio
+BUNDLE_LOADER = $(TEST_HOST)
+OTHER_LDFLAGS = -framework AppIntents

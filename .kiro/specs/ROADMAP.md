@@ -1,10 +1,10 @@
 # Roadmap to parity with browser-editor v1
 
-LocalCut Studio is the native macOS port of [browser-editor](https://github.com/shenghaoc/browser-editor), which has reached **v1.0.0**. This document plans the path from our current **v0.1.0** (Phase 1 foundation) to a parity **v1.0.0** native release.
+LocalCut Studio is the native macOS port of [browser-editor](https://github.com/shenghaoc/browser-editor), which has reached **v1.0.0**. This document plans the path from the **v0.1.0** foundation (Phase 1) to a parity **v1.0.0** native release.
 
-The plan splits the upstream roadmap by ML dependency. macOS 27 is still in beta at the time of writing, so [Apple's on-device Core AI stack](https://developer.apple.com/core-ai/) (Foundation Models, Translation, Speech, Vision) — which supersedes the older Core ML framework — is out of reach for now. We ship every feature that does **not** need on-device ML first, then resume with the ML-backed features once macOS 27 leaves beta.
+The plan splits the upstream roadmap by ML dependency. The non-ML phases came first. The ML phases use Apple's on-device frameworks (Speech, Vision, VideoToolbox, Translation, Foundation Models). Phase 29 has landed and the rest are ready to start: macOS 27 has shipped and is the minimum version, so every phase shares one OS baseline.
 
-> **Versioning note.** Apple jumped the marketing version from macOS 15 (Sequoia, 2024) to **macOS 26** (Tahoe, 2025), aligning every Apple OS marketing number with its calendar year (iOS 26, watchOS 26, etc.). macOS 27 is the 2026 release — currently in beta. The non-sequential gap between 15 and 26 is real, not a typo. `MACOSX_DEPLOYMENT_TARGET = 26.0` in `LocalCut Studio.xcodeproj` corresponds to Apple's 2025 marketing version, and `VTFrameProcessor` referenced in Phase 37 is the API introduced in macOS 15.4 (still the live API on macOS 26+).
+> **Platform baseline.** The app and the `LocalCutCore` package target macOS 27 only (`MACOSX_DEPLOYMENT_TARGET = 27.0`), which runs on Apple silicon only. There is no Intel path and no `#available` check for older systems.
 
 ## Version path
 
@@ -30,9 +30,9 @@ Each completed phase bumps **MARKETING_VERSION** by `0.0.1`; the final phase shi
 | v0.1.14 | 47 | [phase-47-whip-publish](./phase-47-whip-publish/) | WHIP publish (RFC 9725) |
 | **v0.2.0** | 48 | [phase-48-otio-interchange](./phase-48-otio-interchange/) | OpenTimelineIO export + CMX3600 EDL |
 
-### v0.2.x → v1.0.0 — ML phases (Core AI on macOS 27)
+### v0.2.x → v1.0.0 — ML phases
 
-Each completed phase bumps **MARKETING_VERSION** by `0.0.1`; the final phase ships as `v1.0.0` — parity with browser-editor v1. These phases begin only after macOS 27 leaves beta.
+Each completed phase bumps **MARKETING_VERSION** by `0.0.1`; the final phase ships as `v1.0.0` — parity with browser-editor v1. None of them is blocked.
 
 Order follows the upstream recommendation (29 → 31 → 33 → 32b → 37, with 40 last so the v1.0.0 cut is the language pack).
 
@@ -62,30 +62,30 @@ These currently-proposed feature specs are **prerequisites** for many of the pha
 | [feature-colour-management](./feature-colour-management/) | Working-space tagged pixel buffers + waveform/vectorscope overlay | 38 |
 | [feature-markers](./feature-markers/) | `TimelineMarker` model + ruler rendering + add/remove/keyboard | 34, 44 |
 | [feature-diagnostics](./feature-diagnostics/) | Single-pane perf/probe panel (CPU, GPU est., decoders, render-time p95, drops) | 37, 41, 46 |
-| [feature-render-cache](./feature-render-cache/) | Post-effect-chain `CIImage` cache keyed on (clip id, effect chain hash, time, render size) under Caches/ | 35, 37 |
 | [feature-capability-tiers](./feature-capability-tiers/) | Chip / memory / encoder probe → `baseline` / `accelerated` / `pro` verdicts | 37, 41, 45 |
 | [feature-audio-master-bus](./feature-audio-master-bus/) | `AVAudioEngine` master bus (live + offline graphs), per-clip envelopes, meters | 35, 36, 46 |
 | [feature-project-bundles](./feature-project-bundles/) | `.lcbundle` directory format with `project.json` + `assets/` + fingerprints | 30, 34, 38, 48 |
 
 The following infrastructure was implied by browser phases referenced in the prompts (P10 markers, P14 GPU title raster, P15 keyframes, P16 audio buses, P17/24 export expansion, P19 proxy/render cache, P21 colour management, P22 caption tracks, P25 diagnostics, P26 capability tiers). P10 / P14 / P15 / P16 / P17/24 / P19 / P21 / P22 / P25 / P26 are now specced above. The rest are **not yet specced** for the native port and each spec calls out the ones it needs in its design `Prerequisites` section. Spec them as they become blocking; do not pre-spec speculatively.
 
-## Why "Core AI on macOS 27" replaces the browser ML runtime
+The render cache (P19) was built and then removed. Reading a processed frame back into an 8-bit image, and spilling old ones to disk as PNG, took 5 to 65 ms per frame on an M5; drawing the effects again takes 1 to 5 ms and keeps the full colour precision. A new cache needs measurements that beat that.
 
-The browser prompts assume "Phase 28": a worker-owned inference runtime over `transformers.js` / `onnxruntime-web` with a WebGPU → WebNN → WASM ladder, OPFS-cached weights, and zero-copy `VideoFrame` ↔ tensor IO. The native port replaces all of this with Apple's stack:
+## Why Apple's frameworks replace the browser ML runtime
 
-| Browser ML runtime (P28) | Native macOS equivalent |
+The browser prompts assume "Phase 28": a worker-owned inference runtime over `transformers.js` / `onnxruntime-web` with a WebGPU → WebNN → WASM ladder, OPFS-cached weights, and zero-copy `VideoFrame` ↔ tensor IO. The native port needs no inference runtime at all. No spec uses a custom model; each ML phase calls a framework that brings its own:
+
+| Phase | Framework |
 |---|---|
-| transformers.js / onnxruntime-web | **Core AI** runtime + Foundation Models (macOS 27+) — Core AI is the umbrella that supersedes Core ML |
-| WebGPU compute / WebNN | Neural Engine + Metal Performance Shaders Graph (Core AI selects compute units) |
-| OPFS-cached weights + manifest | App container `Models/` with notarised manifest; many models bundled with the OS |
-| Per-EP execution providers | Core AI compute-unit selection chosen by a probe |
-| `VideoFrame` → external texture | `CVPixelBuffer` → Metal texture (zero-copy via IOSurface) |
-| Origin trial token gating | OS version + chip family + Foundation Models availability check |
-| Model download size UX | Bundled or on-demand Core AI model with progress on first use |
+| 29 Auto captions | Speech (`SpeechAnalyzer` + `SpeechTranscriber`) |
+| 31 Portrait matting | Vision person segmentation |
+| 32b Landmark beauty | Vision face landmarks |
+| 33 Smart reframe | Vision face rectangles + saliency |
+| 37 Frame interpolation | VideoToolbox `VTFrameProcessor` |
+| 40 Language tools | Translation + Foundation Models |
 
-The ML phases (29, 31, 32b, 33, 37, 40) each name the specific Apple framework or Core AI model they target. Phase 40 is the only one that depends on **Foundation Models** (`com.apple.foundationmodels`) being publicly available; the others use Vision / Speech / Core AI / VideoToolbox which are mature on macOS 26 but get materially better APIs and on-device models on macOS 27. We wait for 27 to land everywhere so every ML feature shares one minimum-OS baseline.
+The system owns model storage, compute-unit selection and updates. What remains for the app is checking availability at runtime, showing progress when the system downloads a model, and keeping pixels on `IOSurface`-backed `CVPixelBuffer`s.
 
-Note on Phase 37: VideoToolbox's `VTFrameProcessor` (macOS 15.4+) ships native frame interpolation, frame-rate conversion, optical flow, and motion blur on the Neural Engine — Phase 37 uses it directly rather than vendoring a Core AI port of RIFE.
+Note on Phase 37: VideoToolbox's `VTFrameProcessor` ships native frame interpolation, frame-rate conversion, optical flow, and motion blur on the Neural Engine — Phase 37 uses it directly rather than vendoring a port of RIFE. Low-latency interpolation accepts arbitrary sizes only up to 1080p; larger sources use frame-rate conversion.
 
 ## Third-party dependencies
 
@@ -100,18 +100,18 @@ Every other ML / media path uses an Apple-provided API — no vendored on-device
 
 ## Apple API spot-checks
 
-API symbols cited in the specs were spot-checked against Apple's documentation as of June 2026:
+API symbols cited in the specs were spot-checked against Apple's documentation as of June 2026, and those marked *(27 SDK)* against the macOS 27 SDK:
 
-- **`SystemLanguageModel.default.availability`** + **`LanguageModelSession.respond(to:)`** (Foundation Models, macOS 26+) — verified against WWDC25 §286.
+- **`SystemLanguageModel.default.availability`** + **`LanguageModelSession.respond(to:)`** (Foundation Models) — verified against WWDC25 §286.
 - **`LanguageAvailability.status(from:to:)`** (Translation framework) + SwiftUI **`.translationTask(_:)`** — verified against framework reference.
-- **`SFSpeechRecognizer(locale:).supportsOnDeviceRecognition`** — instance property, depends on locale; gate must be re-run when language changes.
+- **`SpeechTranscriber.isAvailable`** + **`SpeechTranscriber.supportedLocales`** *(27 SDK)* — runtime support check for Phase 29; models install through `AssetInventory`.
 - **`VNGeneratePersonSegmentationRequest`** / **`VNDetectFaceLandmarksRequest`** (returns `[VNFaceObservation]` with `landmarks: VNFaceLandmarks2D?` — detection + landmarks in one pass) / **`VNDetectFaceRectanglesRequest`** / **`VNGenerateAttentionBasedSaliencyImageRequest`** — Vision framework, all current.
-- **`VTFrameProcessor`** (class, macOS 15.4+ / Mac Catalyst 26+ / iOS / iPadOS / tvOS / visionOS 26+) — lifecycle is `init()` → `startSession(configuration:) throws` → `process(with: MTLCommandBuffer, parameters:)` (the Metal variant; async-sequence and completion-handler variants also exist) → `endSession()`. Configurations conform to `VTFrameProcessorConfiguration`: `VTLowLatencyFrameInterpolationConfiguration`, `VTFrameRateConversionConfiguration`, `VTOpticalFlowConfiguration`, `VTMotionBlurConfiguration`. Frames cross as `VTFrameProcessorFrame` / `VTFrameProcessorFrame.ReadOnlyFrame`. Configurations cannot be swapped on a live processor; create one processor per use case.
+- **`VTFrameProcessor`** — lifecycle is `init()` → `startSession(configuration:) throws` → `process(with: MTLCommandBuffer, parameters:)` (the Metal variant; async-sequence and completion-handler variants also exist) → `endSession()`. Configurations conform to `VTFrameProcessorConfiguration`: `VTLowLatencyFrameInterpolationConfiguration`, `VTFrameRateConversionConfiguration`, `VTOpticalFlowConfiguration`, `VTMotionBlurConfiguration`. Frames cross as `VTFrameProcessorFrame` / `VTFrameProcessorFrame.ReadOnlyFrame`. Configurations cannot be swapped on a live processor; create one processor per use case. `VTLowLatencyFrameInterpolationConfiguration` is limited to 1920 px per side and 2,073,600 px in total *(27 SDK)*.
 - **`AVAudioInputNode.setVoiceProcessingEnabled(_:)`** — real-time-rendering only; refuses `manualRenderingMode = .offline` (WWDC19 §510). Phase 36 splits live + offline graphs as a consequence.
 - **`AVMutableCompositionTrack.scaleTimeRange(_:toDuration:)`** — per-track, shifts every clip after it on the same track; build order matters or isolate to a dedicated track.
 - **`AVMutableAudioMixInputParameters.audioTimePitchAlgorithm`** — per-input-parameters, NOT on `AVMutableAudioMix`.
 - **`AVAssetWriter.movieFragmentInterval`** — the property that creates a fragmented `.mov` readable up to the last flushed fragment.
-- **`SCStreamConfiguration.capturesAudio = true`** (ScreenCaptureKit, macOS 13+) for system audio.
+- **`SCStreamConfiguration.capturesAudio = true`** (ScreenCaptureKit) for system audio.
 - **`CMClockGetHostTimeClock()`** for shared capture timing — PTS are ns-since-boot; must be normalised by subtracting a `sessionStartHostTime` snapshot.
 - **`NSEvent.addLocalMonitorForEvents(matching:handler:)`** for Phase 43's own-process event log — does not require Accessibility permission (cross-app via `CGEventTap` would, and is out of scope).
 - **`FileManager.url(for: .cachesDirectory, in: .userDomainMask, ...)`** for Phase 46's spill — App Sandbox grants the container Caches directly; no security-scoped bookmark needed.
@@ -120,7 +120,7 @@ If a symbol resolves differently when Xcode is opened, update the spec rather th
 
 ## Source-of-truth note
 
-The canonical source for each phase's intent is the **shipped** spec in the upstream [browser-editor](https://github.com/shenghaoc/browser-editor) repo's `.kiro/specs/phase-NN-*/`. When implementing a phase here, cross-reference the upstream `design.md` for concrete decisions (model choice + provenance, parameter ranges, container formats, exact heuristics) — the macOS specs in this folder paraphrase those decisions for the AVFoundation / Metal / Core AI stack but do not duplicate every tuning constant.
+The canonical source for each phase's intent is the **shipped** spec in the upstream [browser-editor](https://github.com/shenghaoc/browser-editor) repo's `.kiro/specs/phase-NN-*/`. When implementing a phase here, cross-reference the upstream `design.md` for concrete decisions (model choice + provenance, parameter ranges, container formats, exact heuristics) — the macOS specs in this folder paraphrase those decisions for the AVFoundation / Metal / Vision stack but do not duplicate every tuning constant.
 
 | Phase | macOS spec drafted from |
 |---|---|
