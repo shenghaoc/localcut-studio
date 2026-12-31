@@ -3,15 +3,13 @@ import CoreImage
 import CoreGraphics
 import CoreMedia
 import ImageIO
-import os
+import Synchronization
 import UniformTypeIdentifiers
 import LocalCutCore
 
 /// Decodes frames from animated image files (WebP, GIF, APNG) using ImageIO.
 /// Frames are decoded on demand and cached in a sliding window to bound memory.
-/// `@unchecked Sendable`: frame cache is protected by `lock`; immutable
-/// metadata (`frameCount`, `frameDurations`, `frameStarts`) is set in `init`.
-public nonisolated final class AnimatedImageSource: OverlayFrameSource, @unchecked Sendable {
+public nonisolated final class AnimatedImageSource: OverlayFrameSource {
     public nonisolated let naturalSize: CGSize
     private let url: URL
     private let frameCount: Int
@@ -21,11 +19,10 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource, @uncheck
     /// Cumulative start time for each frame.
     private let frameStarts: [TimeInterval]
     /// Sliding-window cache: index → CIImage. Protected by lock.
-    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
     }
-    private let cacheState = OSAllocatedUnfairLock(initialState: CacheState())
+    private let cacheState = Mutex(CacheState())
     private let maxCachedFrames = 8
 
     public init?(url: URL) {

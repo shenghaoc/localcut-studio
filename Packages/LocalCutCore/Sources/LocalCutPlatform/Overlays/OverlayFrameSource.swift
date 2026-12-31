@@ -33,13 +33,12 @@ public extension OverlayFrameSource {
 public enum OverlayFrameSourceFactory: Sendable {
     /// Creates the appropriate frame source for the given overlay clip.
     /// The `sourceURL` is resolved from the bookmark or bundle-relative path.
+    @concurrent
     public static func makeSource(for overlay: OverlayClip,
                                   sourceURL: URL) async -> (any OverlayFrameSource)? {
         switch overlay.sourceType {
         case .animatedImage:
-            return await Task.detached(priority: .userInitiated) {
-                AnimatedImageSource(url: sourceURL)
-            }.value
+            return AnimatedImageSource(url: sourceURL)
         case .lottie:
             return await LottieFrameSource.make(url: sourceURL)
         case .alphaVideo:

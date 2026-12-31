@@ -100,11 +100,7 @@ final class DiagnosticsAgent {
         category: "sample")
 
     /// 1 Hz sampling timer.
-    ///
-    /// **Isolation invariant:** Created/invalidated on `@MainActor` in
-    /// `start`/`stop`. Also invalidated in nonisolated `deinit` for safe
-    /// teardown. `Timer.invalidate()` is thread-safe.
-    @ObservationIgnored nonisolated(unsafe) private var timer: Timer?
+    @ObservationIgnored private var timer: Timer?
     /// Injected so tests can avoid shared diagnostic state.
     @ObservationIgnored private let bridge: DiagnosticsBridge
 
@@ -134,7 +130,7 @@ final class DiagnosticsAgent {
         self.droppedFramesProvider = droppedFramesProvider
     }
 
-    deinit {
+    isolated deinit {
         timer?.invalidate()
         // Close the bridge's hot-path gate when the editor session tears down.
         // `EditorModel.deinit` would normally call `stop()`, but `stop()` is

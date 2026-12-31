@@ -7,7 +7,7 @@ import LocalCutCore
 extension EditorModel {
 
     /// Reads an SRT or VTT file and adds the parsed cues as a new caption track.
-    /// File IO + parsing run on a detached task so a large subtitle file doesn't
+    /// File IO + parsing run off the main actor so a large subtitle file doesn't
     /// stall the UI; the model mutation hops back to the main actor inside the
     /// undoable block. Security-scoped access is held for the whole operation.
     func importCaptionTrack(from url: URL) async {
@@ -16,10 +16,7 @@ extension EditorModel {
         let isVTT = url.pathExtension.lowercased() == "vtt"
         let name = url.deletingPathExtension().lastPathComponent
         do {
-            let lines = try await Task.detached(priority: .userInitiated) {
-                let data = try Data(contentsOf: url)
-                return try CaptionImporter.parseLines(data: data, isVTT: isVTT)
-            }.value
+            let lines = try await Self.readCaptionLines(from: url, isVTT: isVTT)
             performUndoable("Import Captions") {
                 let track = CaptionTrack(name: name, lines: lines)
                 project.captionTracks.append(track)
@@ -34,6 +31,11 @@ extension EditorModel {
                 detail: error.localizedDescription,
                 recoverySuggestion: "Check that the file is a valid SRT or VTT export, then try again.")
         }
+    }
+
+    @concurrent
+    private nonisolated static func readCaptionLines(from url: URL, isVTT: Bool) async throws -> [CaptionLine] {
+        try CaptionImporter.parseLines(data: Data(contentsOf: url), isVTT: isVTT)
     }
 
     /// Creates an empty caption track with a sensible default name.

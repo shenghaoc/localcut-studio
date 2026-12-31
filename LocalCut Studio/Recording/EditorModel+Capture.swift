@@ -346,6 +346,14 @@ extension EditorModel {
         }
     }
 
+    /// Off the main actor, because a slow or network volume can block.
+    @concurrent
+    private nonisolated static func diskSpace(at url: URL) async -> (available: Int64?, total: Int?) {
+        let values = try? url.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        return (values?.volumeAvailableCapacityForImportantUsage, values?.volumeTotalCapacity)
+    }
+
     private func startRecordingMonitor(rootURL: URL) {
         recordingMonitorTask?.cancel()
         recordingMonitorTask = Task { [weak self] in
@@ -358,19 +366,8 @@ extension EditorModel {
                 let now = Date()
                 if now.timeIntervalSince(lastDiskCheck) >= 5 {
                     lastDiskCheck = now
-                    // Move synchronous file I/O off the main actor to avoid
-                    // blocking the UI on slow or network-mounted volumes.
-                    let diskInfo = await Task.detached {
-                        let available = try? rootURL.resourceValues(
-                            forKeys: [.volumeAvailableCapacityForImportantUsageKey,
-                                      .volumeTotalCapacityKey])
-                            .volumeAvailableCapacityForImportantUsage
-                        let total = try? rootURL.resourceValues(
-                            forKeys: [.volumeTotalCapacityKey])
-                            .volumeTotalCapacity
-                        return (available, total)
-                    }.value
-                    if let available = diskInfo.0, let total = diskInfo.1 {
+                    let diskInfo = await Self.diskSpace(at: rootURL)
+                    if let available = diskInfo.available, let total = diskInfo.total {
                         self.recordingDiskFreeBytes = available
                         let fraction = total > 0 ? Double(available) / Double(total) : 0
                         if fraction < 0.05 {

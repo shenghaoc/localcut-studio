@@ -84,46 +84,42 @@ extension EditorModel {
         let cacheDirectory = beatCacheDirectoryURL()
         let scopeStarted = url.startAccessingSecurityScopedResource()
 
-        beatAnalysisTask = Task.detached { [weak self] in
+        beatAnalysisTask = Task { [weak self] in
             defer { if scopeStarted { url.stopAccessingSecurityScopedResource() } }
             do {
-                let key = try Fingerprint.sha256(of: url)
-                let cached = try BeatAnalysisCache.read(key: key, in: cacheDirectory)
-                let analysis: BeatAnalysis
-                let sourceLabel: String
-                if let cached {
-                    analysis = cached
-                    sourceLabel = "Loaded cached beat analysis"
-                } else {
-                    analysis = try await analyzer.analyze(url: url)
-                    try BeatAnalysisCache.write(analysis, key: key, in: cacheDirectory)
-                    sourceLabel = "Analysed beats"
-                }
-
-                await MainActor.run {
-                    guard let self, !Task.isCancelled else { return }
-                    // The source may have been removed (e.g. the user opened a
-                    // different document) while this detached analysis ran; don't
-                    // stamp a stale result into the current project.
-                    guard self.project.mediaItems.contains(where: { $0.id == mediaID }) else { return }
-                    self.beatAnalyses[mediaID] = analysis
-                    self.beatAnalysisKeys[mediaID] = key
-                    self.showBeatMarkers = true
-                    self.statusMessage = "\(sourceLabel) for \(mediaName): \(analysis.beatTimes.count) beats, \(Int(analysis.tempoBPM.rounded())) BPM."
-                }
+                let result = try await Self.beatAnalysis(of: url, analyzer: analyzer, cacheDirectory: cacheDirectory)
+                // The source may have been removed (e.g. the user opened a
+                // different document) while the analysis ran; don't stamp a
+                // stale result into the current project.
+                guard let self, !Task.isCancelled,
+                      project.mediaItems.contains(where: { $0.id == mediaID }) else { return }
+                let analysis = result.analysis
+                beatAnalyses[mediaID] = analysis
+                beatAnalysisKeys[mediaID] = result.key
+                showBeatMarkers = true
+                let action = result.wasCached ? "Loaded cached beat analysis" : "Analysed beats"
+                statusMessage = "\(action) for \(mediaName): \(analysis.beatTimes.count) beats, \(Int(analysis.tempoBPM.rounded())) BPM."
             } catch is CancellationError {
                 return
             } catch {
-                await MainActor.run {
-                    // Mirror the success path: a failure from a task cancelled by a
-                    // document switch (or for a source no longer present) must not
-                    // overwrite the active project's status with a stale message.
-                    guard let self, !Task.isCancelled,
-                          self.project.mediaItems.contains(where: { $0.id == mediaID }) else { return }
-                    self.statusMessage = "Beat analysis failed for \(mediaName): \(error.localizedDescription)"
-                }
+                guard let self, !Task.isCancelled,
+                      project.mediaItems.contains(where: { $0.id == mediaID }) else { return }
+                statusMessage = "Beat analysis failed for \(mediaName): \(error.localizedDescription)"
             }
         }
+    }
+
+    @concurrent
+    private nonisolated static func beatAnalysis(
+        of url: URL, analyzer: BeatAnalyzer, cacheDirectory: URL
+    ) async throws -> (analysis: BeatAnalysis, key: String, wasCached: Bool) {
+        let key = try Fingerprint.sha256(of: url)
+        if let cached = try BeatAnalysisCache.read(key: key, in: cacheDirectory) {
+            return (cached, key, true)
+        }
+        let analysis = try await analyzer.analyze(url: url)
+        try BeatAnalysisCache.write(analysis, key: key, in: cacheDirectory)
+        return (analysis, key, false)
     }
 
     func projectedBeatMarkers(excluding clipID: Clip.ID? = nil) -> [ProjectedBeatMarker] {
@@ -247,46 +243,37 @@ extension EditorModel {
 
         let cacheDirectory = beatCacheDirectoryURL()
         beatAnalysisTask?.cancel()
-        beatAnalysisTask = Task.detached { [weak self] in
-            var loadedAnalyses: [MediaItem.ID: BeatAnalysis] = [:]
-            var loadedKeys: [MediaItem.ID: String] = [:]
-
-            for item in media {
-                guard !Task.isCancelled else { return }
-                let scopeStarted = item.url.startAccessingSecurityScopedResource()
-                // `defer` balances the scoped access on every exit from this
-                // iteration, including the `catch { continue }` path — otherwise
-                // an unreadable file or corrupt cache leaks the access.
-                defer { if scopeStarted { item.url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let key = try Fingerprint.sha256(of: item.url)
-                    if let analysis = try BeatAnalysisCache.read(key: key, in: cacheDirectory) {
-                        loadedAnalyses[item.id] = analysis
-                        loadedKeys[item.id] = key
-                    }
-                } catch {
-                    continue
-                }
-            }
-
-            await MainActor.run {
-                guard let self, !Task.isCancelled else { return }
-                // Only adopt caches for media still present in the current
-                // project — the document may have changed while loading ran.
-                let present = Set(self.project.mediaItems.map(\.id))
-                let analyses = loadedAnalyses.filter { present.contains($0.key) }
-                let keys = loadedKeys.filter { present.contains($0.key) }
-                // Update both dictionaries together so they stay consistent.
-                // A view reading beatAnalyses between the two merges would see
-                // analyses without corresponding keys, but this is safe because
-                // both updates happen on MainActor in a single run loop tick.
-                self.beatAnalyses.merge(analyses) { _, new in new }
-                self.beatAnalysisKeys.merge(keys) { _, new in new }
-                if !analyses.isEmpty {
-                    self.showBeatMarkers = true
-                }
+        beatAnalysisTask = Task { [weak self] in
+            let cached = await Self.cachedBeatAnalyses(of: media, in: cacheDirectory)
+            guard let self, !Task.isCancelled else { return }
+            // Only adopt caches for media still present in the current project —
+            // the document may have changed while loading ran.
+            let present = Set(project.mediaItems.map(\.id))
+            let analyses = cached.analyses.filter { present.contains($0.key) }
+            beatAnalyses.merge(analyses) { _, new in new }
+            beatAnalysisKeys.merge(cached.keys.filter { present.contains($0.key) }) { _, new in new }
+            if !analyses.isEmpty {
+                showBeatMarkers = true
             }
         }
+    }
+
+    @concurrent
+    private nonisolated static func cachedBeatAnalyses(
+        of media: [(id: MediaItem.ID, url: URL)], in cacheDirectory: URL
+    ) async -> (analyses: [MediaItem.ID: BeatAnalysis], keys: [MediaItem.ID: String]) {
+        var analyses: [MediaItem.ID: BeatAnalysis] = [:]
+        var keys: [MediaItem.ID: String] = [:]
+        for item in media where !Task.isCancelled {
+            let scopeStarted = item.url.startAccessingSecurityScopedResource()
+            defer { if scopeStarted { item.url.stopAccessingSecurityScopedResource() } }
+            // An unreadable file or a damaged cache counts as not analysed.
+            guard let key = try? Fingerprint.sha256(of: item.url),
+                  let analysis = try? BeatAnalysisCache.read(key: key, in: cacheDirectory) else { continue }
+            analyses[item.id] = analysis
+            keys[item.id] = key
+        }
+        return (analyses, keys)
     }
 
     func persistBeatCaches(to bundleURL: URL) async {
@@ -296,17 +283,20 @@ extension EditorModel {
         }
         guard !entries.isEmpty else { return }
         let directory = bundleBeatCacheDirectoryURL(for: bundleURL)
-        await Task.detached {
-            for (key, analysis) in entries {
-                do {
-                    try BeatAnalysisCache.write(analysis, key: key, in: directory)
-                } catch {
-                    // Log but don't throw — beat cache persistence is best-effort.
-                    os_log(.error, "BeatAnalysisCache: write failed for %{public}@: %{public}@",
-                           key, error.localizedDescription)
-                }
+        await Self.writeBeatCaches(entries, in: directory)
+    }
+
+    @concurrent
+    private nonisolated static func writeBeatCaches(_ entries: [(String, BeatAnalysis)], in directory: URL) async {
+        for (key, analysis) in entries {
+            do {
+                try BeatAnalysisCache.write(analysis, key: key, in: directory)
+            } catch {
+                // Log but don't throw — beat cache persistence is best-effort.
+                os_log(.error, "BeatAnalysisCache: write failed for %{public}@: %{public}@",
+                       key, error.localizedDescription)
             }
-        }.value
+        }
     }
 
     /// Synchronous beat cache persistence for the save path. Called from

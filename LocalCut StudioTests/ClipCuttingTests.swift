@@ -184,28 +184,15 @@ struct ClipCuttingTests {
             AVLinearPCMIsNonInterleaved: false,
         ])
         output.audioMix = built.audioMix
-        reader.add(output)
-        return try await readLevels(from: output, of: reader)
-    }
-
-    /// `copyNextSampleBuffer` blocks its thread until AVFoundation, which needs
-    /// one of the threads that Swift tasks share, has the sample. So it runs on
-    /// a queue of its own; tests that run at the same time can't use them all up.
-    private func readLevels(from output: AVAssetReaderOutput, of reader: AVAssetReader) async throws -> [Float] {
-        nonisolated(unsafe) let (reader, output) = (reader, output)
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue(label: "ClipCuttingTests.reader").async {
-                continuation.resume(with: Result { @Sendable in
-                    try reader.start()
-                    var levels: [Float] = []
-                    while let sample = output.copyNextSampleBuffer() {
-                        let data = try #require(sample.dataBuffer).dataBytes()
-                        levels += data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-                    }
-                    if let error = reader.error { throw error }
-                    return levels
-                })
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        var levels: [Float] = []
+        while let sample = try await provider.next() {
+            levels += try sample.withUnsafeSampleBuffer { sample in
+                let data = try #require(sample.dataBuffer).dataBytes()
+                return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
             }
         }
+        return levels
     }
 }

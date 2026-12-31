@@ -374,7 +374,7 @@ struct TimelineView: View {
                 // timelineScrollTargetSeconds (and thus the anchor's spacer
                 // width), so scrolling synchronously would read the anchor's
                 // pre-layout geometry and target the previous position.
-                DispatchQueue.main.async {
+                Task {
                     if reduceMotion {
                         proxy.scrollTo(TimelineScrollAnchor.viewportTarget, anchor: .leading)
                     } else {

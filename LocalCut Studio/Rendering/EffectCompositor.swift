@@ -5,6 +5,7 @@ import CoreImage.CIFilterBuiltins
 import Metal
 import CoreVideo
 import os
+import Synchronization
 import LocalCutCore
 import LocalCutPlatform
 
@@ -154,8 +155,8 @@ enum RenderUnit {
 
 // MARK: - Custom instruction
 
-/// `@unchecked Sendable`: all properties are immutable `let`s; required by
-/// `AVVideoCompositionInstructionProtocol` for cross-actor use.
+/// `@unchecked Sendable`: everything is a `let`, but AVFoundation's protocol asks
+/// for the track IDs as `NSValue`, which isn't `Sendable`.
 final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange
     let enablePostProcessing: Bool = false
@@ -223,18 +224,9 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
 
 // MARK: - Custom video compositor
 
-/// `@unchecked Sendable`: wraps non-`Sendable`
-/// `AVAsynchronousVideoCompositionRequest` for cross-actor transfer. Mutable
-/// `task` handle is safe because the struct is stored inside a lock-protected
-/// dictionary.
-nonisolated private struct PendingVideoCompositionRequest: @unchecked Sendable {
+nonisolated private struct PendingVideoCompositionRequest: Sendable {
     let request: AVAsynchronousVideoCompositionRequest
     var task: Task<Void, Never>?
-
-    init(request: AVAsynchronousVideoCompositionRequest, task: Task<Void, Never>? = nil) {
-        self.request = request
-        self.task = task
-    }
 }
 
 final class EffectCompositor: NSObject, AVVideoCompositing {
@@ -242,10 +234,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// Per-working-space `CIContext` cache. `CIContext.workingColorSpace` is
     /// constructor-only, so we hold one context per space rather than juggle
     /// per-render conversions. The cache survives composition rebuilds.
-    /// `uncheckedState:` because `CIContext` is not `Sendable`; the lock is
-    /// the synchronisation, not the type system.
-    private static let contextCache = OSAllocatedUnfairLock<[WorkingColourSpace: CIContext]>(uncheckedState: [:])
-    private let pendingRequests = OSAllocatedUnfairLock<[UUID: PendingVideoCompositionRequest]>(uncheckedState: [:])
+    private static let contextCache = Mutex<[WorkingColourSpace: CIContext]>([:])
+    private let pendingRequests = Mutex<[UUID: PendingVideoCompositionRequest]>([:])
 
     nonisolated static func context(for space: WorkingColourSpace) -> CIContext {
         contextCache.withLock { cache in
@@ -268,10 +258,6 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         contextCache.withLock { $0.removeAll() }
     }
 
-    nonisolated static var contextCacheCount: Int {
-        contextCache.withLock { $0.count }
-    }
-
     /// Removes all cached LUT lookups. Called on memory pressure.
     nonisolated static func purgeLUTCache() {
         LUTCache.shared.purge()
@@ -292,7 +278,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     }
 
     /// Shared rasteriser so the cache survives across composition rebuilds and
-    /// frame requests. Internally thread-safe (uses `OSAllocatedUnfairLock`).
+    /// frame requests.
     private static let sharedCaptionRasterer = CaptionRasterer()
 
     /// Empties the shared caption-raster cache. Called when the project's
@@ -337,7 +323,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         let requestID = UUID()
         let pending = PendingVideoCompositionRequest(request: request)
         pendingRequests.withLock { $0[requestID] = pending }
-        let task = Task.detached(priority: .userInitiated) { [self] in
+        let task = Task(priority: .userInitiated) { [self] in
             await renderRequest(request, instruction: instruction, requestID: requestID)
         }
         pendingRequests.withLock { requests in
@@ -792,17 +778,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Overlays
 
-    /// Lock protecting `overlaySourceRegistries`.
-    ///
-    /// **Isolation invariant:** Always acquired before accessing
-    /// `overlaySourceRegistries`.
-    private static let overlaySourceLock = OSAllocatedUnfairLock(initialState: ())
     /// Frame-source registries keyed by preview/export session. Sources are
     /// intentionally not shared globally by overlay ID: a preview rebuild and an
     /// export can overlap with different resolved files for the same overlay ID.
-    ///
-    /// **Isolation invariant:** All access guarded by `overlaySourceLock`.
-    nonisolated(unsafe) private static var overlaySourceRegistries: [UUID: OverlaySourceRegistry] = [:]
+    private static let overlaySourceRegistries = Mutex<[UUID: OverlaySourceRegistry]>([:])
 
     /// Registers one immutable source map for a preview/export session.
     @discardableResult
@@ -812,8 +791,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     ) -> UUID? {
         guard !sources.isEmpty else { return nil }
         let registryID = UUID()
-        overlaySourceLock.withLock {
-            overlaySourceRegistries[registryID] = OverlaySourceRegistry(purpose: purpose, sources: sources)
+        overlaySourceRegistries.withLock {
+            $0[registryID] = OverlaySourceRegistry(purpose: purpose, sources: sources)
         }
         return registryID
     }
@@ -821,8 +800,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// Releases a single preview/export source map, purging cached frames first.
     nonisolated static func releaseOverlaySources(for registryID: UUID?) {
         guard let registryID else { return }
-        let sources = overlaySourceLock.withLock {
-            overlaySourceRegistries.removeValue(forKey: registryID)?.sources.values
+        let sources = overlaySourceRegistries.withLock {
+            $0.removeValue(forKey: registryID)?.sources.values
         }
         if let sources {
             for source in sources {
@@ -838,9 +817,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         excluding protectedRegistryIDs: Set<UUID> = []
     ) {
         // Snapshot evicted sources under the lock, then purge outside it.
-        let evictedSources = overlaySourceLock.withLock { () -> [any OverlayFrameSource] in
+        let evictedSources = overlaySourceRegistries.withLock { registries in
             var evicted: [any OverlayFrameSource] = []
-            overlaySourceRegistries = overlaySourceRegistries.filter { registryID, registry in
+            registries = registries.filter { registryID, registry in
                 let keep = registry.purpose != .preview
                     || registryID == retainedRegistryID
                     || protectedRegistryIDs.contains(registryID)
@@ -861,9 +840,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         // The local array holds strong references so sources stay alive even if
         // a concurrent rebuild replaces a registry. Each source protects its
         // own cache with an internal lock, so concurrent purge calls are safe.
-        let sources = overlaySourceLock.withLock {
-            overlaySourceRegistries.values
-                .flatMap { $0.sources.values }
+        let sources = overlaySourceRegistries.withLock { registries in
+            registries.values.flatMap { $0.sources.values }
         }
         for source in sources {
             source.purgeCachedFrames()
@@ -872,9 +850,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
 
     nonisolated static func hasOverlaySourceRegistry(_ registryID: UUID?) -> Bool {
         guard let registryID else { return false }
-        return overlaySourceLock.withLock {
-            overlaySourceRegistries[registryID] != nil
-        }
+        return overlaySourceRegistries.withLock { $0[registryID] != nil }
     }
 
     /// Renders one overlay for the current frame: resolves the frame source,
@@ -886,8 +862,8 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
                                           renderSize: CGSize,
                                           pixelScale: CGFloat) async -> CIImage? {
         // Resolve the frame source.
-        let source = Self.overlaySourceLock.withLock {
-            registryID.flatMap { Self.overlaySourceRegistries[$0]?.sources[item.overlayID] }
+        let source = Self.overlaySourceRegistries.withLock { registries in
+            registryID.flatMap { registries[$0]?.sources[item.overlayID] }
         }
         guard let source else { return nil }
 
@@ -1718,7 +1694,7 @@ private enum LUTEntry: Sendable {
 
 private final class LUTCache: Sendable {
     nonisolated static let shared = LUTCache()
-    private let lock = OSAllocatedUnfairLock(initialState: [Data: LUTEntry]())
+    private let lock = Mutex<[Data: LUTEntry]>([:])
 
     nonisolated func entry(forBookmark bookmark: Data) -> LUTEntry? {
         lock.withLock { $0[bookmark] }

@@ -44,14 +44,16 @@ final class DocumentController {
     /// Runs `read` while no save is running, and again if one was requested
     /// meanwhile: it may have written the same file. Also leaves the project that
     /// is being replaced with nothing left to save.
-    private func readBetweenWrites<Value: Sendable>(
-        _ read: @escaping @Sendable () -> Result<Value, any Error>
-    ) async throws -> Value {
+    private func readBetweenWrites<Value>(_ read: () async throws -> Value) async throws -> Value {
         while true {
             await waitForPendingWrites()
             let count = writeCount
-            let result = await Task.detached(priority: .userInitiated, operation: read).value
-            if writeCount == count { return try result.get() }
+            do {
+                let value = try await read()
+                if writeCount == count { return value }
+            } catch {
+                if writeCount == count { throw error }
+            }
         }
     }
 
@@ -148,6 +150,29 @@ final class DocumentController {
         }
     }
 
+    // MARK: Reading, off the main actor
+
+    @concurrent
+    private nonisolated static func inspect(_ url: URL) async -> ProjectOpenDescriptor? {
+        ProjectLocationInspector.inspect(url)
+    }
+
+    @concurrent
+    private nonisolated static func readBundle(at url: URL) async throws
+        -> (contents: ProjectBundleContents, mismatches: [String], eventLogs: EventLogContents) {
+        let contents = try ProjectBundle.read(url: url)
+        return (contents,
+                ProjectBundle.mismatches(in: url, against: contents.fingerprints),
+                EventLogStore.bundle(url).read(contents.document.eventLogs))
+    }
+
+    @concurrent
+    private nonisolated static func readSingleFile(at url: URL, eventLogStore: EventLogStore) async throws
+        -> (document: ProjectDocument, eventLogs: EventLogContents) {
+        let document = try ProjectDocument(data: Data(contentsOf: url))
+        return (document, eventLogStore.read(document.eventLogs))
+    }
+
     @discardableResult
     func open(url: URL, model: EditorModel) async -> Bool {
         let initialAccess = url.startAccessingSecurityScopedResource()
@@ -157,7 +182,7 @@ final class DocumentController {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        let descriptor = try? await readBetweenWrites { .success(ProjectLocationInspector.inspect(url)) }
+        let descriptor = try? await readBetweenWrites { await Self.inspect(url) }
         guard let descriptor else {
             model.statusMessage = String(localized: "Open failed: not a LocalCut project (.lcstudio or .lcbundle).")
             return false
@@ -167,12 +192,7 @@ final class DocumentController {
             case .bundle:
                 let bundleURL = descriptor.url
                 let (contents, mismatches, eventLogs) = try await readBetweenWrites {
-                    Result {
-                        let contents = try ProjectBundle.read(url: bundleURL)
-                        return (contents,
-                                ProjectBundle.mismatches(in: bundleURL, against: contents.fingerprints),
-                                EventLogStore.bundle(bundleURL).read(contents.document.eventLogs))
-                    }
+                    try await Self.readBundle(at: bundleURL)
                 }
                 // A recording can have started while the files were read.
                 guard !model.blockDocumentCommandWhileRecording() else { return false }
@@ -188,10 +208,7 @@ final class DocumentController {
                 let fileURL = descriptor.url
                 let store = flatEventLogStore
                 let (document, eventLogs) = try await readBetweenWrites {
-                    Result {
-                        let document = try ProjectDocument(data: Data(contentsOf: fileURL))
-                        return (document, store.read(document.eventLogs))
-                    }
+                    try await Self.readSingleFile(at: fileURL, eventLogStore: store)
                 }
                 guard !model.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: document, from: fileURL, bundleURL: nil,

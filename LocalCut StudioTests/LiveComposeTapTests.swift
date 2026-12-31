@@ -8,24 +8,18 @@ import CoreVideo
 struct LiveComposeTapTests {
 
     /// Creates a minimal CVPixelBuffer for testing.
-    private func makeTestBuffer(width: Int = 64, height: Int = 64) -> CVPixelBuffer? {
-        var pixelBuffer: CVPixelBuffer?
-        let attrs: [String: Any] = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width, height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &pixelBuffer)
-        return pixelBuffer
+    private func makeTestBuffer(width: Int = 64, height: Int = 64) throws -> CVReadOnlyPixelBuffer {
+        var attributes = CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(width: width, height: height))
+        attributes.backing = .ioSurface
+        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
     }
 
     @Test("Feed returns the active frame without copying")
     func feedReturnsActiveFrame() throws {
         let tap = LiveComposeTap(sourceID: UUID())
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         let accepted = try #require(tap.feed(buf))
         #expect(accepted === buf)
     }
@@ -33,8 +27,8 @@ struct LiveComposeTapTests {
     @Test("Dispose fires callback exactly once")
     func disposeFiresOnce() throws {
         var disposeCallCount = 0
-        let tap = LiveComposeTap(sourceID: UUID(), onDispose: { @Sendable in
-            MainActor.assumeIsolated { disposeCallCount += 1 }
+        let tap = LiveComposeTap(sourceID: UUID(), onDispose: {
+            disposeCallCount += 1
         })
 
         tap.dispose()
@@ -52,7 +46,7 @@ struct LiveComposeTapTests {
         tap.dispose()
         #expect(tap.isDisposed)
 
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         #expect(tap.feed(buf) == nil)
     }
 }

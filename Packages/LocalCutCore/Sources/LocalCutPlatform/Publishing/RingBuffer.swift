@@ -1,9 +1,7 @@
 import Foundation
-import os
+import Synchronization
 
-/// `@unchecked Sendable`: ring buffer state (`buffer`, `writePos`, `readPos`,
-/// `count`) is protected by `OSAllocatedUnfairLock`.
-final class RingBuffer: @unchecked Sendable {
+final class RingBuffer: Sendable {
     private struct State {
         var buffer: [Float]
         var writePos: Int = 0
@@ -12,12 +10,10 @@ final class RingBuffer: @unchecked Sendable {
         let capacity: Int
     }
 
-    private let state: OSAllocatedUnfairLock<State>
+    private let state: Mutex<State>
 
     nonisolated init(capacity: Int) {
-        self.state = OSAllocatedUnfairLock(
-            initialState: State(buffer: [Float](repeating: 0, count: capacity), capacity: capacity)
-        )
+        self.state = Mutex(State(buffer: [Float](repeating: 0, count: capacity), capacity: capacity))
     }
 
     nonisolated func write(_ samples: [Float]) {
@@ -51,11 +47,7 @@ final class RingBuffer: @unchecked Sendable {
     /// allocate a new array for every render quantum.
     @discardableResult
     nonisolated func read(into destination: inout [Float], count requestedCount: Int) -> Int {
-        // `destination` is caller-owned scratch storage. The unchecked lock
-        // variant is appropriate here because the lock still serializes the
-        // ring state while allowing this synchronous closure to mutate the
-        // inout buffer under Swift 6's strict sendability rules.
-        state.withLockUnchecked { s in
+        state.withLock { s in
             let available = min(requestedCount, s.count, destination.count)
             for index in 0..<available {
                 destination[index] = s.buffer[s.readPos]

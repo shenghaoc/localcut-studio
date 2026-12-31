@@ -1,13 +1,11 @@
 import Foundation
 import AVFoundation
 import CoreMedia
-import os
+import Synchronization
 import LocalCutCore
 
-/// `@unchecked Sendable`: `VoiceCleanupSettings` behind `OSAllocatedUnfairLock`.
-public nonisolated final class LiveVoiceCleanupSettingsStore: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock<VoiceCleanupSettings>(
-        initialState: VoiceCleanupSettings())
+public nonisolated final class LiveVoiceCleanupSettingsStore: Sendable {
+    private let lock = Mutex(VoiceCleanupSettings())
 
     public init() {}
 
@@ -23,9 +21,8 @@ public nonisolated final class LiveVoiceCleanupSettingsStore: @unchecked Sendabl
     }
 }
 
-/// `@unchecked Sendable`: frame count behind `OSAllocatedUnfairLock`.
-public nonisolated final class LiveQueuedFrameCounter: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock<Int>(initialState: 0)
+public nonisolated final class LiveQueuedFrameCounter: Sendable {
+    private let lock = Mutex(0)
 
     public init() {}
 
@@ -46,10 +43,8 @@ public nonisolated final class LiveQueuedFrameCounter: @unchecked Sendable {
     }
 }
 
-/// `@unchecked Sendable`: `LiveGainReduction` behind `OSAllocatedUnfairLock`.
-public nonisolated final class LiveGainReductionStore: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock<LiveGainReduction>(
-        initialState: LiveGainReduction())
+public nonisolated final class LiveGainReductionStore: Sendable {
+    private let lock = Mutex(LiveGainReduction())
 
     public init() {}
 
@@ -78,16 +73,6 @@ public struct LiveGainReduction: Sendable, Equatable {
         self.gateReductionDB = gateReductionDB
         self.compressorReductionDB = compressorReductionDB
         self.limiterReductionDB = limiterReductionDB
-    }
-}
-
-/// `@unchecked Sendable`: immutable wrapper for non-`Sendable`
-/// `AVAudioPCMBuffer`.
-public nonisolated struct LiveAudioPCMBufferBox: @unchecked Sendable {
-    public let buffer: AVAudioPCMBuffer
-
-    public init(buffer: AVAudioPCMBuffer) {
-        self.buffer = buffer
     }
 }
 
@@ -157,6 +142,7 @@ public struct BypassRampState: Sendable {
 public enum LiveVoiceCleanupPreviewPipeline: Sendable {
     public nonisolated static let maxQueuedFrames = 16_384
 
+    @concurrent
     public nonisolated static func decodeProcessAndSchedule(
         composition: AVComposition,
         audioMix: AVAudioMix?,
@@ -164,7 +150,7 @@ public enum LiveVoiceCleanupPreviewPipeline: Sendable {
         settingsStore: LiveVoiceCleanupSettingsStore,
         queuedFrames: LiveQueuedFrameCounter,
         gainReductionStore: LiveGainReductionStore,
-        scheduleBuffer: (AVAudioPCMBuffer, Int) async -> Void
+        scheduleBuffer: @MainActor (sending AVAudioPCMBuffer, Int) -> Void
     ) async throws {
         let audioTracks = composition.tracks(withMediaType: .audio) as [AVAssetTrack]
         guard !audioTracks.isEmpty else { return }

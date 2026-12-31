@@ -1,5 +1,5 @@
 import Foundation
-import os
+import Synchronization
 import Testing
 import CoreVideo
 @testable import LocalCut_Studio
@@ -7,8 +7,8 @@ import CoreVideo
 
 @Suite("WHIP publish", .serialized)
 struct WhipPublishTests {
-    private nonisolated final class TimeProbe: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock(initialState: State())
+    private nonisolated final class TimeProbe: Sendable {
+        private let lock = Mutex(State())
 
         struct State {
             var now: TimeInterval = 0
@@ -37,16 +37,17 @@ struct WhipPublishTests {
     }
 
     private nonisolated final class URLProtocolStub: URLProtocol {
-        nonisolated(unsafe) static var requests: [URLRequest] = []
-        nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+        typealias Handler = @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
+        static let requests = Mutex<[URLRequest]>([])
+        static let handler = Mutex<Handler?>(nil)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
         override func startLoading() {
-            Self.requests.append(request)
+            Self.requests.withLock { $0.append(request) }
             do {
-                let handler = try #require(Self.handler)
+                let handler = try #require(Self.handler.withLock { $0 })
                 let (response, data) = try handler(request)
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data)
@@ -58,9 +59,13 @@ struct WhipPublishTests {
 
         override func stopLoading() {}
 
+        static func respond(_ newHandler: @escaping Handler) {
+            handler.withLock { $0 = newHandler }
+        }
+
         static func reset() {
-            requests = []
-            handler = nil
+            requests.withLock { $0 = [] }
+            handler.withLock { $0 = nil }
         }
     }
 
@@ -70,19 +75,12 @@ struct WhipPublishTests {
         return URLSession(configuration: configuration)
     }
 
-    private func makeTestBuffer(width: Int = 16, height: Int = 16) throws -> CVPixelBuffer {
-        var pixelBuffer: CVPixelBuffer?
-        let attrs: [String: Any] = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width,
-            height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &pixelBuffer)
-        return try #require(pixelBuffer)
+    private func makeTestBuffer(width: Int = 16, height: Int = 16) throws -> CVReadOnlyPixelBuffer {
+        var attributes = CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(width: width, height: height))
+        attributes.backing = .ioSurface
+        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
     }
 
     @Test("Ring buffer copies into caller-owned audio storage")
@@ -104,7 +102,7 @@ struct WhipPublishTests {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
         let endpoint = try #require(URL(string: "https://example.test/whip"))
-        URLProtocolStub.handler = { request in
+        URLProtocolStub.respond { request in
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
             let response = HTTPURLResponse(
                 url: try #require(request.url),
@@ -136,7 +134,7 @@ struct WhipPublishTests {
     func patchIceRestartSendsWildcardValidator() async throws {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
-        URLProtocolStub.handler = { request in
+        URLProtocolStub.respond { request in
             #expect(request.httpMethod == "PATCH")
             #expect(request.value(forHTTPHeaderField: "If-Match") == "*")
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
@@ -158,7 +156,7 @@ struct WhipPublishTests {
 
         #expect(result.answerSdp == "answer")
         #expect(result.newEtag == "next")
-        #expect(URLProtocolStub.requests.count == 1)
+        #expect(URLProtocolStub.requests.withLock { $0.count } == 1)
     }
 
     @Test("Publish rejects HTTP endpoint with auth token on non-localhost")
@@ -183,7 +181,7 @@ struct WhipPublishTests {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
         let endpoint = try #require(URL(string: "http://example.test/whip"))
-        URLProtocolStub.handler = { _ in
+        URLProtocolStub.respond { _ in
             let response = HTTPURLResponse(
                 url: endpoint,
                 statusCode: 201,
@@ -201,7 +199,7 @@ struct WhipPublishTests {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
         let endpoint = try #require(URL(string: "http://localhost:8080/whip"))
-        URLProtocolStub.handler = { _ in
+        URLProtocolStub.respond { _ in
             let response = HTTPURLResponse(
                 url: endpoint,
                 statusCode: 201,
@@ -219,7 +217,7 @@ struct WhipPublishTests {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
         let endpoint = try #require(URL(string: "http://127.0.0.1:8080/whip"))
-        URLProtocolStub.handler = { _ in
+        URLProtocolStub.respond { _ in
             let response = HTTPURLResponse(
                 url: endpoint,
                 statusCode: 201,
@@ -237,7 +235,7 @@ struct WhipPublishTests {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
         let endpoint = try #require(URL(string: "http://[::1]:8080/whip"))
-        URLProtocolStub.handler = { _ in
+        URLProtocolStub.respond { _ in
             let response = HTTPURLResponse(
                 url: endpoint,
                 statusCode: 201,

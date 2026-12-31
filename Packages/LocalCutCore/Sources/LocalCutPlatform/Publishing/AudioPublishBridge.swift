@@ -1,7 +1,7 @@
 import Foundation
-import os
 import AVFAudio
-@preconcurrency import WebRTC
+import Synchronization
+import WebRTC
 
 /// Bridges post-master-bus interleaved Float32 samples into WebRTC.
 ///
@@ -14,11 +14,7 @@ public actor AudioPublishBridge {
     private var sampleRate: Double = 48_000
     private var channels: Int = 2
 
-    private struct SharedState {
-        var ringBuffer: RingBuffer?
-    }
-
-    private let sharedState = OSAllocatedUnfairLock(initialState: SharedState())
+    private let ringBuffer = Mutex<RingBuffer?>(nil)
 
     public init() {}
 
@@ -31,29 +27,22 @@ public actor AudioPublishBridge {
         // Hold 100 ms. Overflow drops the oldest samples, keeping publish
         // latency bounded if WebRTC temporarily stops requesting input.
         let capacity = max(1, Int(sampleRate * 0.1) * channels)
-        sharedState.withLock { state in
-            state.ringBuffer = RingBuffer(capacity: capacity)
-        }
+        ringBuffer.withLock { $0 = RingBuffer(capacity: capacity) }
     }
 
     public func stop() {
         guard isRunning else { return }
         isRunning = false
-        sharedState.withLock { state in
-            state.ringBuffer = nil
-        }
+        ringBuffer.withLock { $0 = nil }
     }
 
     public nonisolated func pushSamples(_ buffer: [Float], sampleRate: Double, channels: Int) {
-        sharedState.withLock { state in
-            guard let ring = state.ringBuffer else { return }
-            ring.write(buffer)
-        }
+        ringBuffer.withLock { $0?.write(buffer) }
     }
 
-    func makeAudioDeviceModuleDelegate() -> LocalCutAudioDeviceModuleDelegate? {
+    func makeAudioDeviceModuleDelegate() -> sending LocalCutAudioDeviceModuleDelegate? {
         guard isRunning,
-              let ring = sharedState.withLock({ $0.ringBuffer }) else { return nil }
+              let ring = ringBuffer.withLock({ $0 }) else { return nil }
         return LocalCutAudioDeviceModuleDelegate(
             ring: ring,
             sampleRate: sampleRate,
@@ -64,7 +53,7 @@ public actor AudioPublishBridge {
 /// Supplies LocalCut's master-bus samples through webrtc-sdk's supported
 /// AVAudioEngine input hook. WebRTC calls this delegate on its worker thread.
 nonisolated final class LocalCutAudioDeviceModuleDelegate:
-    NSObject, RTCAudioDeviceModuleDelegate, @unchecked Sendable
+    NSObject, RTCAudioDeviceModuleDelegate
 {
     private let sourceFormat: AVAudioFormat
     private let renderer: LocalCutAudioSourceRenderer
@@ -165,8 +154,8 @@ nonisolated final class LocalCutAudioDeviceModuleDelegate:
     }
 }
 
-/// Render-thread-owned scratch storage. The fixed upper bound avoids allocation
-/// in the audio callback; oversized quanta are silenced defensively.
+/// `@unchecked Sendable`: only the audio render thread uses `scratch`. Its fixed
+/// size avoids allocation there; oversized quanta are silenced defensively.
 private nonisolated final class LocalCutAudioSourceRenderer: @unchecked Sendable {
     private static let maximumFramesPerRender = 8_192
 

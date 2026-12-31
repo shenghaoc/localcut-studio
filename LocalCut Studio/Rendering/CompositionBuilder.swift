@@ -6,7 +6,7 @@ import LocalCutPlatform
 
 /// The product of building a project: an immutable composition plus the video
 /// composition that describes how its video layers are transformed and stacked.
-struct BuiltComposition {
+nonisolated struct BuiltComposition {
     let composition: AVComposition
     let videoComposition: AVVideoComposition?
     let audioMix: AVAudioMix?

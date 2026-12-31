@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreText
 import CoreImage
 import os
+import Synchronization
 import LocalCutCore
 
 // MARK: - Request + result
@@ -91,9 +92,7 @@ final class TitleRasterer: Sendable {
         CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     }()
 
-    /// `@unchecked Sendable`: linked-list `previous`/`next` pointers are only
-    /// mutated under the parent cache's lock.
-    nonisolated private final class CacheNode: @unchecked Sendable {
+    nonisolated private final class CacheNode {
         let key: TitleRasterRequest
         var previous: CacheNode?
         var next: CacheNode?
@@ -160,7 +159,7 @@ final class TitleRasterer: Sendable {
             node.next = nil
         }
     }
-    private let lock = OSAllocatedUnfairLock(initialState: CacheState())
+    private let cache = Mutex(CacheState())
 
     nonisolated init(capacity: Int = 128) {
         precondition(capacity > 0, "capacity must be positive")
@@ -190,19 +189,19 @@ final class TitleRasterer: Sendable {
     /// the caption track is reset; per-line / per-style invalidation is handled
     /// implicitly by the cache key.
     nonisolated func purge() {
-        lock.withLock { state in
+        cache.withLock { state in
             state.removeAll()
         }
     }
 
     nonisolated var count: Int {
-        lock.withLock { $0.entries.count }
+        cache.withLock { $0.entries.count }
     }
 
     // MARK: - Internals
 
     nonisolated private func lookup(_ request: TitleRasterRequest) -> TitleRaster? {
-        lock.withLock { state -> TitleRaster? in
+        cache.withLock { state -> TitleRaster? in
             guard let cached = state.entries[request] else { return nil }
             state.touch(request)
             return cached
@@ -210,7 +209,7 @@ final class TitleRasterer: Sendable {
     }
 
     nonisolated private func insert(_ raster: TitleRaster, for request: TitleRasterRequest) {
-        lock.withLock { state in
+        cache.withLock { state in
             state.insert(raster, for: request)
             while state.entries.count > cap {
                 state.popLeastRecent()

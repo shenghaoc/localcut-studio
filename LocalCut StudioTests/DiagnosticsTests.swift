@@ -1,26 +1,13 @@
 import Testing
 import Foundation
 import AVFoundation
-import os
+import Synchronization
 import LocalCutCore
 @testable import LocalCut_Studio
 
 @MainActor
 @Suite("Diagnostics")
 struct DiagnosticsTests {
-
-    /// A control over the agent's wall-clock source so a single test can drive
-    /// CPU calibration deterministically. The methods are `nonisolated` so the
-    /// agent's `@Sendable` `now` closure can read it without crossing the main
-    /// actor (the build setting `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`
-    /// would otherwise pin them to the main actor).
-    private final class Clock: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock(initialState: ())
-        nonisolated(unsafe) private var value: CFAbsoluteTime
-        init(start: CFAbsoluteTime = 1_000) { self.value = start }
-        nonisolated func read() -> CFAbsoluteTime { lock.withLock { _ in value } }
-        nonisolated func advance(by seconds: CFAbsoluteTime) { lock.withLock { _ in value += seconds } }
-    }
 
     // MARK: - V1 — probes resolve to non-NaN within 2 s
 
@@ -115,15 +102,15 @@ struct DiagnosticsTests {
     @Test("CPU utilisation reads 0 on the calibration tick and is bounded 0…1 afterwards")
     func cpuCalibrationBehaviour() {
         let bridge = DiagnosticsBridge()
-        let clock = Clock(start: 1_000)
-        let agent = DiagnosticsAgent(bridge: bridge, now: { clock.read() })
+        let clock = Mutex<CFAbsoluteTime>(1_000)
+        let agent = DiagnosticsAgent(bridge: bridge, now: { clock.withLock { $0 } })
         agent.start()
         defer { agent.stop() }
 
         agent.tickForTesting()
         #expect(agent.cpuUtilisation == 0)  // calibration tick
 
-        clock.advance(by: 1.0)
+        clock.withLock { $0 += 1 }
         agent.tickForTesting()
         #expect(agent.cpuUtilisation >= 0)
         #expect(agent.cpuUtilisation <= 1)
@@ -134,11 +121,11 @@ struct DiagnosticsTests {
     @Test("Dropped-frame metric reports the per-tick delta, not the cumulative count")
     func droppedFrameDelta() {
         let bridge = DiagnosticsBridge()
-        let drops = DropsCounter()
-        let agent = DiagnosticsAgent(bridge: bridge, droppedFramesProvider: { drops.read() })
+        let drops = Mutex(0)
+        let agent = DiagnosticsAgent(bridge: bridge, droppedFramesProvider: { drops.withLock { $0 } })
         // Seed the baseline before start() so the test goes through the same
         // calibration path as a real session.
-        drops.set(5)
+        drops.withLock { $0 = 5 }
         agent.start()
         defer { agent.stop() }
 
@@ -148,17 +135,10 @@ struct DiagnosticsTests {
         agent.tickForTesting()
         #expect(agent.frameDropsLastTick == 0)
 
-        drops.set(7)
+        drops.withLock { $0 = 7 }
         agent.tickForTesting()
         // Delta only: 7 - 5 = 2.
         #expect(agent.frameDropsLastTick == 2)
-    }
-
-    private final class DropsCounter: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock(initialState: ())
-        private var value: Int = 0
-        func set(_ v: Int) { lock.withLockUnchecked { _ in value = v } }
-        func read() -> Int { lock.withLockUnchecked { _ in value } }
     }
 
     // MARK: - Decoder count propagation

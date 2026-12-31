@@ -2,7 +2,7 @@ import Foundation
 import CoreImage
 import CoreGraphics
 import ImageIO
-import os
+import Synchronization
 import LocalCutCore
 
 /// Renders the padded-background preset as a CIImage for compositing behind
@@ -23,9 +23,7 @@ nonisolated enum PaddedBackgroundRenderer {
     /// Avoids re-resolving security-scoped bookmarks and re-downsampling on
     /// every video-composition request. When the cache exceeds
     /// `maxCacheEntries`, all entries are cleared to reclaim memory.
-    private static let imageCache = OSAllocatedUnfairLock<
-        [ImageCacheKey: CGImage]
-    >(uncheckedState: [:])
+    private static let imageCache = Mutex<[ImageCacheKey: CGImage]>([:])
 
     /// Clear the cache (e.g. when the project is closed or the preset changes).
     static func purgeCache() {

@@ -44,6 +44,12 @@ enum ProjectLoader {
         return sources
     }
 
+    @concurrent
+    nonisolated static func resolveSourcesInBackground(of document: ProjectDocument,
+                                                       bundleURL: URL?) async -> ResolvedSources {
+        resolveSources(of: document, bundleURL: bundleURL)
+    }
+
     static func load(_ document: ProjectDocument, sources: ResolvedSources, bundleURL: URL?,
                      into project: Project) -> Outcome {
         var outcome = Outcome()

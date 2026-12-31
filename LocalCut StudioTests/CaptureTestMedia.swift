@@ -2,18 +2,27 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import Foundation
-import os
+import Synchronization
 import Testing
 import LocalCutCore
 @testable import LocalCutPlatform
 
 /// A capture writer with the replay chunks it emitted. It emits one for each
 /// sample it accepts, so the count shows whether a sample was dropped.
-struct CaptureTestWriter: Sendable {
+final class CaptureTestWriter: Sendable {
     let writer: ContinuousCaptureWriter
-    fileprivate let emitted: OSAllocatedUnfairLock<[EncodedChunk]>
+    private let emitted: EmittedChunks
 
-    var chunks: [EncodedChunk] { emitted.withLock { $0 } }
+    var chunks: [EncodedChunk] { emitted.chunks.withLock { $0 } }
+
+    fileprivate init(writer: ContinuousCaptureWriter, emitted: EmittedChunks) {
+        self.writer = writer
+        self.emitted = emitted
+    }
+}
+
+private final class EmittedChunks: Sendable {
+    let chunks = Mutex<[EncodedChunk]>([])
 }
 
 /// Synthetic capture media, so recorder tests need no camera, microphone or
@@ -50,7 +59,7 @@ enum CaptureTestMedia {
                            directory: URL,
                            manifest: CaptureManifestFileWriter) throws -> CaptureTestWriter {
         let isVideo = source.kind.isVideo
-        let emitted = OSAllocatedUnfairLock(initialState: [EncodedChunk]())
+        let emitted = EmittedChunks()
         let writer = try ContinuousCaptureWriter(
             source: source,
             outputURL: directory.appendingPathComponent(source.relativePath),
@@ -70,7 +79,7 @@ enum CaptureTestMedia {
             fragmentInterval: CMTime(value: 2, timescale: 1),
             sessionStartHostTimeUs: 0,
             manifest: manifest,
-            onEncodedChunk: { chunk in emitted.withLock { $0.append(chunk) } })
+            onEncodedChunk: { chunk in emitted.chunks.withLock { $0.append(chunk) } })
         return CaptureTestWriter(writer: writer, emitted: emitted)
     }
 

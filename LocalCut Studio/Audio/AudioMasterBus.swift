@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Accelerate
 import os
+import Synchronization
 import LocalCutCore
 import LocalCutPlatform
 
@@ -19,7 +20,7 @@ import LocalCutPlatform
 /// The class is `@MainActor @Observable` because parameter edits flow from the
 /// inspector and route through the existing undo machinery; sample-rate state
 /// lives inside the audio nodes themselves. The peak/RMS meter snapshot is
-/// updated on the audio thread under an `OSAllocatedUnfairLock` and read on
+/// updated on the audio thread in `MeterTapState` and read on
 /// the main actor through the `@Observable` accessor.
 @MainActor
 @Observable
@@ -27,8 +28,7 @@ final class AudioMasterBus {
     typealias PublishSampleSink = @Sendable (_ samples: [Float], _ sampleRate: Double, _ channels: Int) -> Void
 
     /// The latest peak + RMS sample from whichever graph is rendering. Reads
-    /// land on the main actor; writes happen on the audio thread, guarded by
-    /// `meterLock` so the read/write race is correctly serialised.
+    /// land on the main actor; writes happen on the audio thread.
     ///
     /// SwiftUI does not auto-track audio-thread writes through this accessor
     /// because it doesn't read observable storage; the inspector drives
@@ -36,22 +36,22 @@ final class AudioMasterBus {
     /// animates in lockstep with rendering instead of waiting on unrelated
     /// model state to change.
     var meterSnapshot: AudioMeterSnapshot {
-        meterLock.withLock { $0 }
+        tapState.meter.withLock { $0 }
     }
 
     func setOfflineMeteringActive(_ active: Bool) {
-        offlineMeterActiveLock.withLock { $0 = active }
+        tapState.isOfflineMetering.withLock { $0 = active }
         isOfflineMetering = active
     }
 
     nonisolated func publishOfflineMeterSnapshot(_ snapshot: AudioMeterSnapshot) {
-        meterLock.withLock { $0 = snapshot }
+        tapState.meter.withLock { $0 = snapshot }
     }
 
     nonisolated var offlineMeterSnapshotPublisher: @Sendable (AudioMeterSnapshot) -> Void {
-        let meterLock = meterLock
+        let tapState = tapState
         return { snapshot in
-            meterLock.withLock { $0 = snapshot }
+            tapState.meter.withLock { $0 = snapshot }
         }
     }
 
@@ -71,27 +71,21 @@ final class AudioMasterBus {
     private(set) var isLiveRunning = false
     private(set) var isOfflineRunning = false
 
-    /// Mirrors `offlineMeterActiveLock` on the main actor so SwiftUI can show
+    /// Mirrors `tapState.isOfflineMetering` on the main actor so SwiftUI can show
     /// the meter strip while an export publishes offline snapshots — even when
     /// the live engine is stopped (the common case now that live metering is
-    /// opt-in). The lock copy stays the source of truth for the audio thread.
+    /// opt-in). That copy stays the source of truth for the audio thread.
     @MainActor
     private(set) var isOfflineMetering = false
 
-    /// Audio-thread-published meter snapshot. `nonisolated` because the lock
-    /// itself is `Sendable` and is the actual synchronisation primitive — the
-    /// `@Observable` accessor reads under the same lock the tap writes under.
-    @ObservationIgnored
-    nonisolated private let meterLock = OSAllocatedUnfairLock<AudioMeterSnapshot>(
-        initialState: .silent)
+    /// What the main actor and the audio thread share.
+    private nonisolated final class MeterTapState: Sendable {
+        let meter = Mutex(AudioMeterSnapshot.silent)
+        let isOfflineMetering = Mutex(false)
+        let publishSink = Mutex<PublishSampleSink?>(nil)
+    }
 
-    @ObservationIgnored
-    nonisolated private let offlineMeterActiveLock = OSAllocatedUnfairLock<Bool>(
-        initialState: false)
-
-    @ObservationIgnored
-    nonisolated private let publishSampleSinkLock = OSAllocatedUnfairLock<PublishSampleSink?>(
-        initialState: nil)
+    @ObservationIgnored nonisolated private let tapState = MeterTapState()
 
     /// Player nodes attached to the offline graph and indexed by id. Phase 36 /
     /// 46 grow these for live capture; for this spec they exist so tests can
@@ -126,7 +120,7 @@ final class AudioMasterBus {
     init() {}
 
     nonisolated func setPublishSampleSink(_ sink: PublishSampleSink?) {
-        publishSampleSinkLock.withLock { $0 = sink }
+        tapState.publishSink.withLock { $0 = sink }
     }
 
     // MARK: - Live engine lifecycle
@@ -285,17 +279,13 @@ final class AudioMasterBus {
         player.reset()
         liveGainReductionStore.update(LiveGainReduction())
 
-        // Confinement: the main actor retains these immutable AVFoundation
-        // objects for seek reuse, while this detached decode task only reads the
-        // same snapshot. `nonisolated(unsafe)` is scoped to the task capture so
-        // Swift does not treat the read-only AVComposition/AVAudioMix references
-        // as mutable actor state crossing executors.
+        // Neither is `Sendable`, but nothing changes them once they are built.
         nonisolated(unsafe) let comp = composition
         nonisolated(unsafe) let mix = audioMix
         let settingsStore = liveCleanupSettingsStore
         let queuedFrames = liveQueuedFrames
         let gainReductionStore = liveGainReductionStore
-        liveSchedulingTask = Task.detached(priority: .userInitiated) { [weak self] in
+        liveSchedulingTask = Task(priority: .userInitiated) { [weak self] in
             do {
                 try await LiveVoiceCleanupPreviewPipeline.decodeProcessAndSchedule(
                     composition: comp,
@@ -305,18 +295,15 @@ final class AudioMasterBus {
                     queuedFrames: queuedFrames,
                     gainReductionStore: gainReductionStore
                 ) { buffer, frames in
-                    await self?.scheduleLiveBuffer(LiveAudioPCMBufferBox(buffer: buffer),
-                                                   frameCount: frames)
+                    self?.scheduleLiveBuffer(buffer, frameCount: frames)
                 }
             } catch is CancellationError {
                 queuedFrames.reset()
             } catch {
                 queuedFrames.reset()
                 let message = error.localizedDescription
-                await MainActor.run { [weak self] in
-                    self?.lastStartError = message
-                    onFailure?(message)
-                }
+                self?.lastStartError = message
+                onFailure?(message)
             }
         }
     }
@@ -335,14 +322,14 @@ final class AudioMasterBus {
     }
 
     @MainActor
-    private func scheduleLiveBuffer(_ box: LiveAudioPCMBufferBox, frameCount: Int) {
+    private func scheduleLiveBuffer(_ buffer: AVAudioPCMBuffer, frameCount: Int) {
         guard let player = livePlayerNode else {
             liveQueuedFrames.remove(frameCount)
             return
         }
         liveQueuedFrames.add(frameCount)
         let queuedFrames = liveQueuedFrames
-        player.scheduleBuffer(box.buffer) {
+        player.scheduleBuffer(buffer) {
             queuedFrames.remove(frameCount)
         }
     }
@@ -510,17 +497,15 @@ final class AudioMasterBus {
                                  format: AVAudioFormat,
                                  suspendsForOfflineMeter: Bool,
                                  publishesSamples: Bool) {
-        let lock = meterLock
-        let offlineActive = offlineMeterActiveLock
-        let publishSinkLock = publishSampleSinkLock
-        node.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable [lock, offlineActive, publishSinkLock] buffer, _ in
-            if suspendsForOfflineMeter && offlineActive.withLock({ $0 }) {
+        let tapState = tapState
+        node.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
+            if suspendsForOfflineMeter && tapState.isOfflineMetering.withLock({ $0 }) {
                 return
             }
             let snapshot = AudioMasterBus.computeMeter(buffer: buffer)
-            lock.withLock { $0 = snapshot }
+            tapState.meter.withLock { $0 = snapshot }
             guard publishesSamples,
-                  let sink = publishSinkLock.withLock({ $0 }),
+                  let sink = tapState.publishSink.withLock({ $0 }),
                   let samples = AudioMasterBus.interleavedSamples(from: buffer) else {
                 return
             }

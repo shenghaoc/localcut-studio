@@ -118,22 +118,7 @@ extension EditorModel {
         }
 
         do {
-            // Read, decode, and resolve the sidecar LUT bookmark off the main
-            // actor: a preset on a slow network share or iCloud Drive would
-            // otherwise block the UI, and the bookmark resolution does its own
-            // disk I/O. Security-scoped access is thread-bound, so start/stop
-            // must bracket the work in the same background context.
-            let (preset, lutBookmark) = try await Task.detached {
-                let didAccess = url.startAccessingSecurityScopedResource()
-                defer {
-                    if didAccess { url.stopAccessingSecurityScopedResource() }
-                }
-                let data = try Data(contentsOf: url)
-                let preset = try LookPreset(data: data)
-                let bookmark = EditorModel.resolvePresetLUT(preset.lut, sourceURL: url)
-                return (preset, bookmark)
-            }.value
-
+            let (preset, lutBookmark) = try await Self.readLookPreset(at: url)
             applyLookPreset(preset, lutBookmark: lutBookmark, clipID: targetID)
         } catch {
             statusMessage = "Could not import \(url.lastPathComponent)."
@@ -211,54 +196,63 @@ extension EditorModel {
         let fileName = url.lastPathComponent
         Task { [weak self] in
             do {
-                // Encode is cheap, but the disk writes can stall on a slow network
-                // share or iCloud Drive, so push them off the main actor. The .lclook
-                // write is required; the sidecar LUT copy is best-effort so a sandbox
-                // or copy failure still exports the preset (the reference then prompts
-                // a relink on import) rather than failing the whole export.
-                let data = try preset.encoded()
-                let copiedLUT = try await Task.detached { () -> Bool in
-                    let didAccessDestination = url.startAccessingSecurityScopedResource()
-                    defer {
-                        if didAccessDestination { url.stopAccessingSecurityScopedResource() }
-                    }
-                    try data.write(to: url, options: [.atomic])
-                    guard let lutBookmark, let reference = preset.lut else { return false }
-                    var isStale = false
-                    guard let source = try? URL(resolvingBookmarkData: lutBookmark,
-                                                options: .withSecurityScope,
-                                                relativeTo: nil,
-                                                bookmarkDataIsStale: &isStale) else { return false }
-                    let didAccess = source.startAccessingSecurityScopedResource()
-                    defer {
-                        if didAccess { source.stopAccessingSecurityScopedResource() }
-                    }
-                    let destination = url.deletingLastPathComponent()
-                        .appendingPathComponent(reference.relativePath)
-                    if destination.standardizedFileURL == source.standardizedFileURL { return true }
-                    try FileManager.default.createDirectory(
-                        at: destination.deletingLastPathComponent(),
-                        withIntermediateDirectories: true)
-                    try? FileManager.default.removeItem(at: destination)
-                    do {
-                        try FileManager.default.copyItem(at: source, to: destination)
-                        return true
-                    } catch {
-                        return false
-                    }
-                }.value
-                await MainActor.run { [weak self] in
-                    self?.statusMessage = !withLUT
-                        ? "Exported look preset \(fileName)."
-                        : (copiedLUT
-                            ? "Exported look preset \(fileName) with LUT."
-                            : "Exported look preset \(fileName); LUT not copied.")
-                }
+                let copiedLUT = try await Self.write(preset, to: url, lutBookmark: lutBookmark)
+                self?.statusMessage = !withLUT
+                    ? "Exported look preset \(fileName)."
+                    : (copiedLUT
+                        ? "Exported look preset \(fileName) with LUT."
+                        : "Exported look preset \(fileName); LUT not copied.")
             } catch {
-                await MainActor.run { [weak self] in
-                    self?.statusMessage = "Could not export \(fileName)."
-                }
+                self?.statusMessage = "Could not export \(fileName)."
             }
+        }
+    }
+
+    // A preset can be on a slow network share or in iCloud Drive, so it's read and
+    // written off the main actor.
+
+    @concurrent
+    private nonisolated static func readLookPreset(at url: URL) async throws -> (LookPreset, lutBookmark: Data?) {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        let preset = try LookPreset(data: Data(contentsOf: url))
+        return (preset, resolvePresetLUT(preset.lut, sourceURL: url))
+    }
+
+    /// Returns whether the LUT was copied too. The preset must be written, but a
+    /// failed LUT copy only means that importing it asks for a relink.
+    @concurrent
+    private nonisolated static func write(_ preset: LookPreset, to url: URL, lutBookmark: Data?) async throws -> Bool {
+        let data = try preset.encoded()
+        let didAccessDestination = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccessDestination { url.stopAccessingSecurityScopedResource() }
+        }
+        try data.write(to: url, options: [.atomic])
+        guard let lutBookmark, let reference = preset.lut else { return false }
+        var isStale = false
+        guard let source = try? URL(resolvingBookmarkData: lutBookmark,
+                                    options: .withSecurityScope,
+                                    relativeTo: nil,
+                                    bookmarkDataIsStale: &isStale) else { return false }
+        let didAccess = source.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { source.stopAccessingSecurityScopedResource() }
+        }
+        let destination = url.deletingLastPathComponent()
+            .appendingPathComponent(reference.relativePath)
+        if destination.standardizedFileURL == source.standardizedFileURL { return true }
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: destination)
+        do {
+            try FileManager.default.copyItem(at: source, to: destination)
+            return true
+        } catch {
+            return false
         }
     }
 

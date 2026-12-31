@@ -3,54 +3,36 @@ import Foundation
 import AppKit
 import AVFoundation
 import CoreMedia
-import os
+import Synchronization
 import LocalCutCore
 @testable import LocalCutPlatform
 @testable import LocalCut_Studio
 
-nonisolated private final class RecorderSwitchingSession: CaptureRunningSession, @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock(initialState: ())
-    private let switchable: Bool
+nonisolated private final class RecorderSwitchingSession: CaptureRunningSession {
+    let supportsSourceSwitching: Bool
     private let updateError: CaptureEngineError?
-    private var _updatedTargets: [CaptureTarget] = []
-    private var _excludedWindows: [CGWindowID] = []
+    private let targets = Mutex<[CaptureTarget]>([])
+    private let windows = Mutex<[CGWindowID]>([])
 
     init(supportsSourceSwitching: Bool, updateError: CaptureEngineError? = nil) {
-        self.switchable = supportsSourceSwitching
+        self.supportsSourceSwitching = supportsSourceSwitching
         self.updateError = updateError
     }
 
-    nonisolated var supportsSourceSwitching: Bool { switchable }
-
-    var updatedTargets: [CaptureTarget] {
-        withLock { _updatedTargets }
-    }
-
-    var excludedWindows: [CGWindowID] {
-        withLock { _excludedWindows }
-    }
+    var updatedTargets: [CaptureTarget] { targets.withLock { $0 } }
+    var excludedWindows: [CGWindowID] { windows.withLock { $0 } }
 
     func start() async throws {}
 
     func stop() async {}
 
     func updateTarget(_ newTarget: CaptureTarget) async throws {
-        if let updateError {
-            throw updateError
-        }
-        withLock {
-            _updatedTargets.append(newTarget)
-        }
+        if let updateError { throw updateError }
+        targets.withLock { $0.append(newTarget) }
     }
 
     func excludeWindow(_ windowID: CGWindowID) async throws {
-        withLock {
-            _excludedWindows.append(windowID)
-        }
-    }
-
-    private func withLock<T>(_ body: () -> T) -> T {
-        lock.withLockUnchecked { _ in body() }
+        windows.withLock { $0.append(windowID) }
     }
 }
 

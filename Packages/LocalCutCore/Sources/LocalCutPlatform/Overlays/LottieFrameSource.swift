@@ -3,16 +3,14 @@ import AppKit
 import CoreImage
 import CoreMedia
 import Lottie
-import os
+import Synchronization
 import LocalCutCore
 
 /// Renders a Lottie JSON file into deterministic CIImage frames for the overlay
 /// compositor. `LottieAnimationView` is AppKit-backed, so rasterisation happens
 /// on the main actor, but frames are cached in a bounded window instead of
 /// pre-rendering the full animation into memory.
-/// `@unchecked Sendable`: frame cache (`cache`, `cacheOrder`) is protected by
-/// `lock`; immutable metadata is set once in `init`.
-public nonisolated final class LottieFrameSource: OverlayFrameSource, @unchecked Sendable {
+public nonisolated final class LottieFrameSource: OverlayFrameSource {
     public nonisolated let naturalSize: CGSize
 
     private let renderer: LottieFrameRenderer
@@ -21,12 +19,11 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource, @unchecked
     private let frameCount: Int
     private let totalDuration: TimeInterval
 
-    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
         var cacheOrder: [Int] = []
     }
-    private let cacheState = OSAllocatedUnfairLock(initialState: CacheState())
+    private let cacheState = Mutex(CacheState())
     private let maxCachedFrames: Int
     /// Maximum bytes used to drive per-frame cache eviction. At 1080p
     /// (8 MiB/frame) this holds ~8 frames; at 4K (33 MiB/frame) ~2.
@@ -50,20 +47,19 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource, @unchecked
         return LottieFrameSource(animation: animation)
     }
 
+    @concurrent
     private static func loadAnimation(url: URL) async -> LottieAnimation? {
-        await Task.detached(priority: .userInitiated) { () async -> LottieAnimation? in
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            if url.pathExtension.lowercased() == "lottie" {
-                let file = try? await DotLottieFile.loadedFrom(
-                    data: data,
-                    filename: url.lastPathComponent,
-                    dispatchQueue: .dotLottie)
-                return file?.animations.first?.animation
-            }
-            return try? LottieAnimation.from(data: data)
-        }.value
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if url.pathExtension.lowercased() == "lottie" {
+            let file = try? await DotLottieFile.loadedFrom(
+                data: data,
+                filename: url.lastPathComponent,
+                dispatchQueue: .dotLottie)
+            return file?.animations.first?.animation
+        }
+        return try? LottieAnimation.from(data: data)
     }
 
     public static func unsupportedFeatureWarning(for url: URL) -> String? {
@@ -75,24 +71,23 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource, @unchecked
         return unsupportedFeatureWarningMessage
     }
 
+    @concurrent
     public static func unsupportedFeatureWarningAsync(for url: URL) async -> String? {
-        await Task.detached(priority: .utility) { () async -> String? in
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            if url.pathExtension.lowercased() == "lottie" {
-                let file = try? await DotLottieFile.loadedFrom(
-                    data: data,
-                    filename: url.lastPathComponent,
-                    dispatchQueue: .dotLottie)
-                guard file?.animations.contains(where: { containsAfterEffectsLayerEffects(in: $0.animation) }) == true else {
-                    return nil
-                }
-                return unsupportedFeatureWarningMessage
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if url.pathExtension.lowercased() == "lottie" {
+            let file = try? await DotLottieFile.loadedFrom(
+                data: data,
+                filename: url.lastPathComponent,
+                dispatchQueue: .dotLottie)
+            guard file?.animations.contains(where: { containsAfterEffectsLayerEffects(in: $0.animation) }) == true else {
+                return nil
             }
-            guard containsAfterEffectsLayerEffects(in: data) else { return nil }
             return unsupportedFeatureWarningMessage
-        }.value
+        }
+        guard containsAfterEffectsLayerEffects(in: data) else { return nil }
+        return unsupportedFeatureWarningMessage
     }
 
     private static let unsupportedFeatureWarningMessage =

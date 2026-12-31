@@ -25,45 +25,24 @@ enum EditorCommandOutcome: Equatable, Sendable {
     case panelCancelled
 }
 
-/// Captures AppKit panels behind a Sendable handle so cancellation can hop
-/// back to the main actor without sending the panel across actors directly.
-/// `@unchecked Sendable` is required because `NSSavePanel` is `@MainActor`-
-/// isolated and not `Sendable`; the handle is only ever created and consumed
-/// on `@MainActor`, so the runtime invariant holds.
-@MainActor
-private final class PanelCancellationHandle: @unchecked Sendable {
-    let panel: NSSavePanel
-
-    init(_ panel: NSSavePanel) {
-        self.panel = panel
-    }
-
-    func cancel() {
-        panel.cancel(nil)
-    }
-}
-
 /// Shared AppKit panel presentation with task-cancellation that closes the
 /// sheet. `NSOpenPanel` is an `NSSavePanel` subclass, so one path covers Open
 /// and Save panels without triplicating the continuation boilerplate.
 @MainActor
 private func presentCancellablePanel(_ panel: NSSavePanel) async -> NSApplication.ModalResponse {
-    let cancellationHandle = PanelCancellationHandle(panel)
-    return await withTaskCancellationHandler {
+    await withTaskCancellationHandler {
         await withCheckedContinuation { continuation in
-            MainActor.assumeIsolated {
-                guard !Task.isCancelled else {
-                    continuation.resume(returning: NSApplication.ModalResponse.cancel)
-                    return
-                }
-                cancellationHandle.panel.begin { response in
-                    continuation.resume(returning: response)
-                }
+            guard !Task.isCancelled else {
+                continuation.resume(returning: NSApplication.ModalResponse.cancel)
+                return
+            }
+            panel.begin { response in
+                continuation.resume(returning: response)
             }
         }
     } onCancel: {
         Task { @MainActor in
-            cancellationHandle.cancel()
+            panel.cancel(nil)
         }
     }
 }

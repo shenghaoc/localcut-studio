@@ -1,9 +1,9 @@
 import Foundation
 import AVFoundation
 import CoreMedia
-import os
-@preconcurrency import ScreenCaptureKit
 import LocalCutCore
+import ScreenCaptureKit
+import Synchronization
 
 public protocol CaptureRunningSession: Sendable {
     nonisolated var supportsSourceSwitching: Bool { get }
@@ -47,33 +47,32 @@ nonisolated enum CapturePermissionAuthorizer {
     }
 }
 
-/// `@unchecked Sendable`: mutable state (`target`, `stream`, writers,
-/// `excludingWindowIDs`) is protected by `stateLock`; `dropNextScreenFrame`
-/// and delegate callbacks from ScreenCaptureKit are confined to `outputQueue`.
+/// `@unchecked Sendable`: `dropNextScreenFrame` and `frameScaler` are used only
+/// on `outputQueue`, where ScreenCaptureKit delivers the samples.
 public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSession, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     public nonisolated var supportsSourceSwitching: Bool { true }
 
-    private let stateLock = OSAllocatedUnfairLock(initialState: ())
-    private var target: CaptureTarget
+    private struct State {
+        var target: CaptureTarget
+        var captureRegion: CaptureRegion?
+        /// Windows to leave out of the capture, such as the floating controls.
+        var excludingWindowIDs: Set<CGWindowID>
+        // `SCStream` isn't `Sendable`, but its methods can be called from any thread.
+        nonisolated(unsafe) var stream: SCStream?
+    }
+
+    private let state: Mutex<State>
     private let frameRate: Double
-    private var videoWriter: ContinuousCaptureWriter?
-    private var audioWriter: ContinuousCaptureWriter?
-    private var captureRegion: CaptureRegion?
+    private let videoWriter: ContinuousCaptureWriter?
+    private let audioWriter: ContinuousCaptureWriter?
     private let writerCanvasSize: (width: Int, height: Int)?
     private let frameScaler: FrameScaler?
     private let outputQueue = DispatchQueue(label: "com.localcutstudio.capture.screen.output")
     private let onStop: (@Sendable (Error) -> Void)?
-    private let onVideoFrame: (@Sendable (CVPixelBuffer) -> Void)?
-    private var stream: SCStream?
+    private let onVideoFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)?
     /// When true, the next `.screen` frame is dropped (used after source switch
     /// to discard the transitional frame).
     private var dropNextScreenFrame = false
-    /// Window IDs to exclude from capture (e.g. the floating control panel).
-    private var excludingWindowIDs: Set<CGWindowID> = []
-
-    private func withLockedState<T>(_ body: () throws -> T) rethrows -> T {
-        try stateLock.withLockUnchecked { _ in try body() }
-    }
 
     public init(target: CaptureTarget,
          frameRate: Double,
@@ -82,12 +81,14 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
          captureRegion: CaptureRegion? = nil,
          excludingWindowIDs: Set<CGWindowID> = [],
          onStop: (@Sendable (Error) -> Void)? = nil,
-         onVideoFrame: (@Sendable (CVPixelBuffer) -> Void)? = nil) {
-        self.target = target
+         onVideoFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)? = nil) {
+        self.state = Mutex(State(
+            target: target,
+            captureRegion: captureRegion,
+            excludingWindowIDs: excludingWindowIDs.filter { $0 != 0 }))
         self.frameRate = frameRate
         self.videoWriter = videoWriter
         self.audioWriter = audioWriter
-        self.captureRegion = captureRegion
         if let width = videoWriter?.source.width,
            let height = videoWriter?.source.height {
             self.writerCanvasSize = (width, height)
@@ -96,7 +97,6 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
             self.writerCanvasSize = nil
             self.frameScaler = nil
         }
-        self.excludingWindowIDs = Set(excludingWindowIDs.filter { $0 != 0 })
         self.onStop = onStop
         self.onVideoFrame = onVideoFrame
     }
@@ -116,77 +116,58 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
         if audioWriter != nil {
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: outputQueue)
         }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            stream.startCapture { error in
-                if let error {
-                    continuation.resume(throwing: CaptureEngineError.captureSessionFailed(error.localizedDescription))
-                } else {
-                    continuation.resume()
-                }
-            }
+        do {
+            try await stream.startCapture()
+        } catch {
+            throw CaptureEngineError.captureSessionFailed(error.localizedDescription)
         }
         videoWriter?.setSampleClock(stream.synchronizationClock)
         audioWriter?.setSampleClock(stream.synchronizationClock)
-        withLockedState {
-            self.stream = stream
-        }
+        // `SCStream` can be used from any thread.
+        nonisolated(unsafe) let started = stream
+        state.withLock { $0.stream = started }
     }
 
     public func stop() async {
-        guard let stream = withLockedState({ self.stream }) else { return }
-        await withCheckedContinuation { continuation in
-            stream.stopCapture { _ in continuation.resume() }
-        }
-        withLockedState {
-            self.stream = nil
-        }
+        guard let stream = state.withLock({ $0.stream }) else { return }
+        try? await stream.stopCapture()
+        state.withLock { $0.stream = nil }
     }
 
     /// Update the capture target mid-session. The stream's content filter and
     /// configuration are updated in-place; the first frame after the switch is
     /// dropped to avoid a transitional artifact.
     public func updateTarget(_ newTarget: CaptureTarget) async throws {
-        guard let stream = withLockedState({ self.stream }) else { throw CaptureEngineError.notRecording }
-        withLockedState {
-            self.target = newTarget
-            self.captureRegion = nil
+        guard let stream = state.withLock({ $0.stream }) else { throw CaptureEngineError.notRecording }
+        state.withLock { state in
+            state.target = newTarget
+            state.captureRegion = nil
         }
 
         let content = try await SCShareableContent.current
         let newFilter = try makeFilter(from: content)
         let newConfig = makeConfiguration()
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            stream.updateContentFilter(newFilter) { error in
-                if let error {
-                    continuation.resume(throwing: CaptureEngineError.captureSessionFailed(error.localizedDescription))
-                } else {
-                    stream.updateConfiguration(newConfig) { error in
-                        if let error {
-                            continuation.resume(throwing: CaptureEngineError.captureSessionFailed(error.localizedDescription))
-                        } else {
-                            // Set the drop flag AFTER the update completes so the
-                            // next frame from the new source (not an in-flight frame
-                            // from the old source) is the one dropped.
-                            self.outputQueue.async { self.dropNextScreenFrame = true }
-                            continuation.resume()
-                        }
-                    }
-                }
-            }
+        do {
+            try await stream.updateContentFilter(newFilter)
+            try await stream.updateConfiguration(newConfig)
+        } catch {
+            throw CaptureEngineError.captureSessionFailed(error.localizedDescription)
         }
+        // Set the drop flag AFTER the update completes so the next frame from
+        // the new source (not an in-flight frame from the old source) is the
+        // one dropped.
+        outputQueue.async { self.dropNextScreenFrame = true }
     }
 
     private func makeFilter(from content: SCShareableContent) throws -> SCContentFilter {
-        let state = withLockedState {
-            (target: target, excludingWindowIDs: excludingWindowIDs)
-        }
+        let (target, excludingWindowIDs) = state.withLock { ($0.target, $0.excludingWindowIDs) }
         // Resolve window IDs to SCWindow objects for exclusion.
-        let excludedWindows = state.excludingWindowIDs.compactMap { windowID in
+        let excludedWindows = excludingWindowIDs.compactMap { windowID in
             content.windows.first(where: { $0.windowID == windowID })
         }
 
-        switch state.target {
+        switch target {
         case .display(let displayID, _, _):
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
                 throw CaptureEngineError.targetUnavailable
@@ -214,36 +195,32 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
     /// Used to exclude the floating control panel from screen capture.
     public func excludeWindow(_ windowID: CGWindowID) async throws {
         guard windowID != 0 else { return }
-        let runningStream = withLockedState {
-            excludingWindowIDs.insert(windowID)
-            return stream
+        let runningStream = state.withLock { state in
+            state.excludingWindowIDs.insert(windowID)
+            return state.stream
         }
         // If the stream is running, update the filter in-place.
         guard let stream = runningStream else { return }
         let content = try await SCShareableContent.current
         let newFilter = try makeFilter(from: content)
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            stream.updateContentFilter(newFilter) { error in
-                if let error {
-                    continuation.resume(throwing: CaptureEngineError.captureSessionFailed(error.localizedDescription))
-                } else {
-                    continuation.resume()
-                }
-            }
+        do {
+            try await stream.updateContentFilter(newFilter)
+        } catch {
+            throw CaptureEngineError.captureSessionFailed(error.localizedDescription)
         }
     }
 
     private func makeConfiguration() -> SCStreamConfiguration {
-        let size = writerCanvasSize ?? withLockedState { target.outputSize }
+        let (target, captureRegion) = state.withLock { ($0.target, $0.captureRegion) }
+        let size = writerCanvasSize ?? target.outputSize
         let configuration = SCStreamConfiguration()
         configuration.width = size.width
         configuration.height = size.height
         configuration.minimumFrameInterval = CMTime(seconds: 1.0 / max(1, frameRate), preferredTimescale: 600)
         configuration.queueDepth = 5
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        if let region = withLockedState({ captureRegion }),
-           region.applies(to: withLockedState({ target })) {
-            configuration.sourceRect = region.sourceRect
+        if let captureRegion, captureRegion.applies(to: target) {
+            configuration.sourceRect = captureRegion.sourceRect
         }
         configuration.showsCursor = true
         configuration.capturesAudio = audioWriter != nil
@@ -292,14 +269,14 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
         }
         guard let writerCanvasSize else {
             videoWriter.append(sampleBuffer)
-            onVideoFrame?(sourceBuffer)
+            send(sourceBuffer)
             return
         }
         let width = CVPixelBufferGetWidth(sourceBuffer)
         let height = CVPixelBufferGetHeight(sourceBuffer)
         guard width != writerCanvasSize.width || height != writerCanvasSize.height else {
             videoWriter.append(sampleBuffer)
-            onVideoFrame?(sourceBuffer)
+            send(sourceBuffer)
             return
         }
         guard let scaledBuffer = frameScaler?.scale(sourceBuffer),
@@ -307,7 +284,13 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
             return
         }
         videoWriter.append(scaledSample)
-        onVideoFrame?(scaledBuffer)
+        send(scaledBuffer)
+    }
+
+    private func send(_ buffer: CVPixelBuffer) {
+        // Nothing writes to a captured frame, so it can be shared.
+        nonisolated(unsafe) let buffer = buffer
+        onVideoFrame?(CVReadOnlyPixelBuffer(unsafeBuffer: buffer))
     }
 
     private static func makeSampleBuffer(from imageBuffer: CVPixelBuffer,
@@ -335,8 +318,9 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
     }
 }
 
-/// `@unchecked Sendable`: mutable `processorState` and `lastAudioLevelEmission`
-/// are touched only inside AVFoundation delegate callbacks confined to `queue`.
+/// `@unchecked Sendable`: `processorState` and `lastAudioLevelEmission` are used
+/// only on `queue`, where AVFoundation delivers the samples; so is `session`
+/// once it's configured.
 public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningSession, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let deviceID: String
     private let mediaType: AVMediaType
@@ -344,7 +328,7 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     private let session = AVCaptureSession()
     private let queue: DispatchQueue
     private let onAudioLevel: (@Sendable (Float) -> Void)?
-    private let onVideoFrame: (@Sendable (CVPixelBuffer) -> Void)?
+    private let onVideoFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)?
     /// Voice cleanup settings for mic recording path. When non-nil, audio
     /// buffers are processed through VoiceCleanupDSP before encoding.
     private let voiceCleanupSettings: LiveVoiceCleanupSettingsStore?
@@ -355,7 +339,7 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
          mediaType: AVMediaType,
          writer: ContinuousCaptureWriter,
          onAudioLevel: (@Sendable (Float) -> Void)? = nil,
-         onVideoFrame: (@Sendable (CVPixelBuffer) -> Void)? = nil,
+         onVideoFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)? = nil,
          voiceCleanupSettings: LiveVoiceCleanupSettingsStore? = nil) {
         self.deviceID = deviceID
         self.mediaType = mediaType
@@ -465,9 +449,11 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
             writer.append(sampleBuffer)
         }
 
-        if mediaType == .video,
-           let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            onVideoFrame?(buffer)
+        if mediaType == .video, let onVideoFrame,
+           let image = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            // Nothing writes to a captured frame, so it can be shared.
+            nonisolated(unsafe) let image = image
+            onVideoFrame(CVReadOnlyPixelBuffer(unsafeBuffer: image))
         }
     }
 

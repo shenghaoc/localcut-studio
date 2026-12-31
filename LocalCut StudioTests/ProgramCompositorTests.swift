@@ -8,18 +8,12 @@ import LocalCutCore
 @Suite("ProgramCompositor")
 struct ProgramCompositorTests {
 
-    private func makeTestBuffer(width: Int = 64, height: Int = 64) -> CVPixelBuffer? {
-        var pixelBuffer: CVPixelBuffer?
-        let attrs: [String: Any] = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width, height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &pixelBuffer)
-        return pixelBuffer
+    private func makeTestBuffer(width: Int = 64, height: Int = 64) throws -> CVReadOnlyPixelBuffer {
+        var attributes = CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(width: width, height: height))
+        attributes.backing = .ioSurface
+        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
     }
 
     @Test("Scene switch updates compositor state within one tick")
@@ -39,7 +33,7 @@ struct ProgramCompositorTests {
         compositor.updateScenes([sceneA, sceneB])
         compositor.switchScene(to: sceneA.id)
 
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         compositor.updateSource(sourceId, buffer: buf)
 
         // Composite with scene A.
@@ -60,7 +54,7 @@ struct ProgramCompositorTests {
     func noPipelineRebuild() throws {
         let compositor = ProgramCompositor(renderSize: CGSize(width: 1920, height: 1080))
         let sourceId = UUID()
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         compositor.updateSource(sourceId, buffer: buf)
 
         let scenes = [
@@ -85,7 +79,7 @@ struct ProgramCompositorTests {
     func noEncoderRestart() throws {
         let compositor = ProgramCompositor(renderSize: CGSize(width: 1920, height: 1080))
         let sourceId = UUID()
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         compositor.updateSource(sourceId, buffer: buf)
 
         let sceneA = SceneDefinition(name: "A", layers: [
@@ -105,7 +99,7 @@ struct ProgramCompositorTests {
     func resolverOutputChangesOnNextTick() throws {
         let compositor = ProgramCompositor(renderSize: CGSize(width: 1920, height: 1080))
         let sourceId = UUID()
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         compositor.updateSource(sourceId, buffer: buf)
 
         var scene = SceneDefinition(name: "A", layers: [
@@ -160,7 +154,7 @@ struct ProgramCompositorTests {
     func invisibleLayerExcluded() throws {
         let compositor = ProgramCompositor(renderSize: CGSize(width: 1920, height: 1080))
         let sourceId = UUID()
-        let buf = try #require(makeTestBuffer())
+        let buf = try makeTestBuffer()
         compositor.updateSource(sourceId, buffer: buf)
 
         let scene = SceneDefinition(name: "A", layers: [

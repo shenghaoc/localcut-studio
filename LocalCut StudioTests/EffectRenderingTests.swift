@@ -163,38 +163,25 @@ struct EffectRenderingTests {
             videoTracks: built.composition.tracks(withMediaType: .video),
             videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)])
         output.videoComposition = built.videoComposition
-        reader.add(output)
-        return try await readFrames(from: output, of: reader)
-    }
-
-    /// `copyNextSampleBuffer` blocks its thread until AVFoundation, which needs
-    /// one of the threads that Swift tasks share, has the sample. So it runs on
-    /// a queue of its own; tests that run at the same time can't use them all up.
-    private func readFrames(from output: AVAssetReaderOutput, of reader: AVAssetReader) async throws -> [Frame] {
-        nonisolated(unsafe) let (reader, output) = (reader, output)
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue(label: "EffectRenderingTests.reader").async {
-                continuation.resume(with: Result { @Sendable in
-                    try reader.start()
-                    var frames: [Frame] = []
-                    while let sample = output.copyNextSampleBuffer() {
-                        let buffer = try #require(sample.imageBuffer)
-                        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-                        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-                        let base = try #require(CVPixelBufferGetBaseAddress(buffer))
-                        let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
-                        var bytes: [UInt8] = []
-                        for row in 0..<height {
-                            bytes += UnsafeRawBufferPointer(
-                                start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
-                        }
-                        frames.append(Frame(width: width, height: height, bytes: bytes))
-                    }
-                    if let error = reader.error { throw error }
-                    return frames
-                })
-            }
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        var frames: [Frame] = []
+        while let sample = try await provider.next() {
+            frames.append(try sample.withUnsafeSampleBuffer { sample in
+                let buffer = try #require(sample.imageBuffer)
+                CVPixelBufferLockBaseAddress(buffer, .readOnly)
+                defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+                let base = try #require(CVPixelBufferGetBaseAddress(buffer))
+                let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
+                var bytes: [UInt8] = []
+                for row in 0..<height {
+                    bytes += UnsafeRawBufferPointer(
+                        start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
+                }
+                return Frame(width: width, height: height, bytes: bytes)
+            })
         }
+        return frames
     }
 
     // MARK: - Fixtures

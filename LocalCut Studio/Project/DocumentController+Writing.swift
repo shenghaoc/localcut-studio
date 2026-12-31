@@ -248,6 +248,29 @@ extension DocumentController {
             try eventLogStore.write(encoded.eventLogs)
             try encoded.projectJSON.write(to: url, options: .atomic)
         }
+
+        // Neither of these looks at cancellation, so a save that has started is
+        // always completed.
+
+        @concurrent
+        nonisolated func writeInBackground(to url: URL, eventLogStore: EventLogStore) async throws {
+            try write(to: url, eventLogStore: eventLogStore)
+        }
+
+        @concurrent
+        nonisolated func writeBundle(to url: URL,
+                                     bundledMedia: [ProjectBundle.BundledMedia],
+                                     previousFingerprints: FingerprintIndex,
+                                     coverData: ProjectBundle.CoverBundleData?
+        ) async throws -> (index: FingerprintIndex, removedOldLogs: Bool) {
+            let encoded = try encoded()
+            let index = try ProjectBundle.write(projectJSON: encoded.projectJSON, to: url,
+                                                bundledMedia: bundledMedia,
+                                                previousFingerprints: previousFingerprints,
+                                                coverData: coverData,
+                                                eventLogs: encoded.eventLogs)
+            return (index, removeUnusedEventLogs(from: url, keeping: encoded.eventLogs))
+        }
     }
 
     private static let keptEventLogNote =
@@ -262,7 +285,7 @@ extension DocumentController {
             let capture = SaveCapture(document: makeDocumentForSave(forBundle: false, model: model), model: model)
             let eventLogStore = flatEventLogStore
             await didCaptureSave?()
-            try await Task.detached { try capture.write(to: url, eventLogStore: eventLogStore) }.value
+            try await capture.writeInBackground(to: url, eventLogStore: eventLogStore)
             // The file is complete, but the open project is no longer the one in it.
             guard model.sessionGeneration == session else { return }
             adoptSingleFileOverlayBookmarks(from: capture.document.overlays, model: model)
@@ -369,15 +392,11 @@ extension DocumentController {
                 coverPreparation = (nil, nil)
             }
 
-            let (index, removedOldLogs) = try await Task.detached { [capture, coverData = coverPreparation.data] in
-                let encoded = try capture.encoded()
-                let index = try ProjectBundle.write(projectJSON: encoded.projectJSON, to: bundleURL,
-                                               bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                               previousFingerprints: previous,
-                                               coverData: coverData,
-                                               eventLogs: encoded.eventLogs)
-                return (index, capture.removeUnusedEventLogs(from: bundleURL, keeping: encoded.eventLogs))
-            }.value
+            let (index, removedOldLogs) = try await capture.writeBundle(
+                to: bundleURL,
+                bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
+                previousFingerprints: previous,
+                coverData: coverPreparation.data)
             let otioOk = writeProjectOtio(makeOtioData(index), to: bundleURL)
             // The package is complete, but the open project is no longer the one in it.
             guard model.sessionGeneration == session else { return }
