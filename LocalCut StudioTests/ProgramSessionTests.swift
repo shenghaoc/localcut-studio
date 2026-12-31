@@ -85,6 +85,35 @@ struct ProgramSessionTests {
         await preLease.relinquish(budget: budget)
     }
 
+    @Test("A session that fails halfway through its start gives its encoders back")
+    func failedStartReleasesEncoders() async throws {
+        let budget = EncoderBudget(maxConcurrent: 2)
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = ProgramSession(budget: budget, rootURL: dir)
+        let screen = testSource(), camera = testSource(kind: .webcam)
+        let scene = testScene(sourceId: screen.id)
+
+        // Both writers exist when the camera turns out to be missing.
+        await #expect(throws: ProgramSessionError.self) {
+            try await session.start(
+                captureSources: [
+                    ProgramCaptureSource(descriptor: screen),
+                    ProgramCaptureSource(descriptor: camera, endpoint: .webcam(deviceID: "no such camera")),
+                ],
+                scenes: [scene],
+                renderSize: CGSize(width: 1920, height: 1080))
+        }
+        #expect(await budget.activeCount == 0)
+        #expect(await !session.isRunning)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+
+        // Two encoders are free again, so the next start works.
+        try await session.start(
+            sources: [screen, camera], scenes: [scene], renderSize: CGSize(width: 1920, height: 1080))
+        _ = try await session.stop()
+    }
+
     @Test("No sources throws")
     func noSourcesThrows() async throws {
         let budget = EncoderBudget(maxConcurrent: 4)
