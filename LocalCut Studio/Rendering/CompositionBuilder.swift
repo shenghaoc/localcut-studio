@@ -128,8 +128,9 @@ enum CompositionBuilder: Sendable {
 
         for projectTrack in project.videoTracks {
             // Each pool entry tracks a composition track and the effective end of
-            // its last-placed piece.
-            var pool: [(track: AVMutableCompositionTrack, lastEnd: CMTime)] = []
+            // its last-placed piece. `next` plays the same clips one source frame
+            // ahead, for Smooth Motion.
+            var pool: [(track: AVMutableCompositionTrack, lastEnd: CMTime, next: AVMutableCompositionTrack?)] = []
 
             var segments: [VideoSegment] = []
             let ordered = projectTrack.clips.sorted { $0.timelineStart < $1.timelineStart }
@@ -139,6 +140,11 @@ enum CompositionBuilder: Sendable {
                 let sourceTracks = try await media.asset.loadTracks(withMediaType: .video)
                 guard let sourceTrack = sourceTracks.first else { continue }
                 let sourceSampleDuration = try? await sourceTrack.load(.minFrameDuration)
+
+                let addsFrames = if clip.smoothMotion { await FrameInterpolator.supports(media.naturalSize) } else { false }
+                let smoothFrameDuration = addsFrames
+                    ? sourceSampleDuration.flatMap { $0.isNumeric && $0 > .zero ? $0 : nil } : nil
+                let sourceEnd = try await sourceTrack.load(.timeRange).end
 
                 let transform = clip.geometry.isIdentity
                     ? fitTransform(
@@ -166,7 +172,7 @@ enum CompositionBuilder: Sendable {
                         guard let newTrack = composition.addMutableTrack(
                             withMediaType: .video,
                             preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
-                        pool.append((newTrack, .zero))
+                        pool.append((newTrack, .zero, nil))
                         poolIndex = pool.count - 1
                     }
                     let compTrack = pool[poolIndex].track
@@ -178,13 +184,27 @@ enum CompositionBuilder: Sendable {
                         sourceTrack: sourceTrack,
                         sourceSampleDuration: sourceSampleDuration,
                         into: compTrack)
-                    for remapSegment in remapSegments {
-                        let segmentStart = start + (remapSegment.outputOffset - piece.outputOffset)
+                    let placed = remapSegments.map { segment in
+                        (timeRange: CMTimeRange(start: start + (segment.outputOffset - piece.outputOffset),
+                                                duration: segment.outputDuration), source: segment)
+                    }
+                    var smoothMotion: [Int: SmoothMotion] = [:]
+                    if let smoothFrameDuration {
+                        smoothMotion = try await addNextFrames(
+                            of: sourceTrack, for: placed, frameRate: project.frameRate,
+                            frameDuration: smoothFrameDuration, trackEnd: sourceEnd) {
+                                if pool[poolIndex].next == nil {
+                                    pool[poolIndex].next = composition.addMutableTrack(
+                                        withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+                                }
+                                return pool[poolIndex].next
+                            }
+                    }
+                    for (index, segment) in placed.enumerated() {
                         segments.append(VideoSegment(
                             mediaID: clip.mediaID,
                             compTrackID: compTrack.trackID,
-                            timeRange: CMTimeRange(start: segmentStart,
-                                                   duration: remapSegment.outputDuration),
+                            timeRange: segment.timeRange,
                             transform: transform,
                             opacity: clip.opacity,
                             mask: clip.geometry.mask,
@@ -194,10 +214,11 @@ enum CompositionBuilder: Sendable {
                             transitionWipeAngle: piece.overlap > .zero ? clip.transition?.wipeAngle : nil,
                             showSkinMask: showSkinMask,
                             clipSourceStart: clip.sourceStart,
-                            sourceRange: remapSegment.sourceRange,
+                            sourceRange: segment.source.sourceRange,
                             orderingStart: piece.effectiveStart,
                             zOrder: 0,
-                            transformKeyframes: clip.transformKeyframes))
+                            transformKeyframes: clip.transformKeyframes,
+                            smoothMotion: smoothMotion[index]))
                     }
                 }
             }

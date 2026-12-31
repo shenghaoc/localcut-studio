@@ -25,13 +25,15 @@ struct VideoSegment {
     var zOrder: Int
     /// Keyframed transform for zoom-n-pan animation.
     let transformKeyframes: Keyframed<Transform2D>
+    let smoothMotion: SmoothMotion?
 
     func layer(in placement: CanvasPlacement) -> CompositorLayer {
         CompositorLayer(trackID: compTrackID, zOrder: zOrder,
                         transform: transform.concatenating(placement.transform), opacity: opacity, mask: mask,
                         effects: effects, showSkinMask: showSkinMask,
                         clipSourceStart: clipSourceStart, sourceRange: sourceRange,
-                        timeRange: timeRange, transformKeyframes: transformKeyframes)
+                        timeRange: timeRange, transformKeyframes: transformKeyframes,
+                        smoothMotion: smoothMotion)
     }
 
     func contains(_ seconds: Double) -> Bool {

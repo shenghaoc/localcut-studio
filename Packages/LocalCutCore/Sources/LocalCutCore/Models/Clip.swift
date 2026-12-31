@@ -67,6 +67,10 @@ public struct Clip: Identifiable, Hashable, Sendable {
     /// Stretch quality used when `preservePitch` is true.
     public var pitchAlgorithm: TimePitchAlgorithm = .timeDomain
 
+    /// Adds frames between the source's own where the timeline needs them: in slow
+    /// motion, and when the project has a higher frame rate than the source.
+    public var smoothMotion = false
+
     /// Timeline duration after applying the speed curve to the selected source span.
     public var outputDuration: CMTime {
         TimeRemapping.outputDuration(sourceDuration: duration, speedCurve: speedCurve)
@@ -117,7 +121,8 @@ public struct Clip: Identifiable, Hashable, Sendable {
                 transformKeyframes: Keyframed<Transform2D> = Keyframed(defaultValue: .identity),
                 speedCurve: Keyframed<Float> = TimeRemapping.identitySpeedCurve,
                 preservePitch: Bool = true,
-                pitchAlgorithm: TimePitchAlgorithm = .timeDomain) {
+                pitchAlgorithm: TimePitchAlgorithm = .timeDomain,
+                smoothMotion: Bool = false) {
         self.id = id
         self.mediaID = mediaID
         self.sourceStart = sourceStart
@@ -132,5 +137,6 @@ public struct Clip: Identifiable, Hashable, Sendable {
         self.speedCurve = speedCurve
         self.preservePitch = preservePitch
         self.pitchAlgorithm = pitchAlgorithm
+        self.smoothMotion = smoothMotion
     }
 }

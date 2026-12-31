@@ -20,10 +20,12 @@ struct CompositorLayer {
     let timeRange: CMTimeRange
     /// Phase 43: keyframed transform for zoom-n-pan animation.
     let transformKeyframes: Keyframed<Transform2D>
+    /// Set when the clip gets frames between its own.
+    var smoothMotion: SmoothMotion?
 
     /// Whether the picture changes over time even when the source frame doesn't.
     nonisolated var isAnimated: Bool {
-        transformKeyframes.isAnimated || effects.contains { effect in
+        smoothMotion != nil || transformKeyframes.isAnimated || effects.contains { effect in
             switch effect {
             // The noise moves with every output frame.
             case .grain: true
@@ -83,7 +85,9 @@ enum RenderUnit {
     }
 
     /// Every source track this unit reads from.
-    nonisolated var trackIDs: [CMPersistentTrackID] { layers.map(\.trackID) }
+    nonisolated var trackIDs: [CMPersistentTrackID] {
+        layers.flatMap { [$0.trackID] + ($0.smoothMotion.map { [$0.nextTrackID] } ?? []) }
+    }
 
     nonisolated var zOrder: Int {
         switch self {
