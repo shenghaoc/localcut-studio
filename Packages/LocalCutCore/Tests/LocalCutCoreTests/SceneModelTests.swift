@@ -102,66 +102,6 @@ struct SceneModelTests {
         #expect(conflicts.sorted() == ["1", "2"])
     }
 
-    // MARK: - resolveSceneAt
-
-    @Test("Resolver sorts layers by z-index")
-    func resolverSortsByZIndex() {
-        let layers = [
-            SceneLayer(sourceRef: .colour(hex: "#000"), zIndex: 3),
-            SceneLayer(sourceRef: .colour(hex: "#FFF"), zIndex: 1),
-            SceneLayer(sourceRef: .colour(hex: "#F00"), zIndex: 2),
-        ]
-        let scene = SceneDefinition(name: "Test", layers: layers)
-        let resolved = resolveSceneAt(scenes: [scene], sceneId: scene.id)
-        #expect(resolved.count == 3)
-        #expect(resolved[0].zIndex == 1)
-        #expect(resolved[1].zIndex == 2)
-        #expect(resolved[2].zIndex == 3)
-    }
-
-    @Test("Invisible layers are excluded")
-    func invisibleLayersExcluded() {
-        let layers = [
-            SceneLayer(sourceRef: .colour(hex: "#000"), visible: true, zIndex: 1),
-            SceneLayer(sourceRef: .colour(hex: "#FFF"), visible: false, zIndex: 2),
-        ]
-        let scene = SceneDefinition(name: "Test", layers: layers)
-        let resolved = resolveSceneAt(scenes: [scene], sceneId: scene.id)
-        #expect(resolved.count == 1)
-        #expect(resolved[0].zIndex == 1)
-    }
-
-    @Test("Missing scene returns empty")
-    func missingSceneReturnsEmpty() {
-        let scene = SceneDefinition(name: "Test", layers: [
-            SceneLayer(sourceRef: .colour(hex: "#000"))
-        ])
-        let resolved = resolveSceneAt(scenes: [scene], sceneId: UUID())
-        #expect(resolved.isEmpty)
-    }
-
-    @Test("Empty scene list returns empty")
-    func emptySceneListReturnsEmpty() {
-        let resolved = resolveSceneAt(scenes: [], sceneId: UUID())
-        #expect(resolved.isEmpty)
-    }
-
-    // MARK: - Default scene
-
-    @Test("Default scene returns first")
-    func defaultSceneReturnsFirst() {
-        let scenes = [
-            SceneDefinition(name: "A", layers: []),
-            SceneDefinition(name: "B", layers: []),
-        ]
-        #expect(resolveDefaultScene(scenes: scenes)?.name == "A")
-    }
-
-    @Test("Default scene returns nil for empty list")
-    func defaultSceneNilForEmpty() {
-        #expect(resolveDefaultScene(scenes: []) == nil)
-    }
-
     // MARK: - Layout clips
 
     @Test("Layout clip end normalizes mixed timescales")
@@ -171,11 +111,8 @@ struct SceneModelTests {
             timelineStart: CMTimeCode(.zero),
             duration: CMTimeCode(CMTime(seconds: 2, preferredTimescale: 600)),
             sceneSnapshot: SceneDefinition(name: "Colour", layers: []))
-        let track = LayoutTrack()
-        track.clips = [clip]
 
         #expect(abs(clip.timelineEnd.cmTime.seconds - 2) < 0.001)
-        #expect(abs(track.endTime.cmTime.seconds - 2) < 0.001)
     }
 
     // MARK: - ProjectDocument integration

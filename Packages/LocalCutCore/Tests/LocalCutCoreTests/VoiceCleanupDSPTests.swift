@@ -107,13 +107,10 @@ func ebuR128ReferenceToneAbsoluteLoudness() {
         samples.append(value)
     }
 
-    let result = VoiceCleanupDSP.measureIntegratedLoudness(
-        interleaved: samples,
-        channels: channels,
-        sampleRate: sampleRate,
-        targetLUFS: -14)
+    var analyser = EBUR128LoudnessAnalyser(sampleRate: sampleRate, channels: channels)
+    analyser.feedInterleaved(samples, channels: channels)
 
-    #expect(abs(result.measuredLUFS - (-20.0)) < 0.15)
+    #expect(abs(analyser.integratedLoudness() - (-20.0)) < 0.15)
 }
 
 @Test("VoiceCleanupDSP: gate envelope timing is independent of channel count")
@@ -288,20 +285,6 @@ func loudnessManualGainPreservedWithoutMeasurement() {
     #expect(loudness.enabled)
 }
 
-@Test("VoiceCleanupDSP: ranges shorter than 3 seconds skip normalisation")
-func shortLoudnessRangeSkipsNormalisation() {
-    let samples = Array(repeating: Float(0.1), count: 2 * 48_000 * 2)
-    let result = VoiceCleanupDSP.measureIntegratedLoudness(
-        interleaved: samples,
-        channels: 2,
-        sampleRate: 48_000,
-        targetLUFS: -14)
-
-    #expect(result.measuredLUFS == -.infinity)
-    #expect(result.gainDB == 0)
-    #expect(result.note != nil)
-}
-
 @Test("EBUR128: sine measurement is finite and gain equals target minus measured")
 func loudnessMeasurementProducesExpectedGain() {
     let sampleRate = 48_000.0
@@ -317,14 +300,13 @@ func loudnessMeasurementProducesExpectedGain() {
         samples.append(value)
     }
 
-    let result = VoiceCleanupDSP.measureIntegratedLoudness(
-        interleaved: samples,
-        channels: 2,
-        sampleRate: sampleRate,
-        targetLUFS: -14)
+    var analyser = EBUR128LoudnessAnalyser(sampleRate: sampleRate, channels: 2)
+    analyser.feedInterleaved(samples, channels: 2)
+    let measured = analyser.integratedLoudness()
+    let gain = VoiceCleanupDSP.normalisationGain(measuredLUFS: measured, targetLUFS: -14)
 
-    #expect(result.measuredLUFS.isFinite)
-    #expect(abs(result.gainDB - (-14 - result.measuredLUFS)) < 0.001)
+    #expect(measured.isFinite)
+    #expect(abs(gain - (-14 - measured)) < 0.001)
 }
 
 @Test("VoiceCleanupDSP: zero sample rate does not crash in DSP chain")

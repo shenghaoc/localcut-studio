@@ -100,28 +100,3 @@ public func detectHotkeyConflicts(in scenes: [SceneDefinition]) -> [String] {
 }
 
 // MARK: - Scene resolver
-
-/// Pure function: resolves a scene at a given time by returning the layers
-/// sorted by z-index, excluding invisible layers. Does NOT access devices,
-/// settings, UI, or capture sessions.
-///
-/// - Parameters:
-///   - scenes: The full scene list.
-///   - sceneId: The scene to resolve.
-/// - Returns: Layers sorted by `zIndex`, invisible layers excluded. Returns
-///   an empty array if the scene ID is not found.
-public func resolveSceneAt(scenes: [SceneDefinition],
-                           sceneId: UUID) -> [SceneLayer] {
-    guard let scene = scenes.first(where: { $0.id == sceneId }) else {
-        return []
-    }
-    return scene.layers
-        .filter { $0.visible }
-        .sorted { $0.zIndex < $1.zIndex }
-}
-
-/// Resolves the first scene in the list (used as the default when no scene
-/// has been selected yet). Returns nil if the list is empty.
-public func resolveDefaultScene(scenes: [SceneDefinition]) -> SceneDefinition? {
-    scenes.first
-}

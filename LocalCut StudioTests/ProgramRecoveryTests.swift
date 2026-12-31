@@ -93,7 +93,6 @@ struct ProgramRecoveryTests {
         let result = CaptureSessionResult(
             id: UUID(),
             directoryURL: dir,
-            manifestURL: dir.appendingPathComponent("manifest.ndjson"),
             manifest: manifest,
             wasRecovered: true)
 
@@ -150,7 +149,6 @@ struct ProgramRecoveryTests {
         return CaptureSessionResult(
             id: sessionID,
             directoryURL: directory,
-            manifestURL: directory.appendingPathComponent("manifest.ndjson"),
             manifest: CaptureManifest(records: [
                 .header(CaptureManifestHeader(
                     sessionID: sessionID,

@@ -17,12 +17,12 @@ nonisolated enum ChapterExporter {
     ///   - outputURL: The main export output URL. The sidecar is written to the
     ///     same directory with `.chapters.txt` suffix.
     /// - Returns: The export result with sidecar path and validation issues.
-    public static func writeYouTubeSidecar(
+    static func writeYouTubeSidecar(
         markers: [TimelineMarker],
         projectDuration: CMTime,
         outputURL: URL
     ) -> ChapterExportResult {
-        let chapters = YouTubeChapterValidator.chapters(from: markers, projectDuration: projectDuration)
+        let chapters = YouTubeChapterValidator.chapters(from: markers)
         let issues = YouTubeChapterValidator.validate(chapters, projectDuration: projectDuration)
         guard issues.isEmpty else {
             return ChapterExportResult(issues: issues)
@@ -36,7 +36,6 @@ nonisolated enum ChapterExporter {
             try content.write(to: sidecarURL, atomically: true, encoding: .utf8)
             return ChapterExportResult(
                 sidecarPath: sidecarURL.path,
-                embeddedChaptersWritten: false,
                 embeddedChapterNote: nil,
                 issues: issues)
         } catch {
@@ -53,11 +52,11 @@ nonisolated enum ChapterExporter {
     ///   - markers: Timeline markers (filtered to `.chapter` kind internally).
     ///   - projectDuration: Total project duration.
     /// - Returns: Metadata items for embedding, or empty if no chapters.
-    public static func chapterMetadataItems(
+    static func chapterMetadataItems(
         from markers: [TimelineMarker],
         projectDuration: CMTime
     ) -> [AVMutableMetadataItem] {
-        let chapters = YouTubeChapterValidator.chapters(from: markers, projectDuration: projectDuration)
+        let chapters = YouTubeChapterValidator.chapters(from: markers)
         guard !chapters.isEmpty,
               YouTubeChapterValidator.validate(chapters, projectDuration: projectDuration).isEmpty else {
             return []
@@ -85,7 +84,7 @@ nonisolated enum ChapterExporter {
         return items
     }
 
-    public static func chapterTimedMetadataGroups(
+    static func chapterTimedMetadataGroups(
         from markers: [TimelineMarker],
         projectDuration: CMTime
     ) -> [AVTimedMetadataGroup] {
@@ -96,7 +95,7 @@ nonisolated enum ChapterExporter {
         }
     }
 
-    public static func chapterMetadataFormatDescription() -> CMFormatDescription? {
+    static func chapterMetadataFormatDescription() -> CMFormatDescription? {
         let specification: [String: Any] = [
             kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String:
                 AVMetadataIdentifier.commonIdentifierTitle.rawValue,

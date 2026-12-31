@@ -57,7 +57,6 @@ struct ColourCompositorLayer: Sendable {
     let hex: String
     let transform: CGAffineTransform
     let opacity: Float
-    let timeRange: CMTimeRange
     let zOrder: Int
 }
 
@@ -70,59 +69,6 @@ struct CaptionRenderItem: Sendable {
     let style: CaptionStyle
     let styleKeyframes: CaptionStyleKeyframes?
     let range: CMTimeRange
-}
-
-/// One animated overlay scheduled inside a composition instruction. Carries the
-/// metadata the compositor needs to locate and render the overlay frame.
-struct OverlayRenderItem: Sendable {
-    let overlayID: UUID
-    let sourceType: OverlaySourceType
-    let range: CMTimeRange
-    let positionOffset: CGSize
-    let scale: CGFloat
-    let rotation: CGFloat
-    let opacity: Float
-    let endAction: OverlayEndAction
-    /// Keyframed animation tracks. When empty, the static values above are used.
-    let positionXKeyframes: Keyframed<Float>
-    let positionYKeyframes: Keyframed<Float>
-    let scaleKeyframes: Keyframed<Float>
-    let rotationKeyframes: Keyframed<Float>
-    let opacityKeyframes: Keyframed<Float>
-
-    /// Returns the effective transform at the given overlay-local time,
-    /// interpolating keyframes when animated. This duplicates
-    /// `OverlayClip.transform(at:)` because the render item is a lightweight
-    /// Sendable struct that doesn't carry the full OverlayClip. Both must use
-    /// identical interpolation logic — changes to one must be mirrored in the
-    /// other to prevent preview/export divergence.
-    nonisolated func transform(at localTime: CMTime) -> OverlayTransform {
-        OverlayTransform(
-            positionX: positionXKeyframes.isAnimated
-                ? positionXKeyframes.value(at: localTime)
-                : Float(positionOffset.width),
-            positionY: positionYKeyframes.isAnimated
-                ? positionYKeyframes.value(at: localTime)
-                : Float(positionOffset.height),
-            scale: scaleKeyframes.isAnimated
-                ? CGFloat(scaleKeyframes.value(at: localTime))
-                : scale,
-            rotation: rotationKeyframes.isAnimated
-                ? CGFloat(rotationKeyframes.value(at: localTime))
-                : rotation,
-            opacity: opacityKeyframes.isAnimated
-                ? opacityKeyframes.value(at: localTime)
-                : opacity)
-    }
-}
-
-/// One keystroke overlay scheduled inside a composition instruction.
-struct KeystrokeOverlayRenderItem: Sendable {
-    let overlayID: UUID
-    let range: CMTimeRange
-    let events: [KeystrokeOverlayEvent]
-    let style: KeystrokeOverlayStyle
-    let opacity: Float
 }
 
 /// One bottom-to-top render step within an instruction interval: either a single
@@ -165,8 +111,8 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
     let units: [RenderUnit]
     let captions: [CaptionRenderItem]
-    let overlays: [OverlayRenderItem]
-    let keystrokeOverlays: [KeystrokeOverlayRenderItem]
+    let overlays: [OverlayClip]
+    let keystrokeOverlays: [KeystrokeOverlayClip]
     let overlaySourceRegistryID: UUID?
     /// Phase 43 callout clips to render.
     let callouts: [CalloutClip]
@@ -186,8 +132,8 @@ final class EffectCompositionInstruction: NSObject, AVVideoCompositionInstructio
     let workingColourSpace: WorkingColourSpace
 
     init(timeRange: CMTimeRange, units: [RenderUnit], captions: [CaptionRenderItem] = [],
-         overlays: [OverlayRenderItem] = [], overlaySourceRegistryID: UUID? = nil,
-         keystrokeOverlays: [KeystrokeOverlayRenderItem] = [],
+         overlays: [OverlayClip] = [], overlaySourceRegistryID: UUID? = nil,
+         keystrokeOverlays: [KeystrokeOverlayClip] = [],
          callouts: [CalloutClip] = [], paddedBackground: PaddedBackgroundPreset? = nil,
          paddedInsetMargin: Float = 0, placement: CanvasPlacement? = nil,
          frameRate: Double = 24, workingColourSpace: WorkingColourSpace = .sRGB) {
@@ -856,19 +802,19 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// Renders one overlay for the current frame: resolves the frame source,
     /// decodes the frame at the overlay-local time, applies transform and
     /// opacity, and crops to the render canvas.
-    nonisolated private func overlayLayer(for item: OverlayRenderItem,
+    nonisolated private func overlayLayer(for item: OverlayClip,
                                           time: CMTime,
                                           registryID: UUID?,
                                           renderSize: CGSize,
                                           pixelScale: CGFloat) async -> CIImage? {
         // Resolve the frame source.
         let source = Self.overlaySourceRegistries.withLock { registries in
-            registryID.flatMap { registries[$0]?.sources[item.overlayID] }
+            registryID.flatMap { registries[$0]?.sources[item.id] }
         }
         guard let source else { return nil }
 
         // Compute overlay-local time (relative to the overlay's start).
-        let localTime = CMTimeMaximum(time - item.range.start, .zero)
+        let localTime = CMTimeMaximum(time - item.timelineStart, .zero)
         guard let frame = await source.frame(at: localTime, endAction: item.endAction) else {
             return nil
         }
@@ -961,12 +907,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             ? Self.composeStaticTransform(callout: callout, keyframed: kfTransform, renderSize: renderSize)
             : kfTransform
 
-        let transformedRect = Self.applyTransformToRect(callout.rect, transform: geometryTransform,
-                                                         renderSize: renderSize)
-        let transformedStart = Self.applyTransformToPoint(callout.startPoint, transform: geometryTransform,
-                                                           renderSize: renderSize)
-        let transformedEnd = Self.applyTransformToPoint(callout.endPoint, transform: geometryTransform,
-                                                         renderSize: renderSize)
+        let transformedRect = Self.applyTransformToRect(callout.rect, transform: geometryTransform)
+        let transformedStart = Self.applyTransformToPoint(callout.startPoint, transform: geometryTransform)
+        let transformedEnd = Self.applyTransformToPoint(callout.endPoint, transform: geometryTransform)
 
         let image: CIImage?
         switch callout.kind {
@@ -1034,11 +977,11 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// Apply a normalised-space Transform2D to a normalised rect, returning the
     /// transformed rect in normalised coordinates.
     private nonisolated static func applyTransformToRect(
-        _ rect: CGRect, transform: Transform2D, renderSize: CGSize
+        _ rect: CGRect, transform: Transform2D
     ) -> CGRect {
         guard transform != .identity else { return rect }
         let centre = CGPoint(x: rect.midX, y: rect.midY)
-        let newCentre = applyTransformToPoint(centre, transform: transform, renderSize: renderSize)
+        let newCentre = applyTransformToPoint(centre, transform: transform)
         let scale = CGFloat(transform.decomposedScale)
         return CGRect(
             x: newCentre.x - rect.width * scale / 2,
@@ -1051,7 +994,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     /// the transformed point in normalised coordinates. The transform is
     /// centre-relative (applied around 0.5, 0.5).
     private nonisolated static func applyTransformToPoint(
-        _ point: CGPoint, transform: Transform2D, renderSize: CGSize
+        _ point: CGPoint, transform: Transform2D
     ) -> CGPoint {
         guard transform != .identity else { return point }
         let tx = CGFloat(transform.tx)

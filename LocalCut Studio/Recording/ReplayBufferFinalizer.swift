@@ -12,10 +12,6 @@ import LocalCutCore
 /// producing output with proper ftyp/moov headers.
 enum ReplayBufferFinalizer: Sendable {
 
-    private static let log = Logger(
-        subsystem: "com.localcutstudio.replay",
-        category: "finalizer")
-
     /// Finalises the given chunks into a playable fragmented `.mov`.
     ///
     /// Finalises one source file's chunks by using AVAssetReader to extract

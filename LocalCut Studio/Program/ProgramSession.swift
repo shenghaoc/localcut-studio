@@ -86,12 +86,11 @@ struct ProgramSessionResult: Sendable {
 // MARK: - ProgramSession actor
 
 /// Orchestrates a live Program Mode session. Extends the Phase 41 session
-/// model with per-source `LiveComposeTap`s and a `ProgramCompositor`.
+/// model with a `ProgramCompositor`.
 ///
 /// Responsibilities:
 /// - Acquire encoder leases up front
 /// - Create per-source pipelines (reusing Phase 41 capture infrastructure)
-/// - Attach one `LiveComposeTap` per source
 /// - Manage `ProgramCompositor`
 /// - Write `scene-doc` and `scene-switch` manifest records
 /// - Enforce one program session at a time
@@ -130,9 +129,6 @@ actor ProgramSession {
     /// Per-source continuous writers.
     private var writers: [UUID: ContinuousCaptureWriter] = [:]
 
-    /// Per-source live compose taps.
-    private var taps: [UUID: LiveComposeTap] = [:]
-
     /// Per-source encoder leases.
     private var leases: [EncoderLease] = []
 
@@ -147,9 +143,6 @@ actor ProgramSession {
 
     /// Main-actor callback for capture failures that happen after start.
     private var onCaptureFailure: (@MainActor @Sendable (ProgramSessionResult?, String) -> Void)?
-
-    /// The current scene document (snapshot at session start or last edit).
-    private var currentSceneDoc: SceneDoc?
 
     /// The session ID.
     private var sessionID: UUID?
@@ -272,7 +265,6 @@ actor ProgramSession {
                 wallClock: Date())))
 
             let sceneDoc = SceneDoc(scenes: scenes)
-            currentSceneDoc = sceneDoc
             startScenes = scenes
             appendRecord(.sceneDoc(CaptureSceneDocRecord(
                 atUs: sessionStartHostTimeUs,
@@ -296,9 +288,6 @@ actor ProgramSession {
 
             for captureSource in captureSources {
                 let source = captureSource.descriptor
-                let tap = LiveComposeTap(sourceID: source.id)
-                taps[source.id] = tap
-
                 let writer: ContinuousCaptureWriter
                 if source.kind.isVideo {
                     writer = try ContinuousCaptureWriter(
@@ -360,23 +349,12 @@ actor ProgramSession {
         compositor?.switchScene(to: sceneId, enableTransitions: enableTransitions)
     }
 
-    /// Updates scenes mid-session (e.g. user edited a scene). Writes a
-    /// new `scene-doc` manifest record so recovery has the exact snapshot.
-    func updateScenes(_ scenes: [SceneDefinition]) async {
-        guard isRunning else { return }
-        let atUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
-        let sceneDoc = SceneDoc(scenes: scenes)
-        currentSceneDoc = sceneDoc
-        appendRecord(.sceneDoc(CaptureSceneDocRecord(atUs: atUs, scenes: sceneDoc)))
-        compositor?.updateScenes(scenes)
-    }
-
     // MARK: - Feed frames
 
-    /// Feeds a captured frame to the compositor via the source's tap.
+    /// Feeds a captured frame to the compositor until the session stops.
     func feedFrame(sourceID: UUID, buffer: CVReadOnlyPixelBuffer) async {
-        guard let acceptedBuffer = taps[sourceID]?.feed(buffer) else { return }
-        compositor?.updateSource(sourceID, buffer: acceptedBuffer)
+        guard stopTask == nil, writers[sourceID] != nil else { return }
+        compositor?.updateSource(sourceID, buffer: buffer)
         // Only render the composited frame when a caller needs it.
         // Rendering is expensive (full-resolution CoreImage/Metal composite).
         if !frameSinks.isEmpty, let frame = compositor?.renderFrame() {
@@ -420,15 +398,10 @@ actor ProgramSession {
         let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         let stopTimeUs = CaptureManifest.microseconds(from: stopTime)
 
-        // Stop live capture before closing taps/writers so no late samples race
+        // Stop live capture before closing writers so no late samples race
         // with writer finalization.
         for session in runningSessions.values {
             await session.stop()
-        }
-
-        // Dispose all taps (close exactly once).
-        for tap in taps.values {
-            tap.dispose()
         }
 
         // Finish all writers concurrently.
@@ -487,14 +460,12 @@ actor ProgramSession {
         isRunning = false
         runningSessions.removeAll()
         writers.removeAll()
-        taps.removeAll()
         leases.removeAll()
         compositor = nil
         manifestRecords.removeAll()
         manifestWriter = nil
         sessionURL = nil
         sessionID = nil
-        currentSceneDoc = nil
         startScenes.removeAll()
         frameSinks.removeAll()
         onCaptureFailure = nil
@@ -612,14 +583,12 @@ actor ProgramSession {
         isRunning = false
         runningSessions.removeAll()
         writers.removeAll()
-        taps.removeAll()
         leases.removeAll()
         compositor = nil
         manifestRecords.removeAll()
         manifestWriter = nil
         sessionURL = nil
         sessionID = nil
-        currentSceneDoc = nil
         startScenes.removeAll()
         frameSinks.removeAll()
         onCaptureFailure = nil

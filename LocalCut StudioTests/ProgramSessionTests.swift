@@ -114,7 +114,7 @@ struct ProgramSessionTests {
         #expect(await !session.isRunning)
     }
 
-    @Test("Stop closes writers/taps/compositor once")
+    @Test("Stop closes writers and compositor once")
     func stopClosesCleanly() async throws {
         let budget = EncoderBudget(maxConcurrent: 4)
         let dir = try tempDir()

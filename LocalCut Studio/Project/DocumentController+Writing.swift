@@ -24,77 +24,6 @@ extension DocumentController {
         }
     }
 
-    func writeSynchronously(to url: URL, model: EditorModel) -> Bool {
-        guard let kind = storageKindForWrite(to: url, model: model, isSaveAs: model.documentURL == nil) else {
-            model.statusMessage = String(localized: "Save failed: choose a LocalCut project (.lcstudio or .lcbundle).")
-            return false
-        }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let originalPaths = model.project.mediaItems.map { ($0, $0.bundleRelativePath) }
-        let originalOverlayPaths = model.project.overlayBundlePaths
-        let originalPaddedBackground = model.project.paddedBackground
-        var overlayAccesses: [URL] = []
-        defer { stopSourceAccesses(overlayAccesses) }
-        do {
-            if kind == .bundle {
-                guard model.project.coverFrame == nil else {
-                    model.statusMessage = "Save failed: bundle cover generation requires the async Save path."
-                    return false
-                }
-                let bundledMedia: [ProjectBundle.BundledMedia] = model.project.mediaItems.compactMap { item in
-                    guard let relative = bundleRelativePath(for: item, model: model) else { return nil }
-                    item.bundleRelativePath = relative
-                    return ProjectBundle.BundledMedia(
-                        mediaID: item.id,
-                        sourceURL: item.url,
-                        bundleRelativePath: relative)
-                }
-                let overlayPlan = bundledOverlays(model: model)
-                overlayAccesses.append(contentsOf: overlayPlan.accessedURLs)
-                let backgroundPlan = PaddedBackgroundBundleResolver.bundledAssetPlan(model: model)
-                overlayAccesses.append(contentsOf: backgroundPlan.accessedURLs)
-                let capture = SaveCapture(document: makeDocumentForSave(forBundle: true, model: model), model: model)
-                let makeOtioData = makeOtioDataGenerator(for: capture.document, model: model)
-                let encoded = try capture.encoded()
-                let index = try ProjectBundle.write(projectJSON: encoded.projectJSON,
-                                                     to: url,
-                                                     bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                                     previousFingerprints: model.lastBundleFingerprints,
-                                                     eventLogs: encoded.eventLogs)
-                let removedOldLogs = capture.removeUnusedEventLogs(from: url, keeping: encoded.eventLogs)
-                let otioOk = writeProjectOtio(makeOtioData(index), to: url)
-                model.lastBundleFingerprints = index
-                model.persistBeatCachesSynchronously(to: url)
-                var notes: [String] = []
-                if !otioOk { notes.append("OTIO sidecar write failed") }
-                if !removedOldLogs { notes.append(Self.keptEventLogNote) }
-                model.statusMessage = notes.isEmpty
-                    ? "Saved \(url.lastPathComponent)."
-                    : "Saved \(url.lastPathComponent) — \(notes.joined(separator: "; "))."
-            } else {
-                let document = makeDocumentForSave(forBundle: false, model: model)
-                try SaveCapture(document: document, model: model).write(to: url, eventLogStore: flatEventLogStore)
-                adoptSingleFileOverlayBookmarks(from: document.overlays, model: model)
-                PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: document.paddedBackground, model: model)
-                model.statusMessage = "Saved \(url.lastPathComponent)."
-            }
-            adoptSaved(url: url, storageKind: kind, model: model)
-            return true
-        } catch {
-            for (item, path) in originalPaths {
-                item.bundleRelativePath = path
-            }
-            model.project.overlayBundlePaths = originalOverlayPaths
-            model.project.paddedBackground = originalPaddedBackground
-            model.statusMessage = EditorModel.failureStatusMessage(
-                summary: "Save failed",
-                detail: error.localizedDescription,
-                recoverySuggestion: "Check available disk space and try Save As to a different location.")
-            return false
-        }
-    }
-
     /// Resolves the storage kind for a write without re-sniffing disk contents.
     /// In-place Save uses the session's stored kind; Save As uses the panel
     /// destination's explicit representation (extension / content type).
@@ -443,10 +372,9 @@ extension DocumentController {
         model.project.mediaItems.compactMap { item in
             switch intent {
             case .save:
-                guard let relative = bundleRelativePath(for: item, model: model) else { return nil }
+                guard let relative = bundleRelativePath(for: item) else { return nil }
                 item.bundleRelativePath = relative
                 return ProjectBundle.BundledMedia(
-                    mediaID: item.id,
                     sourceURL: item.url,
                     bundleRelativePath: relative)
             case .convertFromSingleFile:
@@ -458,7 +386,6 @@ extension DocumentController {
                     mediaID: item.id, sourceExtension: item.url.pathExtension)
                 item.bundleRelativePath = relative
                 return ProjectBundle.BundledMedia(
-                    mediaID: item.id,
                     sourceURL: item.url,
                     bundleRelativePath: relative)
             }
@@ -477,7 +404,6 @@ extension DocumentController {
             uniquingKeysWith: { first, _ in first })
         return { fingerprints in
             let options = OtioSerializationOptions(
-                bundleMode: true,
                 resolveTargetUrl: { mediaID in
                     if let info = mediaPaths[mediaID] {
                         // For unbundled media, use the original file path so
@@ -535,7 +461,7 @@ extension DocumentController {
         }
     }
 
-    private func bundleRelativePath(for item: MediaItem, model: EditorModel) -> String? {
+    private func bundleRelativePath(for item: MediaItem) -> String? {
         guard item.wantsBundling else { return nil }
         if let existing = item.bundleRelativePath { return existing }
         return ProjectBundleLayout.assetRelativePath(mediaID: item.id, sourceExtension: item.url.pathExtension)
@@ -555,7 +481,6 @@ extension DocumentController {
             let relative = overlayBundleRelativePath(for: overlay, sourceURL: sourceURL, model: model)
             model.project.overlayBundlePaths[overlay.id] = relative
             plan.assets.append(ProjectBundle.BundledMedia(
-                mediaID: overlay.id,
                 sourceURL: sourceURL,
                 bundleRelativePath: relative))
         }

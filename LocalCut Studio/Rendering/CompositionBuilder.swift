@@ -22,8 +22,6 @@ nonisolated struct BuiltComposition {
 /// a custom video compositor to transform, grade, and stack each track.
 enum CompositionBuilder: Sendable {
 
-    enum BuildError: Error { case noVideoTrackInSource, noAudioTrackInSource }
-
     /// Upper bound on a single filler-asset encode. Longer caption tails are
     /// covered by repeatedly inserting this short chunk into the composition
     /// track via `insertTimeRange`, so the on-disk filler stays small no
@@ -108,7 +106,6 @@ enum CompositionBuilder: Sendable {
                     .concatenating(transform)
                     .concatenating(placement.transform),
                 opacity: opacity,
-                timeRange: timeRange,
                 zOrder: zOrder)
         }
 
@@ -462,7 +459,6 @@ enum CompositionBuilder: Sendable {
         // `crossDissolveLayerInstructions(...)` as tested spec-compliance
         // infrastructure (Codex P2) for a future native-export path.
         let videoComposition = try await makeVideoComposition(
-            composition: composition,
             projectTrackSegments: projectTrackSegments,
             captionTracks: captionTracks,
             layoutColourSegments: layoutColourSegments,
@@ -949,7 +945,6 @@ enum CompositionBuilder: Sendable {
     /// render units describe what each project track shows — a single layer, or
     /// a transition blend of its two overlapping clips.
     private static func makeVideoComposition(
-        composition: AVComposition,
         projectTrackSegments: [[VideoSegment]],
         captionTracks: [CaptionTrack],
         layoutColourSegments: [LayoutColourSegment] = [],
@@ -1092,10 +1087,12 @@ enum CompositionBuilder: Sendable {
 
             let captionsForInterval = activeCaptionItems(
                 in: captionTracks, midpoint: midpoint)
-            let overlaysForInterval = activeOverlayItems(
-                in: overlays, midpoint: midpoint)
-            let keystrokeOverlaysForInterval = activeKeystrokeOverlayItems(
-                in: keystrokeOverlays, midpoint: midpoint)
+            let overlaysForInterval = overlays.filter { overlay in
+                overlay.timelineStart.seconds <= midpoint && midpoint < overlay.timelineEnd.seconds
+            }
+            let keystrokeOverlaysForInterval = keystrokeOverlays.filter { overlay in
+                overlay.timeRange.start.seconds <= midpoint && midpoint < overlay.timeRange.end.seconds
+            }
             let calloutsForInterval = callouts.filter { callout in
                 let start = callout.timeRange.start.seconds
                 let end = start + callout.timeRange.duration.seconds
@@ -1156,95 +1153,4 @@ enum CompositionBuilder: Sendable {
         }
         return items
     }
-
-    /// Overlay clips active at `midpoint`. Ordered bottom-to-top matching the
-    /// project's overlay array order.
-    private static func activeOverlayItems(in overlays: [OverlayClip],
-                                           midpoint: Double) -> [OverlayRenderItem] {
-        var items: [OverlayRenderItem] = []
-        for overlay in overlays {
-            let start = overlay.timelineStart.seconds
-            let end = overlay.timelineEnd.seconds
-            guard start <= midpoint, midpoint < end else { continue }
-            items.append(OverlayRenderItem(
-                overlayID: overlay.id,
-                sourceType: overlay.sourceType,
-                range: CMTimeRange(start: overlay.timelineStart, duration: overlay.duration),
-                positionOffset: overlay.positionOffset,
-                scale: overlay.scale,
-                rotation: overlay.rotation,
-                opacity: overlay.opacity,
-                endAction: overlay.endAction,
-                positionXKeyframes: overlay.positionXKeyframes,
-                positionYKeyframes: overlay.positionYKeyframes,
-                scaleKeyframes: overlay.scaleKeyframes,
-                rotationKeyframes: overlay.rotationKeyframes,
-                opacityKeyframes: overlay.opacityKeyframes))
-        }
-        return items
-    }
-
-    /// Keystroke overlay clips active at `midpoint`, ordered bottom-to-top
-    /// matching the project's keystroke overlay array order.
-    private static func activeKeystrokeOverlayItems(in overlays: [KeystrokeOverlayClip],
-                                                    midpoint: Double) -> [KeystrokeOverlayRenderItem] {
-        var items: [KeystrokeOverlayRenderItem] = []
-        for overlay in overlays {
-            let start = overlay.timeRange.start.seconds
-            let end = overlay.timeRange.end.seconds
-            guard start <= midpoint, midpoint < end else { continue }
-            items.append(KeystrokeOverlayRenderItem(
-                overlayID: overlay.id,
-                range: overlay.timeRange,
-                events: overlay.events,
-                style: overlay.style,
-                opacity: overlay.opacity))
-        }
-        return items
-    }
-
-    // MARK: - Cross-dissolve layer instructions (T1.2 feature-transitions)
-
-    /// The AVFoundation-native expression of a cross-dissolve as two
-    /// `AVVideoCompositionLayerInstruction`s with an opacity ramp over the
-    /// overlap interval, each built from an
-    /// `AVVideoCompositionLayerInstruction.Configuration` (the macOS 26
-    /// replacement for the deprecated mutable layer-instruction API).
-    ///
-    /// Production cross-dissolves run through `EffectCompositor.crossDissolve`
-    /// (additive blend — midpoint `(A+B)/2` with α=1), not this helper. An
-    /// earlier draft did wire a fast path that called this helper when a
-    /// project consisted only of cross-dissolves with no effects / captions /
-    /// working-colour overrides, but `setOpacityRamp` does source-over alpha
-    /// compositing (midpoint `(2B+A)/3` with α=0.75) — switching paths on the
-    /// same project would have produced visibly different cross-dissolves and
-    /// violated T3.1 "preview matches export" the moment a user added a
-    /// colour effect. The helper is retained as:
-    ///   1. Spec-compliance infrastructure (Codex P2 — feature-transitions T1.2
-    ///      explicitly calls out an opacity ramp on a layer instruction),
-    ///   2. A reference shape for a future native-export path that doesn't
-    ///      run through the custom compositor.
-    /// Exercised in production-equivalent form by the
-    /// `crossDissolveLayerRamps` regression test in `TransitionsTests.swift`.
-    static func crossDissolveLayerInstructions(
-        outgoingTrackID: CMPersistentTrackID,
-        incomingTrackID: CMPersistentTrackID,
-        outgoingTransform: CGAffineTransform,
-        incomingTransform: CGAffineTransform,
-        overlap: CMTimeRange
-    ) -> (outgoing: AVVideoCompositionLayerInstruction,
-          incoming: AVVideoCompositionLayerInstruction) {
-
-        var outgoing = AVVideoCompositionLayerInstruction.Configuration(trackID: outgoingTrackID)
-        outgoing.setTransform(outgoingTransform, at: overlap.start)
-        outgoing.addOpacityRamp(.init(timeRange: overlap, start: 1, end: 0))
-
-        var incoming = AVVideoCompositionLayerInstruction.Configuration(trackID: incomingTrackID)
-        incoming.setTransform(incomingTransform, at: overlap.start)
-        incoming.addOpacityRamp(.init(timeRange: overlap, start: 0, end: 1))
-
-        return (AVVideoCompositionLayerInstruction(configuration: outgoing),
-                AVVideoCompositionLayerInstruction(configuration: incoming))
-    }
-
 }

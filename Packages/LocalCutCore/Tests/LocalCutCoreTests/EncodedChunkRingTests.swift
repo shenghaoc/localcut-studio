@@ -30,10 +30,8 @@ struct EncodedChunkRingTests {
         await ring.append(makeChunk(seconds: 1))
         await ring.append(makeChunk(seconds: 2))
 
-        let count = await ring.chunkCount
+        let count = await ring.allChunks.count
         #expect(count == 3)
-        let empty = await ring.isEmpty
-        #expect(empty == false)
     }
 
     @Test("Duration cap evicts oldest chunks")
@@ -46,7 +44,7 @@ struct EncodedChunkRingTests {
             await ring.append(makeChunk(seconds: Double(i), duration: 1.0, isKeyframe: i % 3 == 0))
         }
 
-        let count = await ring.chunkCount
+        let count = await ring.allChunks.count
         // Should have evicted chunks older than 5 seconds from the end.
         #expect(count < 10)
         let diag = await ring.diagnostics()
@@ -137,28 +135,8 @@ struct EncodedChunkRingTests {
         await ring.append(makeChunk(seconds: 1))
 
         await ring.clear()
-        let count = await ring.chunkCount
+        let count = await ring.allChunks.count
         #expect(count == 0)
-    }
-
-    @Test("Update config triggers re-eviction")
-    func updateConfigTriggersEviction() async {
-        let config = ReplayBufferConfig(maxDurationSeconds: 60)
-        let ring = EncodedChunkRing(config: config)
-
-        for i in 0..<20 {
-            await ring.append(makeChunk(seconds: Double(i), duration: 1, isKeyframe: i % 3 == 0))
-        }
-
-        let countBefore = await ring.chunkCount
-        #expect(countBefore == 20)
-
-        // Tighten duration to 5 seconds.
-        let tightConfig = ReplayBufferConfig(maxDurationSeconds: 5)
-        await ring.updateConfig(tightConfig)
-
-        let countAfter = await ring.chunkCount
-        #expect(countAfter < countBefore)
     }
 
     @Test("Source file URLs are tracked")

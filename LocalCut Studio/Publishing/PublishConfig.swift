@@ -10,12 +10,6 @@ nonisolated enum PublishCodec: String, Hashable, Sendable, CaseIterable, Identif
         case .av1: "AV1"
         }
     }
-    var sdpProfileLevelID: String? {
-        switch self {
-        case .h264Baseline: "42e029"
-        case .av1: nil
-        }
-    }
 }
 
 nonisolated struct PublishProfile: Hashable, Sendable {
@@ -23,22 +17,20 @@ nonisolated struct PublishProfile: Hashable, Sendable {
     let videoBitrate: Int
     let audioBitrate: Int
     let keyframeInterval: Int
-    let maxKeyframeInterval: Int
 
-    init(codec: PublishCodec, videoBitrate: Int, audioBitrate: Int, keyframeInterval: Int, maxKeyframeInterval: Int) {
+    init(codec: PublishCodec, videoBitrate: Int, audioBitrate: Int, keyframeInterval: Int) {
         self.codec = codec
         self.videoBitrate = max(100_000, min(videoBitrate, 50_000_000))
         self.audioBitrate = max(16_000, min(audioBitrate, 512_000))
         self.keyframeInterval = max(1, min(keyframeInterval, 10))
-        self.maxKeyframeInterval = max(self.keyframeInterval, min(maxKeyframeInterval, 10))
     }
 }
 
 nonisolated enum PublishEndpointDefaults {
-    static let twitch = PublishProfile(codec: .h264Baseline, videoBitrate: 6_000_000, audioBitrate: 128_000, keyframeInterval: 2, maxKeyframeInterval: 2)
-    static let cloudflare = PublishProfile(codec: .h264Baseline, videoBitrate: 6_000_000, audioBitrate: 128_000, keyframeInterval: 2, maxKeyframeInterval: 2)
-    static let mediaMTX = PublishProfile(codec: .h264Baseline, videoBitrate: 4_000_000, audioBitrate: 128_000, keyframeInterval: 2, maxKeyframeInterval: 2)
-    static let custom = PublishProfile(codec: .h264Baseline, videoBitrate: 4_000_000, audioBitrate: 128_000, keyframeInterval: 2, maxKeyframeInterval: 2)
+    static let twitch = PublishProfile(codec: .h264Baseline, videoBitrate: 6_000_000, audioBitrate: 128_000, keyframeInterval: 2)
+    static let cloudflare = PublishProfile(codec: .h264Baseline, videoBitrate: 6_000_000, audioBitrate: 128_000, keyframeInterval: 2)
+    static let mediaMTX = PublishProfile(codec: .h264Baseline, videoBitrate: 4_000_000, audioBitrate: 128_000, keyframeInterval: 2)
+    static let custom = PublishProfile(codec: .h264Baseline, videoBitrate: 4_000_000, audioBitrate: 128_000, keyframeInterval: 2)
     static func `default`(for endpointType: PublishEndpointType) -> PublishProfile {
         switch endpointType {
         case .twitch: twitch

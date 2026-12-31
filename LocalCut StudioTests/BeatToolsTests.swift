@@ -496,7 +496,7 @@ struct BeatToolsEditorTests {
     }
 
     @Test("Bundle cache persistence writes beat blobs under Caches/beats")
-    func bundleCachePersistence() throws {
+    func bundleCachePersistence() async throws {
         let (model, media, _, _) = makeModel()
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("beat-bundle-\(UUID().uuidString)", isDirectory: true)
@@ -505,7 +505,7 @@ struct BeatToolsEditorTests {
         let key = "abc123"
         model.beatAnalysisKeys[media.id] = key
 
-        model.persistBeatCachesSynchronously(to: bundleURL)
+        await model.persistBeatCaches(to: bundleURL)
 
         let cacheURL = bundleURL
             .appendingPathComponent(ProjectBundleLayout.beatCachesSubdirectory, isDirectory: true)
@@ -536,7 +536,7 @@ struct BeatToolsEditorTests {
         let bundleURL = directory.appendingPathComponent("Smoke.lcbundle", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         model.beatAnalysisKeys[media.id] = "smoke-key"
-        model.persistBeatCachesSynchronously(to: bundleURL)
+        await model.persistBeatCaches(to: bundleURL)
 
         // 5. Verify cache file exists and can be reloaded
         let cacheDir = bundleURL
@@ -576,7 +576,7 @@ struct BeatToolsEditorTests {
         ]
         saver.beatAnalyses[savedMedia.id] = analysis
         saver.beatAnalysisKeys[savedMedia.id] = key
-        saver.persistBeatCachesSynchronously(to: bundleURL)
+        await saver.persistBeatCaches(to: bundleURL)
 
         // Reopen side: a fresh model pointed at the bundle reloads via the real entry point.
         // Production open sets projectStorageKind from ProjectLocationInspector; this

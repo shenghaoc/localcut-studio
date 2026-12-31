@@ -87,11 +87,6 @@ final class ScreencastEventLogWriter {
         stopMonitoring()
     }
 
-    /// Returns the accumulated events (for testing).
-    func currentEvents() -> [ScreencastEvent] {
-        events
-    }
-
     /// Capture a snapshot of the accumulated events. Must be called on the
     /// main actor since `events` is actor-isolated.
     func snapshotEvents() -> [ScreencastEvent] {

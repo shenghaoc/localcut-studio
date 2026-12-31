@@ -68,9 +68,6 @@ enum ProgramRecovery: Sendable {
             }
         }
 
-        // Reconstruct layout clips from scene-switch records.
-        let layoutClips = reconstructLayout(manifest: manifest, sessionDuration: sessionEnd)
-
         // Report scenes that the manifest does not define.
         let resolved = manifest.resolvedSceneSwitches
         for sw in resolved {
@@ -84,7 +81,6 @@ enum ProgramRecovery: Sendable {
             sessionResult: result,
             isoTrackURLs: isoURLs,
             mediaDurations: durations,
-            layoutClips: layoutClips ?? [],
             duration: sessionEnd,
             issues: issues)
     }
@@ -124,7 +120,6 @@ struct ProgramRecoveryResult: Sendable {
     /// The files that hold media. Every entry has a duration.
     let isoTrackURLs: [UUID: URL]
     let mediaDurations: [UUID: CMTime]
-    let layoutClips: [LayoutClip]
     let duration: CMTime
     let issues: [ProgramRecoveryIssue]
 }

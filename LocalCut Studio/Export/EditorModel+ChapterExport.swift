@@ -14,7 +14,7 @@ extension EditorModel {
     /// Chapter validation issues for the current markers.
     var chapterValidationIssues: [ChapterExportIssue] {
         let chapters = YouTubeChapterValidator.chapters(
-            from: project.markers, projectDuration: project.duration)
+            from: project.markers)
         return YouTubeChapterValidator.validate(chapters, projectDuration: project.duration)
     }
 
@@ -23,29 +23,6 @@ extension EditorModel {
             if case .spanTooShort = issue { return true }
             return false
         }
-    }
-
-    /// Exports a YouTube chapter sidecar `.txt` file.
-    ///
-    /// - Parameter outputURL: The URL for the main export output. The sidecar
-    ///   is written alongside it.
-    /// - Returns: The export result with sidecar path and issues.
-    @MainActor
-    func exportYouTubeChapterSidecar(outputURL: URL) -> ChapterExportResult {
-        let result = ChapterExporter.writeYouTubeSidecar(
-            markers: project.markers,
-            projectDuration: project.duration,
-            outputURL: outputURL)
-
-        if result.issues.isEmpty, result.sidecarPath != nil {
-            statusMessage = "Chapter sidecar written to \(outputURL.deletingPathExtension().lastPathComponent).chapters.txt"
-        } else if result.issues.isEmpty {
-            statusMessage = result.embeddedChapterNote ?? "Chapter sidecar write failed."
-        } else {
-            let issueCount = result.issues.count
-            statusMessage = "Chapter sidecar export blocked by \(issueCount) validation issue(s)."
-        }
-        return result
     }
 
     @MainActor
@@ -69,15 +46,6 @@ extension EditorModel {
             }
             let removedCount = beforeCount - afterCount
             statusMessage = "\(strategy.displayName) removed \(removedCount) chapter marker(s)."
-        }
-    }
-
-    /// Sets a marker's kind to `.chapter`.
-    @MainActor
-    func setMarkerKind(_ markerID: TimelineMarker.ID, kind: MarkerKind) {
-        guard let index = project.markers.firstIndex(where: { $0.id == markerID }) else { return }
-        performUndoable("Set Marker Kind") {
-            project.markers[index].kind = kind
         }
     }
 

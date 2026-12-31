@@ -130,7 +130,6 @@ final class DocumentController {
         model.coalescedUndoName = nil
         model.coalescedUndoTarget = nil
         model.audioBus.teardownLive()
-        model.audioBus.teardownOffline()
         model.lastBundleFingerprints = FingerprintIndex()
         if let bundleURL = model.bundleAccessURL {
             bundleURL.stopAccessingSecurityScopedResource()
@@ -280,8 +279,7 @@ final class DocumentController {
         model.unresolvedEventLogs = eventLogs.unresolved
         if let log = model.project.screencastEventLogs.last {
             model.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
-                from: log,
-                canvasSize: model.project.renderSize)
+                from: log)
         } else {
             model.autoZoomProposals.removeAll()
         }
@@ -401,7 +399,7 @@ final class DocumentController {
         }
         var warnings: [String] = []
         for (id, url) in entries {
-            guard let warning = await LottieFrameSource.unsupportedFeatureWarningAsync(for: url) else { continue }
+            guard let warning = await LottieFrameSource.unsupportedFeatureWarning(for: url) else { continue }
             warnings.append("Lottie overlay \(id) \(warning)")
         }
         return warnings

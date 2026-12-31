@@ -226,18 +226,6 @@ func envelopeRampClamping(_ cs: RampClampCase) {
     }
 }
 
-// MARK: - R6.3 + R6.2 — offline graph + meter snapshot
-
-@MainActor
-@Test("AudioMasterBus: offline graph prepares without setVoiceProcessingEnabled (R6.3)")
-func offlineGraphBuildsWithoutVoiceProcessing() throws {
-    let bus = AudioMasterBus()
-    try bus.prepareOffline()
-    #expect(bus.isOfflineRunning == true)
-    bus.teardownOffline()
-    #expect(bus.isOfflineRunning == false)
-}
-
 // MARK: - Offline metering state + live lifecycle (new surface; Codex review)
 
 @MainActor
@@ -260,8 +248,7 @@ func offlineMeterPublisherUpdatesSnapshot() {
     #expect(bus.meterSnapshot.peakLeft == 0)       // starts silent
 
     let snapshot = AudioMeterSnapshot(peakLeft: 0.8, peakRight: 0.4,
-                                      rmsLeft: 0.5, rmsRight: 0.25,
-                                      sampledAt: ContinuousClock.now)
+                                      rmsLeft: 0.5, rmsRight: 0.25)
     // The publisher is the @Sendable closure the export writer pumps from
     // off-main; it must land under the same lock the observable accessor reads.
     bus.offlineMeterSnapshotPublisher(snapshot)
@@ -287,52 +274,6 @@ func liveEngineLifecycleIsClean() {
     if bus.lastStartError != nil {
         #expect(bus.lastStartError?.isEmpty == false)
     }
-}
-
-@MainActor
-@Test("AudioMasterBus: renderOfflineBlock returns success after scheduling a buffer (R6.2)")
-func renderOfflineBlockSucceedsWithScheduledBuffer() throws {
-    // R6.2 has two parts:
-    //   1. The offline graph drives renderOffline to .success when given a
-    //      scheduled buffer — exercised here.
-    //   2. The peak / RMS meter computes correctly from non-silent samples —
-    //      tested directly via `computeMeter` in the unit tests above
-    //      (`computeMeterOnUnitDC` / `computeMeterOnSilence`).
-    // Asserting that the tap-published snapshot reflects a specific amplitude
-    // after a single offline render was flaky in CI (the scheduled buffer
-    // does not always populate the mixer's first render block under
-    // .offline mode), so we split the responsibilities: the engine pathway
-    // is verified by `.success`, the meter math by direct `computeMeter`.
-    let bus = AudioMasterBus()
-    let format = AudioMasterBus.canonicalFormat
-    try bus.prepareOffline(format: format, maximumFrameCount: 4096)
-    defer { bus.teardownOffline() }
-
-    let frameCount: AVAudioFrameCount = 4096
-    guard let source = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
-        Issue.record("could not allocate source buffer")
-        return
-    }
-    source.frameLength = frameCount
-    if let channels = source.floatChannelData {
-        let channelCount = Int(format.channelCount)
-        let twoPi: Float = 2 * .pi
-        let freq: Float = 440
-        let sampleRate = Float(format.sampleRate)
-        for c in 0..<channelCount {
-            for i in 0..<Int(frameCount) {
-                channels[c][i] = 0.5 * sinf(twoPi * freq * Float(i) / sampleRate)
-            }
-        }
-    }
-    bus.scheduleOfflineBuffer(source)
-
-    guard let render = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
-        Issue.record("could not allocate render buffer")
-        return
-    }
-    let status = try bus.renderOfflineBlock(into: render)
-    #expect(status == .success)
 }
 
 // MARK: - R6.2 — computeMeter parameterised cases
@@ -933,10 +874,11 @@ func exportSmokeFixtureLoudness() async throws {
                                                     relativeTo: nil)
 
     let queue = RenderQueue(persistsToDisk: false)
-    queue.enqueueWithDefaultPreset(outputURL: outputURL,
-                                   project: project,
-                                   bookmark: outputBookmark,
-                                   projectSessionLocation: .unsaved)
+    queue.enqueue(QueueJob(
+        preset: BuiltInExportPresets.defaultPreset,
+        outputBookmark: outputBookmark,
+        outputDisplayName: outputURL.lastPathComponent,
+        projectSnapshot: ProjectDocument(project: project, queueSessionLocation: .unsaved)))
     try await waitForRenderQueueToSettle(queue, expectedCount: 1, timeout: 60)
     let job = try #require(queue.jobs.first)
     #expect(job.status == .completed, "Export failed: \(job.errorMessage ?? "unknown error")")

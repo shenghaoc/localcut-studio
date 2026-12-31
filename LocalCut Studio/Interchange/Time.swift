@@ -64,9 +64,6 @@ struct InterchangeTimebase: Sendable {
         self.time(frames: frames(time: time))
     }
 
-    /// The rate value for OTIO `RationalTime` (same as `rate`).
-    var rationalTimeRate: Int { rate }
-
     /// OTIO RationalTime value for a frame count at this timebase.
     func rationalValue(frames: Int) -> Int {
         let (value, overflow) = frames.multipliedReportingOverflow(by: frameDurationTimescale)
@@ -217,51 +214,6 @@ struct InterchangeClip: Sendable {
     var mediaID: UUID { doc.mediaID }
 }
 
-// MARK: - Micro-Gap Collapse
-
-/// Collapses gaps smaller than the threshold between adjacent items.
-/// Returns the adjusted start times.
-func collapseGaps(items: [(start: CMTime, end: CMTime)],
-                  threshold: CMTime) -> [(start: CMTime, end: CMTime)] {
-    guard items.count > 1 else { return items }
-    var result: [(start: CMTime, end: CMTime)] = [items[0]]
-    for index in 1..<items.count {
-        let prev = result[result.count - 1]
-        let current = items[index]
-        let gap = current.start - prev.end
-        if gap > .zero, gap < threshold {
-            // Collapse: snap current start to previous end.
-            result.append((start: prev.end, end: current.end))
-        } else {
-            result.append(current)
-        }
-    }
-    return result
-}
-
-// MARK: - Timecode Formatting
-
-/// Formats a `CMTime` as SMPTE non-drop-frame timecode: `HH:MM:SS:FF`.
-func formatTimecode(_ time: CMTime, timebase: InterchangeTimebase) -> String {
-    guard time.isNumeric, time.isValid, !time.isIndefinite else {
-        return "00:00:00:00"
-    }
-
-    let totalFrames = timebase.frames(time: time)
-    let fps = timebase.nominalFPS
-    let framesPerHour = fps * 3600
-    let framesPerMinute = fps * 60
-
-    let hours = totalFrames / framesPerHour
-    let remainingAfterHours = totalFrames % framesPerHour
-    let minutes = remainingAfterHours / framesPerMinute
-    let remainingAfterMinutes = remainingAfterHours % framesPerMinute
-    let seconds = remainingAfterMinutes / fps
-    let frames = remainingAfterMinutes % fps
-
-    return String(format: "%02d:%02d:%02d:%02d", hours, minutes, seconds, frames)
-}
-
 /// Formats a frame count as SMPTE NDF timecode at the given timebase.
 func formatTimecode(frames totalFrames: Int, timebase: InterchangeTimebase) -> String {
     let fps = timebase.nominalFPS
@@ -279,26 +231,6 @@ func formatTimecode(frames totalFrames: Int, timebase: InterchangeTimebase) -> S
 }
 
 // MARK: - OTIO RationalTime Helper
-
-/// Builds an OTIO `RationalTime` dictionary from a snapped `CMTime`.
-func otioRationalTime(_ time: CMTime, timebase: InterchangeTimebase) -> [String: Any] {
-    let frames = timebase.frames(time: time)
-    return [
-        "OTIO_SCHEMA": "RationalTime.1",
-        "value": timebase.rationalValue(frames: frames),
-        "rate": timebase.rate,
-    ]
-}
-
-/// Builds an OTIO `TimeRange` dictionary.
-func otioTimeRange(start: CMTime, duration: CMTime,
-                   timebase: InterchangeTimebase) -> [String: Any] {
-    [
-        "OTIO_SCHEMA": "TimeRange.1",
-        "start_time": otioRationalTime(start, timebase: timebase),
-        "duration": otioRationalTime(duration, timebase: timebase),
-    ]
-}
 
 // MARK: - Speed Curve Helpers
 

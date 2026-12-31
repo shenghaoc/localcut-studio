@@ -135,16 +135,12 @@ struct RecorderUITestHarnessView: View {
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,
-                trackIndex: 0,
                 clipID: first.id,
-                mediaID: first.mediaID,
                 timelineStart: first.timelineStart),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 1),
                 trackID: track.id,
-                trackIndex: 0,
                 clipID: second.id,
-                mediaID: second.mediaID,
                 timelineStart: second.timelineStart),
         ]
     }

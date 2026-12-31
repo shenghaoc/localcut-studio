@@ -171,6 +171,6 @@ struct ScreencastEventLogWriterTests {
             startHostTimeUs: 0,
             directoryURL: dir,
             target: .display(displayID: 1, width: 1920, height: 1080))
-        #expect(writer.currentEvents().isEmpty)
+        #expect(writer.snapshotEvents().isEmpty)
     }
 }

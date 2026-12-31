@@ -41,9 +41,7 @@ public enum VoiceCleanupAudioProcessing: Sendable {
         guard duration >= 3 else {
             return LoudnessAnalysisResult(
                 measuredLUFS: -.infinity,
-                targetLUFS: settings.loudness.targetLUFS,
                 gainDB: 0,
-                durationSeconds: duration,
                 note: "Normalisation skipped: selection is shorter than 3 seconds.")
         }
 
@@ -51,9 +49,7 @@ public enum VoiceCleanupAudioProcessing: Sendable {
         guard !audioTracks.isEmpty else {
             return LoudnessAnalysisResult(
                 measuredLUFS: -.infinity,
-                targetLUFS: settings.loudness.targetLUFS,
                 gainDB: 0,
-                durationSeconds: duration,
                 note: "Normalisation skipped: project has no audio.")
         }
 
@@ -100,9 +96,7 @@ public enum VoiceCleanupAudioProcessing: Sendable {
             targetLUFS: settings.loudness.targetLUFS)
         return LoudnessAnalysisResult(
             measuredLUFS: measured,
-            targetLUFS: settings.loudness.targetLUFS,
-            gainDB: gain,
-            durationSeconds: duration)
+            gainDB: gain)
     }
 
     public nonisolated static func floatBlock(from sample: CMSampleBuffer) -> PCMBlock? {
@@ -249,10 +243,10 @@ public enum VoiceCleanupAudioProcessing: Sendable {
     }
 }
 
-public enum VoiceCleanupError: LocalizedError, Sendable {
+enum VoiceCleanupError: LocalizedError, Sendable {
     case readerOutputRejected
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .readerOutputRejected:
             "Could not add an audio reader output for loudness measurement."

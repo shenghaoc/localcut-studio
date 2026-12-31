@@ -6,9 +6,6 @@ import LocalCutCore
 // MARK: - OTIO Serialization Options
 
 struct OtioSerializationOptions: Sendable {
-    /// When true, media references use bundle-relative `media/...` paths.
-    /// When false, original file names or display names are used.
-    var bundleMode: Bool
     /// Closure to resolve a media source ID to a target URL string.
     var resolveTargetUrl: @Sendable (UUID) -> String
     /// Closure to resolve a media source ID to a stable content fingerprint.
@@ -18,12 +15,10 @@ struct OtioSerializationOptions: Sendable {
     /// Include LocalCut-specific metadata under `metadata.localcut`.
     var includeLocalCutMetadata: Bool
 
-    init(bundleMode: Bool = false,
-         resolveTargetUrl: @Sendable @escaping (UUID) -> String = { $0.uuidString },
+    init(resolveTargetUrl: @Sendable @escaping (UUID) -> String = { $0.uuidString },
          resolveFingerprint: @Sendable @escaping (UUID) -> String? = { _ in nil },
          isMediaResolved: @Sendable @escaping (UUID) -> Bool = { _ in true },
          includeLocalCutMetadata: Bool = true) {
-        self.bundleMode = bundleMode
         self.resolveTargetUrl = resolveTargetUrl
         self.resolveFingerprint = resolveFingerprint
         self.isMediaResolved = isMediaResolved
@@ -202,7 +197,7 @@ private func serializeTrack(_ track: TrackDoc, kind: OtioTrackKind,
 
         // Build clip node.
         let (clipNode, clipWarnings) = serializeClip(
-            ic, kind: kind, timebase: timebase, mediaLookup: mediaLookup,
+            ic, timebase: timebase, mediaLookup: mediaLookup,
             options: options, trackName: track.name)
         children.append(.clip(clipNode))
         warnings.append(contentsOf: clipWarnings)
@@ -256,7 +251,7 @@ private func transitionAdjustedClipInputs(for clips: [ClipDoc],
 
 // MARK: - Clip Serialization
 
-private func serializeClip(_ ic: InterchangeClip, kind: OtioTrackKind,
+private func serializeClip(_ ic: InterchangeClip,
                            timebase: InterchangeTimebase,
                            mediaLookup: [UUID: MediaRef],
                            options: OtioSerializationOptions,

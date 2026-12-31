@@ -9,22 +9,16 @@ struct ReplayBufferSavedClip: Hashable, Sendable {
     let duration: CMTime
     let timelineOffset: CMTime
     let sourceFileURL: URL
-    let mediaTypes: Set<EncodedChunkMediaType>
 
     init(url: URL,
          duration: CMTime,
          timelineOffset: CMTime = .zero,
-         sourceFileURL: URL,
-         mediaTypes: Set<EncodedChunkMediaType> = []) {
+         sourceFileURL: URL) {
         self.url = url
         self.duration = duration
         self.timelineOffset = timelineOffset
         self.sourceFileURL = sourceFileURL
-        self.mediaTypes = mediaTypes
     }
-
-    var hasVideo: Bool { mediaTypes.contains(.video) }
-    var hasAudio: Bool { mediaTypes.contains(.audio) }
 }
 
 /// Manages the replay buffer lifecycle for a capture session. Owns the
@@ -35,9 +29,6 @@ final class ReplayBufferManager {
 
     /// The underlying ring buffer.
     let ring: EncodedChunkRing
-
-    /// Current configuration.
-    private(set) var config: ReplayBufferConfig
 
     /// Whether the replay buffer is enabled for this session.
     private(set) var isEnabled: Bool = false
@@ -72,7 +63,6 @@ final class ReplayBufferManager {
          config: ReplayBufferConfig = .default,
          onClipsSaved: (@MainActor ([ReplayBufferSavedClip]) -> Void)? = nil) {
         self.sessionUUID = sessionUUID
-        self.config = config
         self.onClipsSaved = onClipsSaved
 
         let caches = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -105,13 +95,6 @@ final class ReplayBufferManager {
         // Don't clear the ring on disable — the session might still be
         // landing. Clear happens on session end.
         log.info("Replay buffer disabled")
-    }
-
-    /// Updates the replay buffer configuration.
-    func updateConfig(_ newConfig: ReplayBufferConfig) {
-        self.config = newConfig
-        let ring = self.ring
-        Task { await ring.updateConfig(newConfig) }
     }
 
     /// Appends an encoded chunk to the ring buffer. Called from the capture
@@ -200,8 +183,7 @@ final class ReplayBufferManager {
                     url: outputURL,
                     duration: duration,
                     timelineOffset: sourceStart - globalStart,
-                    sourceFileURL: entry.key,
-                    mediaTypes: Set(sourceChunks.map(\.mediaType))))
+                    sourceFileURL: entry.key))
             }
         } catch {
             for outputURL in outputURLs {

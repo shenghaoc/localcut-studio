@@ -102,40 +102,7 @@ nonisolated struct ExportSize: Codable, Hashable, Sendable {
         self.height = Double(size.height)
     }
 
-    init(width: Double, height: Double) {
-        self.width = width
-        self.height = height
-    }
-
     var cgSize: CGSize { CGSize(width: width, height: height) }
-}
-
-// MARK: - Platform finishing metadata
-
-nonisolated struct PlatformExportMetadata: Codable, Hashable, Sendable {
-    var platformID: String
-    var displayName: String
-    var safeZoneProfileID: String?
-    var loudnessTargetLUFS: Double?
-    var guidanceSourceName: String?
-    var guidanceSourceURL: String?
-    var guidanceValidatedAt: String?
-
-    init(platformID: String,
-         displayName: String,
-         safeZoneProfileID: String? = nil,
-         loudnessTargetLUFS: Double? = -14,
-         guidanceSourceName: String? = nil,
-         guidanceSourceURL: String? = nil,
-         guidanceValidatedAt: String? = nil) {
-        self.platformID = platformID
-        self.displayName = displayName
-        self.safeZoneProfileID = safeZoneProfileID
-        self.loudnessTargetLUFS = loudnessTargetLUFS
-        self.guidanceSourceName = guidanceSourceName
-        self.guidanceSourceURL = guidanceSourceURL
-        self.guidanceValidatedAt = guidanceValidatedAt
-    }
 }
 
 // MARK: - ExportPreset
@@ -172,7 +139,6 @@ nonisolated struct ExportPreset: Codable, Hashable, Sendable, Identifiable {
     var frameRate: Double?
 
     var audioConfig: AudioConfig
-    var platformMetadata: PlatformExportMetadata?
 
     init(id: UUID = UUID(),
          name: String,
@@ -182,8 +148,7 @@ nonisolated struct ExportPreset: Codable, Hashable, Sendable, Identifiable {
          targetSize: CGSize,
          bitrate: ExportBitrateBracket,
          frameRate: Double? = nil,
-         audioConfig: AudioConfig,
-         platformMetadata: PlatformExportMetadata? = nil) {
+         audioConfig: AudioConfig) {
         self.id = id
         self.name = name
         self.containerFormat = containerFormat
@@ -193,16 +158,12 @@ nonisolated struct ExportPreset: Codable, Hashable, Sendable, Identifiable {
         self.bitrate = bitrate
         self.frameRate = frameRate
         self.audioConfig = audioConfig
-        self.platformMetadata = platformMetadata
     }
 
     /// Convenience accessor for the typed `AVFileType`. Always synthesised
     /// from the stored raw value so a hand-edited preset can't fall out of
     /// sync.
     var containerType: AVFileType { AVFileType(rawValue: containerFormat) }
-
-    /// Convenience accessor for the typed `AVVideoCodecType`.
-    var codecType: AVVideoCodecType { AVVideoCodecType(rawValue: videoCodec) }
 
     /// Default extension used when constructing the save-panel filename.
     var defaultFilenameExtension: String {
@@ -225,11 +186,6 @@ extension ExportPreset {
     static func isSupportedCombination(container: String, codec: String) -> Bool {
         let pair = (container, codec)
         return supportedPairs.contains { $0 == pair }
-    }
-
-    /// Same gate using typed enums.
-    static func isSupportedCombination(container: AVFileType, codec: AVVideoCodecType) -> Bool {
-        isSupportedCombination(container: container.rawValue, codec: codec.rawValue)
     }
 
     /// Static list rather than a `Set` so equality is by `(String, String)`
@@ -301,12 +257,6 @@ nonisolated enum BuiltInExportPresets {
     /// "YouTube 1080p" — the most common request for a non-vertical render.
     static var defaultPreset: ExportPreset { youTube1080p }
 
-    /// Look up a preset by id. Used by the queue when a row needs to redraw
-    /// the matching built-in entry.
-    static func preset(id: UUID) -> ExportPreset? {
-        all.first { $0.id == id }
-    }
-
     // Stable, deterministic ids so persisted queue jobs carrying the built-in
     // preset value continue to compare equal across launches.
     private static let youTube1080pID  = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
@@ -329,14 +279,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1920, height: 1080),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac192k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "youtube",
-            displayName: "YouTube",
-            safeZoneProfileID: nil,
-            guidanceSourceName: "YouTube Help",
-            guidanceSourceURL: "https://support.google.com/youtube/answer/1722171",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac192k)
 
     static let youTube4K = ExportPreset(
         id: youTube4KID,
@@ -358,14 +301,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1920),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "youtube-shorts",
-            displayName: "YouTube Shorts",
-            safeZoneProfileID: "youtube-shorts",
-            guidanceSourceName: "YouTube Help",
-            guidanceSourceURL: "https://support.google.com/youtube/answer/6375112",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     static let douyinVertical = ExportPreset(
         id: douyinID,
@@ -376,13 +312,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1920),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "douyin",
-            displayName: "Douyin",
-            safeZoneProfileID: "douyin",
-            guidanceSourceName: "Douyin creator guidance",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     static let xiaohongshuSquare = ExportPreset(
         id: xhsSquareID,
@@ -393,13 +323,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1080),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "xiaohongshu",
-            displayName: "Xiaohongshu",
-            safeZoneProfileID: "xiaohongshu-square",
-            guidanceSourceName: "Xiaohongshu creator guidance",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     static let xiaohongshuPortrait = ExportPreset(
         id: xhsPortraitID,
@@ -410,13 +334,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1350),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "xiaohongshu",
-            displayName: "Xiaohongshu",
-            safeZoneProfileID: "xiaohongshu-portrait",
-            guidanceSourceName: "Xiaohongshu creator guidance",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     static let instagramVertical = ExportPreset(
         id: instagramID,
@@ -427,13 +345,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1920),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "instagram-reels",
-            displayName: "Instagram Reels",
-            safeZoneProfileID: "instagram-reels",
-            guidanceSourceName: "Meta creator guidance",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     static let tikTokVertical = ExportPreset(
         id: tikTokID,
@@ -444,14 +356,7 @@ nonisolated enum BuiltInExportPresets {
         targetSize: CGSize(width: 1080, height: 1920),
         bitrate: .standard,
         frameRate: nil,
-        audioConfig: .aac128k,
-        platformMetadata: PlatformExportMetadata(
-            platformID: "tiktok",
-            displayName: "TikTok",
-            safeZoneProfileID: "tiktok",
-            guidanceSourceName: "TikTok Business Help Center",
-            guidanceSourceURL: "https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads",
-            guidanceValidatedAt: "2026-06-25"))
+        audioConfig: .aac128k)
 
     /// ProRes 4K preset. The bitrate bracket is `.max` for display purposes
     /// but is ignored by the session path — ProRes uses Apple's fixed internal

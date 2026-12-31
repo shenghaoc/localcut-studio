@@ -19,7 +19,6 @@ enum PaddedBackgroundBundleResolver {
         background.imageBundleRelativePath = relative
         model.project.paddedBackground = background
         plan.assets.append(ProjectBundle.BundledMedia(
-            mediaID: UUID(),
             sourceURL: sourceURL,
             bundleRelativePath: relative))
         return plan

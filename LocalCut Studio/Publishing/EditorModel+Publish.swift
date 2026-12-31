@@ -68,8 +68,8 @@ extension EditorModel {
             throw CancellationError()
         }
         publishProgramFrameSinkID = sinkID
-        audioBus.setPublishSampleSink { [weak audioBridge] samples, sampleRate, channels in
-            audioBridge?.pushSamples(samples, sampleRate: sampleRate, channels: channels)
+        audioBus.setPublishSampleSink { [weak audioBridge] samples in
+            audioBridge?.pushSamples(samples)
         }
 
         do {

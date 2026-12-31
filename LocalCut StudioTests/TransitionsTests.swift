@@ -408,33 +408,4 @@ struct TransitionsTests {
         #expect(model.clip(for: bID)?.transition?.wipeAngle == Transition.radians(fromDegrees: 45))
     }
 
-    // MARK: - T1.2 Opacity-ramp layer instructions
-
-    @Test("crossDissolveLayerInstructions: ramps opacity from 1→0 (outgoing) and 0→1 (incoming) across the overlap")
-    func crossDissolveLayerRamps() throws {
-        let overlap = CMTimeRange(start: time(5), duration: time(1))
-        let pair = CompositionBuilder.crossDissolveLayerInstructions(
-            outgoingTrackID: 100,
-            incomingTrackID: 200,
-            outgoingTransform: .identity,
-            incomingTransform: .identity,
-            overlap: overlap)
-
-        #expect(pair.outgoing.trackID == 100)
-        #expect(pair.incoming.trackID == 200)
-
-        // The opacity ramp is the spec-faithful expression of the cross-dissolve.
-        // `opacityRamp(at:)` returns the ramp covering the given time; we verify
-        // outgoing ramps 1 → 0 and incoming ramps 0 → 1 over the exact overlap.
-        let outRamp = try #require(pair.outgoing.opacityRamp(at: overlap.start))
-        #expect(outRamp.start == 1)
-        #expect(outRamp.end == 0)
-        #expect(outRamp.timeRange == overlap)
-
-        let inRamp = try #require(pair.incoming.opacityRamp(at: overlap.start))
-        #expect(inRamp.start == 0)
-        #expect(inRamp.end == 1)
-        #expect(inRamp.timeRange == overlap)
-    }
-
 }

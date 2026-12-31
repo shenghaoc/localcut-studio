@@ -273,16 +273,6 @@ final class RenderQueue {
         }
     }
 
-    /// Cancels the current job (if any) and lets the runner exit on its next
-    /// turn. Queued jobs stay queued.
-    func stop() {
-        suppressAutoRestartAfterRunnerStops = true
-        if let activeID = currentJobID {
-            cancel(jobID: activeID)
-        }
-        runnerTask?.cancel()
-    }
-
     /// The pull-the-next-job loop. Exits when no `.queued` job remains or
     /// the runner task is cancelled — without the cancel check, `stop()`
     /// could cancel the in-flight job and then watch the loop immediately
@@ -452,8 +442,7 @@ final class RenderQueue {
             let chapterDuration = CMTime(seconds: built.duration, preferredTimescale: 600)
             if !chapterMarkers.isEmpty {
                 let chapters = YouTubeChapterValidator.chapters(
-                    from: chapterMarkers,
-                    projectDuration: chapterDuration)
+                    from: chapterMarkers)
                 let chapterIssues = YouTubeChapterValidator.validate(
                     chapters,
                     projectDuration: chapterDuration)
@@ -849,8 +838,7 @@ final class RenderQueue {
             return AudioMeterSnapshot(
                 peakLeft: peak[0], peakRight: peak[0],
                 rmsLeft: counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0,
-                rmsRight: counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0,
-                sampledAt: ContinuousClock.now)
+                rmsRight: counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0)
         }
 
         let leftRMS = counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0
@@ -860,8 +848,7 @@ final class RenderQueue {
         let rightPeak = peak.count > 1 ? peak[1] : peak[0]
         return AudioMeterSnapshot(
             peakLeft: peak[0], peakRight: rightPeak,
-            rmsLeft: leftRMS, rmsRight: rightRMS,
-            sampledAt: ContinuousClock.now)
+            rmsLeft: leftRMS, rmsRight: rightRMS)
     }
 
     private nonisolated static func int16PCMChannelCount(for sample: CMSampleBuffer) -> Int? {
@@ -1176,10 +1163,6 @@ final class RenderQueue {
         return PreparedOutputBookmark(data: bookmark, placeholderURL: nil)
     }
 
-    nonisolated static func outputBookmark(for outputURL: URL) -> Data? {
-        prepareOutputBookmark(for: outputURL)?.data
-    }
-
     nonisolated static func outputBookmark(
         for outputURL: URL,
         bookmarkData: (URL) -> Data?
@@ -1269,26 +1252,5 @@ final class RenderQueue {
 
     private func log(_ message: String) {
         logger.info("\(message, privacy: .public)")
-    }
-
-    // MARK: Convenience entry points
-
-    /// Builds + enqueues a job for the toolbar's Export shortcut, then starts
-    /// the runner. The toolbar handler picks the destination URL, captures
-    /// a security-scoped bookmark, snapshots the project, and calls this.
-    @discardableResult
-    func enqueueWithDefaultPreset(outputURL: URL,
-                                  project: Project,
-                                  bookmark: Data,
-                                  projectSessionLocation: ProjectSessionLocation = .unsaved) -> QueueEnqueueOutcome {
-        let snapshot = ProjectDocument(
-            project: project,
-            queueSessionLocation: projectSessionLocation)
-        let job = QueueJob(
-            preset: BuiltInExportPresets.defaultPreset,
-            outputBookmark: bookmark,
-            outputDisplayName: outputURL.lastPathComponent,
-            projectSnapshot: snapshot)
-        return enqueue(job)
     }
 }

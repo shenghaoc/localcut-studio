@@ -88,7 +88,7 @@ struct ExportPresetTests {
         // relaunch.
         let expected = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
         #expect(BuiltInExportPresets.youTube1080p.id == expected)
-        #expect(BuiltInExportPresets.preset(id: expected)?.name == "YouTube 1080p")
+        #expect(BuiltInExportPresets.all.first { $0.id == expected }?.name == "YouTube 1080p")
     }
 }
 

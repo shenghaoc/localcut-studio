@@ -37,23 +37,6 @@ actor SilenceDetector {
             parameters: parameters)
     }
 
-    /// Runs silence detection on pre-decoded mono float samples.
-    ///
-    /// - Parameters:
-    ///   - samples: Mono float samples.
-    ///   - sampleRate: The sample rate.
-    ///   - parameters: Detection tuning parameters.
-    /// - Returns: Detected silences and proposed cuts.
-    nonisolated func detect(samples: [Float],
-                            sampleRate: Double,
-                            parameters: SilenceDetectionParameters = SilenceDetectionParameters()
-    ) -> ([DetectedSilence], [ProposedCut]) {
-        SilenceDetectionCore.analyze(
-            samples: samples,
-            sampleRate: sampleRate,
-            parameters: parameters)
-    }
-
     private func decodeMonoSamples(from url: URL, timeRange: CMTimeRange? = nil) async throws -> [Float] {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let audioTrack = try await asset.loadTracks(withMediaType: .audio).first else {

@@ -5,9 +5,6 @@ import CoreGraphics
 /// Generates zoom-n-pan keyframe sets from presets, enforcing velocity and
 /// acceleration bounds to prevent jarring motion.
 public enum ZoomPanPresetGenerator: Sendable {
-    /// Tolerance for floating-point comparison of keyframe times.
-    private static let timeTolerance: Double = 0.001
-
     /// Generate keyframes for the given preset, clamped to the clip's duration.
     ///
     /// - Parameters:
@@ -40,7 +37,7 @@ public enum ZoomPanPresetGenerator: Sendable {
                 duration: duration)
         }
 
-        return enforceBounds(keyframes: keyframes, duration: duration)
+        return enforceBounds(keyframes)
     }
 
     // MARK: - Preset Implementations
@@ -123,8 +120,7 @@ public enum ZoomPanPresetGenerator: Sendable {
     /// velocity/acceleration while preserving the overall shape as much as possible.
     /// Public so `AutoZoomProposalGenerator` can also enforce bounds on its output.
     static func enforceBounds(
-        keyframes: [Keyframe<Transform2D>],
-        duration: Double
+        _ keyframes: [Keyframe<Transform2D>]
     ) -> [Keyframe<Transform2D>] {
         guard keyframes.count >= 2 else { return keyframes }
 

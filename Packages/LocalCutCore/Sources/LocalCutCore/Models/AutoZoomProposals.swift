@@ -13,8 +13,6 @@ public enum AutoZoomProposalGenerator: Sendable {
         public var maxSpatialDistance: Double
         /// Minimum number of clicks to form a burst worth proposing.
         public var minClicksForBurst: Int
-        /// Padding around the burst centre (normalised 0…1).
-        public var burstPadding: Double
         /// Default zoom scale for proposals.
         public var defaultEndScale: Float
         /// Duration of the zoom-in portion (seconds).
@@ -27,7 +25,6 @@ public enum AutoZoomProposalGenerator: Sendable {
         public init(maxGapSeconds: Double = 1.5,
                     maxSpatialDistance: Double = 0.15,
                     minClicksForBurst: Int = 2,
-                    burstPadding: Double = 0.1,
                     defaultEndScale: Float = 2.0,
                     zoomInDuration: Double = 0.3,
                     holdDuration: Double = 2.0,
@@ -35,7 +32,6 @@ public enum AutoZoomProposalGenerator: Sendable {
             self.maxGapSeconds = maxGapSeconds
             self.maxSpatialDistance = maxSpatialDistance
             self.minClicksForBurst = minClicksForBurst
-            self.burstPadding = burstPadding
             self.defaultEndScale = defaultEndScale
             self.zoomInDuration = zoomInDuration
             self.holdDuration = holdDuration
@@ -48,12 +44,10 @@ public enum AutoZoomProposalGenerator: Sendable {
     /// - Parameters:
     ///   - eventLog: The screencast event log to analyse.
     ///   - parameters: Clustering parameters.
-    ///   - canvasSize: The canvas size for normalising positions.
     /// - Returns: An ordered list of proposals, sorted by time.
     public static func generateProposals(
         from eventLog: ScreencastEventLog,
-        parameters: ClusteringParameters = ClusteringParameters(),
-        canvasSize: CGSize
+        parameters: ClusteringParameters = ClusteringParameters()
     ) -> [ZoomPanProposal] {
         guard !eventLog.events.isEmpty else { return [] }
 
@@ -62,12 +56,12 @@ public enum AutoZoomProposalGenerator: Sendable {
         guard !clicks.isEmpty else { return [] }
 
         // Cluster clicks into bursts.
-        let bursts = clusterClicks(clicks, parameters: parameters, canvasSize: canvasSize)
+        let bursts = clusterClicks(clicks, parameters: parameters)
         guard !bursts.isEmpty else { return [] }
 
         // Generate proposals from bursts.
         return bursts.compactMap { burst in
-            generateProposal(from: burst, parameters: parameters, canvasSize: canvasSize)
+            generateProposal(from: burst, parameters: parameters)
         }
     }
 
@@ -90,8 +84,7 @@ public enum AutoZoomProposalGenerator: Sendable {
     /// the thresholds.
     static func clusterClicks(
         _ events: [ScreencastEvent],
-        parameters: ClusteringParameters,
-        canvasSize: CGSize
+        parameters: ClusteringParameters
     ) -> [ClickBurst] {
         let sorted = events.sorted { $0.time < $1.time }
         var bursts: [ClickBurst] = []
@@ -152,8 +145,7 @@ public enum AutoZoomProposalGenerator: Sendable {
     /// Generate a proposal from a click burst.
     private static func generateProposal(
         from burst: ClickBurst,
-        parameters: ClusteringParameters,
-        canvasSize: CGSize
+        parameters: ClusteringParameters
     ) -> ZoomPanProposal? {
         let totalDuration = parameters.zoomInDuration + parameters.holdDuration + parameters.zoomOutDuration
         let startOffset = max(0, parameters.zoomInDuration * 0.5)
@@ -184,8 +176,7 @@ public enum AutoZoomProposalGenerator: Sendable {
             Keyframe(time: CMTime(seconds: totalDuration, preferredTimescale: 600), value: .identity),
         ]
         // Enforce velocity/acceleration bounds to prevent jarring motion.
-        let keyframes = ZoomPanPresetGenerator.enforceBounds(
-            keyframes: rawKeyframes, duration: totalDuration)
+        let keyframes = ZoomPanPresetGenerator.enforceBounds(rawKeyframes)
 
         // Generate a deterministic ID from the proposal content so repeated
         // generation from the same event log produces identical proposals (R3.3).
@@ -196,7 +187,6 @@ public enum AutoZoomProposalGenerator: Sendable {
             id: deterministicID,
             timeRange: timeRange,
             targetPoint: targetPoint,
-            endScale: endScale,
             keyframes: keyframes,
             clickCount: burst.events.count)
     }

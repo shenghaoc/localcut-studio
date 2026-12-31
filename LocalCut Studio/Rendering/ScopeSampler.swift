@@ -15,8 +15,6 @@ struct ScopeSample: Sendable, Equatable {
     /// `generatedAt` comparison there ensures an older frame can never
     /// overwrite a newer one.
     var generatedAt: Date
-
-    static let empty = ScopeSample(waveform: [], vectorscope: [], generatedAt: Date(timeIntervalSince1970: 0))
 }
 
 /// One vertical histogram of a thin column slice across the frame.
@@ -25,9 +23,6 @@ struct WaveformColumn: Sendable, Equatable {
     var x: Float
     /// Luma histogram, low → high luma. Values are in [0, 1] (normalised by max bin).
     var bins: [Float]
-
-    /// Convenience for tests: any bin with a value above the threshold.
-    var hasContent: Bool { bins.contains(where: { $0 > 0 }) }
 }
 
 /// One (U, V) chroma offset, derived from a cell average colour. Both axes are
@@ -96,10 +91,6 @@ final class ScopeSampler: Sendable {
                 current.revision &+= 1
             }
         }
-    }
-
-    nonisolated var isEnabled: Bool {
-        state.withLock { $0.enabled }
     }
 
     /// Called once per frame by `EffectCompositor.startRequest(_:)`. Returns
@@ -256,10 +247,6 @@ final class ScopeSampler: Sendable {
         let u = (b - y) * 0.564
         let v = (r - y) * 0.713
         return (u, v)
-    }
-
-    nonisolated func rgbToUV(_ rgb: (r: Float, g: Float, b: Float)) -> (u: Float, v: Float) {
-        Self.rgbToUV(rgb)
     }
 
     private nonisolated static func displayChannel(_ value: Float) -> Float {

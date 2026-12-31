@@ -471,11 +471,6 @@ extension EditorModel {
         documentController.newDocument(model: self)
     }
 
-    /// Stops every retained security-scoped resource and clears session state.
-    func releaseSession() {
-        documentController.releaseSession(model: self)
-    }
-
     /// Adopts ownership of a successful `startAccessingSecurityScopedResource()`
     /// on `bundleURL` for the current document session.
     func adoptBundleAccess(_ bundleURL: URL, didStart: Bool) {
@@ -488,23 +483,6 @@ extension EditorModel {
         await documentController.open(url: url, model: self)
     }
 
-    /// Rebuilds the runtime project from a decoded document, resolving media bookmarks.
-    func load(document: ProjectDocument,
-              from url: URL?,
-              bundleURL: URL? = nil,
-              bundleAccessDidStart: Bool = false,
-              bundleFingerprints: FingerprintIndex = FingerprintIndex(),
-              externallyEditedAssets: [String] = []) async {
-        invalidateLoudnessMeasurement()
-        await documentController.load(document: document,
-                                      from: url,
-                                      bundleURL: bundleURL,
-                                      bundleAccessDidStart: bundleAccessDidStart,
-                                      bundleFingerprints: bundleFingerprints,
-                                      externallyEditedAssets: externallyEditedAssets,
-                                      model: self)
-    }
-
     /// Saves to the current document URL, or does nothing if none is set yet.
     func save() async {
         await documentController.save(model: self)
@@ -513,12 +491,6 @@ extension EditorModel {
     /// Saves to a new location and adopts it as the document URL.
     func saveAs(url: URL) async {
         await documentController.saveAs(url: url, model: self)
-    }
-
-    /// Synchronous save used by tests and non-interactive callers. Window close
-    /// uses the async save path so bundle cover generation can complete.
-    func writeSynchronously(to url: URL) -> Bool {
-        documentController.writeSynchronously(to: url, model: self)
     }
 
     /// Builds the document to persist, including unresolved media refs.

@@ -163,7 +163,7 @@ struct LiveSessionOwnershipTests {
         }
         defer { bus.teardownLive() }
         await confirmation(expectedCount: 1...) { delivered in
-            bus.setPublishSampleSink { _, _, _ in delivered() }
+            bus.setPublishSampleSink { _ in delivered() }
             try? await Task.sleep(for: .milliseconds(500))
             bus.setPublishSampleSink(nil)
         }

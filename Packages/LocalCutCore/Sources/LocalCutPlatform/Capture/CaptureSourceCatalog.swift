@@ -20,10 +20,7 @@ public enum CaptureSourceCatalog {
             options.append(CaptureSourceOption(
                 id: "display-\(display.displayID)",
                 title: "Display \(display.displayID)",
-                subtitle: "\(size.width) x \(size.height)",
-                target: .display(displayID: display.displayID, width: size.width, height: size.height),
-                width: size.width,
-                height: size.height))
+                target: .display(displayID: display.displayID, width: size.width, height: size.height)))
         }
 
         for window in content.windows where window.isOnScreen {
@@ -35,16 +32,13 @@ public enum CaptureSourceCatalog {
             options.append(CaptureSourceOption(
                 id: "window-\(window.windowID)",
                 title: title.isEmpty ? owner : title,
-                subtitle: owner,
                 target: .window(
                     windowID: window.windowID,
                     title: title,
                     owner: owner,
                     width: size.width,
                     height: size.height,
-                    frame: window.frame),
-                width: size.width,
-                height: size.height))
+                    frame: window.frame)))
         }
 
         let firstDisplay = content.displays.first
@@ -66,16 +60,13 @@ public enum CaptureSourceCatalog {
             options.append(CaptureSourceOption(
                 id: "app-\(application.processID)",
                 title: application.applicationName,
-                subtitle: application.bundleIdentifier,
                 target: .application(
                     processID: application.processID,
                     bundleIdentifier: application.bundleIdentifier,
                     name: application.applicationName,
                     displayID: display.displayID,
                     width: size.width,
-                    height: size.height),
-                width: size.width,
-                height: size.height))
+                    height: size.height)))
         }
 
         return options

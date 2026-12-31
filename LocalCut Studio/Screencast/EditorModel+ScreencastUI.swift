@@ -143,8 +143,7 @@ extension EditorModel {
             let log = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
             storeScreencastEventLog(log)
             autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
-                from: log,
-                canvasSize: project.renderSize)
+                from: log)
             markDirty()
             statusMessage = autoZoomProposals.isEmpty
                 ? "Imported event log; no auto-zoom proposals found."

@@ -56,11 +56,6 @@ nonisolated final class ProgramCompositor {
         sourceBuffers[sourceID] = buffer
     }
 
-    /// Removes a source's buffer (on source disconnect).
-    func removeSource(_ sourceID: UUID) {
-        sourceBuffers[sourceID] = nil
-    }
-
     /// Sets the current scene. Called when the user switches scenes.
     func switchScene(to sceneId: UUID, enableTransitions: Bool = false) {
         let changed = activeScene?.id != sceneId

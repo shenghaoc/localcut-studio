@@ -36,10 +36,4 @@ func diagnosticsEncoderBudget() {
     #expect(snapshot.encoderLeaseCount == 2)
     #expect(snapshot.encoderBudgetMax == 4)
     #expect(snapshot.encoderLedger.count == 2)
-
-    bridge.clearEncoderBudget()
-    let cleared = bridge.snapshot()
-    #expect(cleared.encoderLeaseCount == 0)
-    #expect(cleared.encoderBudgetMax == 0)
-    #expect(cleared.encoderLedger.isEmpty)
 }

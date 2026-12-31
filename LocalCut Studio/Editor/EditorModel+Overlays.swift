@@ -79,7 +79,7 @@ extension EditorModel {
             project.overlayBookmarks[overlay.id] = bookmark
         }
         if sourceType == .lottie,
-           let warning = await LottieFrameSource.unsupportedFeatureWarningAsync(for: url) {
+           let warning = await LottieFrameSource.unsupportedFeatureWarning(for: url) {
             statusMessage = "Added Lottie overlay — \(warning)"
         } else {
             statusMessage = "Added \(sourceType.displayName) overlay."
@@ -106,28 +106,6 @@ extension EditorModel {
             project.overlayBundlePaths.removeValue(forKey: id)
         }
         statusMessage = "Removed overlay."
-        Task { [weak self] in await self?.rebuild() }
-    }
-
-    /// Updates an overlay clip's properties.
-    @MainActor
-    func updateOverlay(_ updated: OverlayClip) {
-        guard let index = project.overlays.firstIndex(where: { $0.id == updated.id }) else { return }
-        performCoalescedUndoable("Edit Overlay", target: updated.id, rebuild: .immediate) {
-            project.overlays[index] = updated
-        }
-    }
-
-    /// Moves an overlay to a new position in the list (changes z-order).
-    @MainActor
-    func moveOverlay(id: UUID, to newIndex: Int) {
-        guard let currentIndex = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        let clampedIndex = max(0, min(newIndex, project.overlays.count - 1))
-        guard currentIndex != clampedIndex else { return }
-        performUndoable("Reorder Overlay") {
-            let overlay = project.overlays.remove(at: currentIndex)
-            project.overlays.insert(overlay, at: clampedIndex)
-        }
         Task { [weak self] in await self?.rebuild() }
     }
 

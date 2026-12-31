@@ -14,8 +14,6 @@ nonisolated struct LiveMonitorLatencyMeasurement: Hashable, Sendable {
     var processingLatencySeconds: Double
     var queuedLatencySeconds: Double
     var outputLatencySeconds: Double
-    var sampleRate: Double
-    var processingBufferFrames: Int
 
     var totalSeconds: Double {
         [inputLatencySeconds, processingLatencySeconds, queuedLatencySeconds, outputLatencySeconds]
@@ -45,9 +43,7 @@ nonisolated struct LiveMonitorLatencyMeasurement: Hashable, Sendable {
             inputLatencySeconds: sanitizedLatency(inputLatencySeconds),
             processingLatencySeconds: processingLatency,
             queuedLatencySeconds: queuedLatency,
-            outputLatencySeconds: sanitizedLatency(outputLatencySeconds),
-            sampleRate: safeSampleRate,
-            processingBufferFrames: processingFrames)
+            outputLatencySeconds: sanitizedLatency(outputLatencySeconds))
     }
 
     private static func sanitizedLatency(_ value: Double) -> Double {

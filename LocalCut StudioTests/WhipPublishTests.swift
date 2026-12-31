@@ -94,7 +94,7 @@ struct WhipPublishTests {
         #expect(copied == 4)
         #expect(Array(scratch.prefix(copied)) == [2, 3, 4, 5])
         #expect(scratch[copied] == -1)
-        #expect(ring.read(count: 1).isEmpty)
+        #expect(ring.read(into: &scratch, count: 1) == 0)
     }
 
     @Test("Publish parses quoted ICE Link headers with TURN credentials")
@@ -355,7 +355,6 @@ struct WhipPublishTests {
         settings.rememberToken = false
 
         #expect(settings.tokenForCurrentEndpoint() == nil)
-        #expect(settings.redactedTokenDisplay().isEmpty)
     }
 
     @MainActor

@@ -6,16 +6,11 @@ import Synchronization
 import LocalCutCore
 import LocalCutPlatform
 
-/// The native macOS port's audio master bus (P16). Owns live and offline
-/// `AVAudioEngine` graphs for metering, processed preview audio, and export
-/// support:
-///
-/// - **liveEngine** runs in `.realTime` for preview / monitoring. When voice
-///   cleanup is active, decoded composition audio is processed through
-///   `VoiceCleanupDSP` before being scheduled into the live player node; the
-///   `AVPlayerItem` audio path is muted so preview has one audio renderer.
-/// - **offlineEngine** runs in `.offline` (`enableManualRenderingMode`) for
-///   export and tests.
+/// The native macOS port's audio master bus (P16): the live `AVAudioEngine`
+/// graph for preview and monitoring, and the meter that preview and export
+/// share. When voice cleanup is active, decoded composition audio is processed
+/// through `VoiceCleanupDSP` before being scheduled into the live player node;
+/// the `AVPlayerItem` audio path is muted so preview has one audio renderer.
 ///
 /// The class is `@MainActor @Observable` because parameter edits flow from the
 /// inspector and route through the existing undo machinery; sample-rate state
@@ -25,7 +20,7 @@ import LocalCutPlatform
 @MainActor
 @Observable
 final class AudioMasterBus {
-    typealias PublishSampleSink = @Sendable (_ samples: [Float], _ sampleRate: Double, _ channels: Int) -> Void
+    typealias PublishSampleSink = @Sendable (_ samples: [Float]) -> Void
 
     /// The latest peak + RMS sample from whichever graph is rendering. Reads
     /// land on the main actor; writes happen on the audio thread.
@@ -44,10 +39,6 @@ final class AudioMasterBus {
         isOfflineMetering = active
     }
 
-    nonisolated func publishOfflineMeterSnapshot(_ snapshot: AudioMeterSnapshot) {
-        tapState.meter.withLock { $0 = snapshot }
-    }
-
     nonisolated var offlineMeterSnapshotPublisher: @Sendable (AudioMeterSnapshot) -> Void {
         let tapState = tapState
         return { snapshot in
@@ -60,16 +51,12 @@ final class AudioMasterBus {
     /// existence must not be conditional on a working audio device.
     private(set) var lastStartError: String?
 
-    // MARK: - Internals (engines + tap state)
+    // MARK: - Internals (engine + tap state)
 
     @ObservationIgnored private let liveEngine = AVAudioEngine()
-    @ObservationIgnored private let offlineEngine = AVAudioEngine()
-
     @ObservationIgnored private var liveTapInstalled = false
-    @ObservationIgnored private var offlineTapInstalled = false
 
     private(set) var isLiveRunning = false
-    private(set) var isOfflineRunning = false
 
     /// Mirrors `tapState.isOfflineMetering` on the main actor so SwiftUI can show
     /// the meter strip while an export publishes offline snapshots — even when
@@ -86,11 +73,6 @@ final class AudioMasterBus {
     }
 
     @ObservationIgnored nonisolated private let tapState = MeterTapState()
-
-    /// Player nodes attached to the offline graph and indexed by id. Phase 36 /
-    /// 46 grow these for live capture; for this spec they exist so tests can
-    /// schedule buffers and assert the meter publishes a non-silent snapshot.
-    @ObservationIgnored private var offlinePlayers: [UUID: AVAudioPlayerNode] = [:]
 
     // MARK: - Live voice-cleanup preview routing (T1.7 / T1.8 / T1.9)
 
@@ -146,9 +128,7 @@ final class AudioMasterBus {
                 throw LiveMeterError.unavailableOutputFormat
             }
             try liveEngine.start()
-            installMeterTap(on: liveEngine.mainMixerNode, format: deviceFormat,
-                            suspendsForOfflineMeter: true,
-                            publishesSamples: true)
+            installMeterTap(on: liveEngine.mainMixerNode, format: deviceFormat)
             liveTapInstalled = true
             isLiveRunning = true
             lastStartError = nil
@@ -229,9 +209,7 @@ final class AudioMasterBus {
         guard format.channelCount > 0, format.sampleRate > 0 else {
             throw LiveMeterError.unavailableOutputFormat
         }
-        installMeterTap(on: liveEngine.mainMixerNode, format: format,
-                        suspendsForOfflineMeter: true,
-                        publishesSamples: true)
+        installMeterTap(on: liveEngine.mainMixerNode, format: format)
         liveTapInstalled = true
     }
 
@@ -374,12 +352,6 @@ final class AudioMasterBus {
         liveEngine.mainMixerNode.outputVolume = clampedGain
     }
 
-    /// Resets the mixer node output volume to unity.
-    func resetLoudnessGain() {
-        guard isLiveRunning else { return }
-        liveEngine.mainMixerNode.outputVolume = 1.0
-    }
-
     func readLiveGainReduction() -> LiveGainReduction {
         liveGainReductionStore.read()
     }
@@ -399,92 +371,6 @@ final class AudioMasterBus {
         }
     }
 
-    // MARK: - Offline engine lifecycle
-
-    /// Switches the offline engine into manual rendering mode at the supplied
-    /// format and frame count, attaches a meter tap, and starts the engine so
-    /// `renderOfflineBlock(into:)` can pull data through it.
-    ///
-    /// `setVoiceProcessingEnabled(_:)` is **never** called on this engine:
-    /// Phase 36's cleanup is a master-bus/export concern for existing media,
-    /// not the input-node microphone processing used by capture phases.
-    ///
-    /// Setup is wrapped so a failure (manual-rendering enable, start) tears
-    /// down the partially-attached graph before rethrowing — a later retry
-    /// then starts from a clean state instead of stacking another player /
-    /// tap onto the dirty engine.
-    func prepareOffline(format: AVAudioFormat = AudioMasterBus.canonicalFormat,
-                        maximumFrameCount: AVAudioFrameCount = 4096) throws {
-        guard !isOfflineRunning else { return }
-
-        do {
-            // Attach a player node lazily so tests can write samples into the
-            // offline graph without a source file.
-            let playerID = UUID()
-            let player = AVAudioPlayerNode()
-            offlineEngine.attach(player)
-            offlinePlayers[playerID] = player
-            try offlineEngine.connectNode(player, to: offlineEngine.mainMixerNode, format: format)
-
-            try offlineEngine.enableManualRenderingMode(.offline,
-                                                        format: format,
-                                                        maximumFrameCount: maximumFrameCount)
-            installOfflineTapIfNeeded(format: format)
-            offlineEngine.prepare()
-            try offlineEngine.start()
-            // Start every attached player so scheduled buffers actually play out.
-            for player in offlinePlayers.values { try player.playAudio() }
-            isOfflineRunning = true
-        } catch {
-            // Partial-setup teardown leaves the engine ready for a retry.
-            teardownOffline()
-            throw error
-        }
-    }
-
-    /// Pulls one block of audio through the offline graph into `buffer`. Meter
-    /// tap fires during the pull and updates `meterSnapshot`.
-    func renderOfflineBlock(into buffer: AVAudioPCMBuffer) throws -> AVAudioEngineManualRenderingStatus {
-        try offlineEngine.renderOffline(buffer.frameCapacity, to: buffer)
-    }
-
-    /// Schedules a single buffer for offline playback on the next render call.
-    /// Returns the id of the player node it was scheduled on so tests can
-    /// re-target the same player.
-    @discardableResult
-    func scheduleOfflineBuffer(_ buffer: AVAudioPCMBuffer) -> UUID? {
-        guard let (id, player) = offlinePlayers.first else { return nil }
-        player.scheduleBuffer(buffer, completionHandler: nil)
-        return id
-    }
-
-    /// Stops and tears down the offline graph. Idempotent.
-    func teardownOffline() {
-        if offlineTapInstalled {
-            offlineEngine.mainMixerNode.removeTap(onBus: 0)
-            offlineTapInstalled = false
-        }
-        if offlineEngine.isRunning {
-            offlineEngine.stop()
-        }
-        for (_, player) in offlinePlayers {
-            player.stop()
-            offlineEngine.detach(player)
-        }
-        offlinePlayers.removeAll()
-        offlineEngine.disableManualRenderingMode()
-        offlineEngine.reset()
-        isOfflineRunning = false
-    }
-
-    private func installOfflineTapIfNeeded(format: AVAudioFormat) {
-        guard !offlineTapInstalled else { return }
-        installMeterTap(on: offlineEngine.mainMixerNode, format: format,
-                        suspendsForOfflineMeter: false,
-                        publishesSamples: false)
-        offlineTapInstalled = true
-    }
-
     // MARK: - Meter tap
 
     /// Installs the peak + RMS computing tap. The block runs on the audio
@@ -494,22 +380,19 @@ final class AudioMasterBus {
     /// The closure must be marked `@Sendable`: without it, it inherits this
     /// class's MainActor isolation and traps when the audio thread calls it.
     private func installMeterTap(on node: AVAudioMixerNode,
-                                 format: AVAudioFormat,
-                                 suspendsForOfflineMeter: Bool,
-                                 publishesSamples: Bool) {
+                                 format: AVAudioFormat) {
         let tapState = tapState
         node.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
-            if suspendsForOfflineMeter && tapState.isOfflineMetering.withLock({ $0 }) {
+            if tapState.isOfflineMetering.withLock({ $0 }) {
                 return
             }
             let snapshot = AudioMasterBus.computeMeter(buffer: buffer)
             tapState.meter.withLock { $0 = snapshot }
-            guard publishesSamples,
-                  let sink = tapState.publishSink.withLock({ $0 }),
+            guard let sink = tapState.publishSink.withLock({ $0 }),
                   let samples = AudioMasterBus.interleavedSamples(from: buffer) else {
                 return
             }
-            sink(samples, buffer.format.sampleRate, Int(buffer.format.channelCount))
+            sink(samples)
         }
     }
 
@@ -523,8 +406,7 @@ final class AudioMasterBus {
         guard frameCount > 0,
               let channelData = buffer.floatChannelData else {
             return AudioMeterSnapshot(peakLeft: 0, peakRight: 0,
-                                       rmsLeft: 0, rmsRight: 0,
-                                       sampledAt: ContinuousClock.now)
+                                       rmsLeft: 0, rmsRight: 0)
         }
         let channelCount = Int(buffer.format.channelCount)
         let length = vDSP_Length(frameCount)
@@ -540,8 +422,7 @@ final class AudioMasterBus {
         let l = reduce(channelData[0])
         let r = channelCount > 1 ? reduce(channelData[1]) : l
         return AudioMeterSnapshot(peakLeft: l.peak, peakRight: r.peak,
-                                   rmsLeft: l.rms, rmsRight: r.rms,
-                                   sampledAt: ContinuousClock.now)
+                                   rmsLeft: l.rms, rmsRight: r.rms)
     }
 
     nonisolated static func interleavedSamples(from buffer: AVAudioPCMBuffer) -> [Float]? {

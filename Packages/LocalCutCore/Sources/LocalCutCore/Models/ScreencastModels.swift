@@ -106,26 +106,23 @@ public struct ZoomPanPreset: Hashable, Sendable {
 ///
 /// These prevent whip-pan and jarring motion by capping how fast and how
 /// abruptly the transform can change between keyframes.
-public enum ZoomPanBounds: Sendable {
+enum ZoomPanBounds: Sendable {
     /// Reference width used to convert normalised transform translations into
     /// render-space points for preset-time bounds enforcement.
-    public static let referenceRenderWidth: Float = 1920
+    static let referenceRenderWidth: Float = 1920
 
     /// Maximum translation velocity in points per second.
     /// At 1920 px width, 600 pt/s feels like a controlled pan; anything
     /// faster reads as a jump cut.
-    public static let maxVelocity: Float = 600
+    static let maxVelocity: Float = 600
 
     /// Maximum scale change per second (e.g. 0.5 means scale can change by
     /// at most 0.5× per second). Prevents sudden zoom bursts.
-    public static let maxScaleVelocity: Float = 0.5
+    static let maxScaleVelocity: Float = 0.5
 
     /// Maximum translation acceleration in points per second². Prevents
     /// abrupt direction reversals.
-    public static let maxAcceleration: Float = 1200
-
-    /// Maximum scale acceleration per second².
-    public static let maxScaleAcceleration: Float = 1.0
+    static let maxAcceleration: Float = 1200
 }
 
 // MARK: - Auto-Zoom Proposals
@@ -138,8 +135,6 @@ public struct ZoomPanProposal: Hashable, Identifiable, Sendable {
     public var timeRange: CMTimeRange
     /// The target centre in normalised coordinates (0…1).
     public var targetPoint: CGPoint
-    /// The zoom scale to apply.
-    public var endScale: Float
     /// The generated keyframes that would be stamped if applied.
     public var keyframes: [Keyframe<Transform2D>]
     /// Number of click events in the cluster that generated this proposal.
@@ -148,14 +143,11 @@ public struct ZoomPanProposal: Hashable, Identifiable, Sendable {
     public init(id: UUID = UUID(),
                 timeRange: CMTimeRange,
                 targetPoint: CGPoint,
-                endScale: Float = 2.0,
                 keyframes: [Keyframe<Transform2D>],
                 clickCount: Int) {
         self.id = id
         self.timeRange = timeRange
         self.targetPoint = targetPoint
-        // Clamp endScale to the same range as ZoomPanPreset.
-        self.endScale = max(1.0, min(5.0, endScale))
         self.keyframes = keyframes
         self.clickCount = clickCount
     }
@@ -347,13 +339,6 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.stepNumberStyle = stepNumberStyle
         self.spotlightStyle = spotlightStyle
         self.blurRegionStyle = blurRegionStyle
-    }
-
-    /// Returns a copy with the step number incremented.
-    public func withNextStepNumber() -> CalloutClip {
-        var copy = self
-        copy.stepNumber = stepNumber + 1
-        return copy
     }
 }
 
