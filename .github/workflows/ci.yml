@@ -96,7 +96,10 @@ jobs:
           # the key because modules never load across compiler versions.
           key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}
 
+      # The job's own limit cancels it, which skips the diagnostics. This limit
+      # fails the step, so that they are uploaded.
       - name: Build and test
+        timeout-minutes: 25
         shell: bash
         run: |
           xcodebuild test \
