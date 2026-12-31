@@ -127,7 +127,7 @@ jobs:
           # miss exactly, because restoring modules built from an older graph
           # can expose duplicate package products. The Xcode build is part of
           # the key because modules never load across compiler versions.
-          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.pbxproj', '**/*.xcconfig') }}
+          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}
 
       - name: Build and test (with flake detection)
         run: ./Scripts/run-xcode-tests-with-flake-detection.sh
@@ -167,4 +167,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: DerivedData
-          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.pbxproj', '**/*.xcconfig') }}
+          key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}
