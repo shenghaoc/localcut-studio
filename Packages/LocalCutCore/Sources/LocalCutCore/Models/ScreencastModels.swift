@@ -100,12 +100,9 @@ public struct ZoomPanPreset: Hashable, Sendable {
     }
 }
 
-// MARK: - Zoom-Pan Velocity / Acceleration Bounds
+// MARK: - Zoom-Pan Velocity Bounds
 
-/// Named constants for zoom-pan animation safety bounds.
-///
-/// These prevent whip-pan and jarring motion by capping how fast and how
-/// abruptly the transform can change between keyframes.
+/// How fast slow zooms and pans may go.
 enum ZoomPanBounds: Sendable {
     /// Reference width used to convert normalised transform translations into
     /// render-space points for preset-time bounds enforcement.
@@ -119,10 +116,6 @@ enum ZoomPanBounds: Sendable {
     /// Maximum scale change per second (e.g. 0.5 means scale can change by
     /// at most 0.5× per second). Prevents sudden zoom bursts.
     static let maxScaleVelocity: Float = 0.5
-
-    /// Maximum translation acceleration in points per second². Prevents
-    /// abrupt direction reversals.
-    static let maxAcceleration: Float = 1200
 }
 
 // MARK: - Auto-Zoom Proposals
