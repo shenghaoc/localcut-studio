@@ -236,16 +236,11 @@ enum CompositionBuilder: Sendable {
                                   preferredTransform: CGAffineTransform,
                                   geometry: ClipGeometry,
                                   into renderSize: CGSize) -> CGAffineTransform {
-        let orientedRect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
-        let orientedSize = CGSize(width: abs(orientedRect.width), height: abs(orientedRect.height))
-        guard orientedSize.width > 0, orientedSize.height > 0 else { return preferredTransform }
+        let (upright, size) = uprightTransform(naturalSize: naturalSize, preferredTransform: preferredTransform)
+        guard size.width > 0, size.height > 0 else { return preferredTransform }
 
-        var transform = preferredTransform.concatenating(
-            CGAffineTransform(translationX: -orientedRect.minX, y: -orientedRect.minY))
-        transform = transform.concatenating(CGAffineTransform(scaleX: geometry.scale, y: geometry.scale))
-
-        let scaledSize = CGSize(width: orientedSize.width * geometry.scale,
-                                height: orientedSize.height * geometry.scale)
+        let transform = upright.concatenating(CGAffineTransform(scaleX: geometry.scale, y: geometry.scale))
+        let scaledSize = CGSize(width: size.width * geometry.scale, height: size.height * geometry.scale)
         let tx = (renderSize.width - scaledSize.width) / 2 + geometry.positionOffset.width
         let ty = (renderSize.height - scaledSize.height) / 2 - geometry.positionOffset.height
         return transform.concatenating(CGAffineTransform(translationX: tx, y: ty))
