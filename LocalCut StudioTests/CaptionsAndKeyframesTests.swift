@@ -350,23 +350,33 @@ func vttHeaderRequired() {
     }
 }
 
-@Test("VTT: skips NOTE and STYLE blocks but keeps cues")
+@Test("VTT: skips NOTE, STYLE and REGION blocks but keeps cues with such names")
 func vttSkipsMetaBlocks() throws {
     let raw = """
     WEBVTT
 
     NOTE Some metadata
 
+    NOTE
+    More metadata
+    on two lines
+
     STYLE
     ::cue { color: red }
 
+    REGION
+    id:bottom
+
+    Note 1
     00:00:01.000 --> 00:00:02.500
-    Real cue
+    First cue
+
+    regional
+    00:00:03.000 --> 00:00:04.000
+    Second cue
 
     """
-    let lines = try CaptionImporter.parseVTT(raw)
-    #expect(lines.count == 1)
-    #expect(lines[0].text == "Real cue")
+    #expect(try CaptionImporter.parseVTT(raw).map(\.text) == ["First cue", "Second cue"])
 }
 
 @Test("VTT: accepts cue with optional identifier line and hh prefix")
