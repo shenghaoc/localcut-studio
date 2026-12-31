@@ -1,0 +1,5 @@
+// Release.xcconfig: the project's Release configuration.
+#include "Shared.xcconfig"
+
+SWIFT_COMPILATION_MODE = wholemodule
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym

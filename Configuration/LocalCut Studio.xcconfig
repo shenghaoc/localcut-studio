@@ -1,0 +1,17 @@
+// LocalCut Studio.xcconfig: the app target.
+
+PRODUCT_BUNDLE_IDENTIFIER = com.shenghaoc.LocalCutStudio
+GENERATE_INFOPLIST_FILE = NO
+INFOPLIST_FILE = Info.plist
+
+// Signing and sandbox. The entitlements file holds the other permissions.
+CODE_SIGN_ENTITLEMENTS = LocalCut Studio/LocalCut Studio.entitlements
+ENABLE_APP_SANDBOX = YES
+ENABLE_USER_SELECTED_FILES = readwrite
+REGISTER_APP_GROUPS = YES
+
+ENABLE_PREVIEWS = YES
+SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
+
+LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
+OTHER_LDFLAGS = -framework AppIntents
