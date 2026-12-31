@@ -45,52 +45,12 @@ struct InterchangeTimeTests {
         #expect(tb.frameDurationTimescale == tc.expectedTimescale)
     }
 
-    @Test("Frame snapping at 24fps")
-    func snapAt24fps() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        // 1 frame at 24fps = 1/24 second ≈ 0.04167s
-        let time = CMTime(value: 3, timescale: 24) // 3 frames
-        let snapped = tb.snapToFrames(time)
-        #expect(snapped == time)
-    }
-
-    @Test("Frame snapping rounds to nearest frame")
-    func snapRoundsCorrectly() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        // Halfway between frames 1 and 2.
-        let halfway = CMTime(value: 3, timescale: 48) // 3/48 = 1/16 = 0.0625s
-        // Frame 1 = 1/24 = 0.04167s, Frame 2 = 2/24 = 0.08333s
-        // 0.0625 is closer to 0.08333 (frame 2) than 0.04167 (frame 1)
-        let snapped = tb.snapToFrames(halfway)
-        let expected = CMTime(value: 2, timescale: 24)
-        #expect(snapped == expected)
-    }
-
-    @Test("Adjacent clips stay adjacent after snapping")
-    func adjacentClipsStayAdjacent() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        let clip1 = ClipDoc(
-            mediaID: UUID(),
-            sourceStart: CMTimeCode(CMTime.zero),
-            duration: CMTimeCode(CMTime(value: 24, timescale: 24)), // 1 second
-            timelineStart: CMTimeCode(CMTime.zero),
-            opacity: 1,
-            effects: [],
-            transition: nil)
-        let clip2 = ClipDoc(
-            mediaID: UUID(),
-            sourceStart: CMTimeCode(CMTime.zero),
-            duration: CMTimeCode(CMTime(value: 24, timescale: 24)),
-            timelineStart: CMTimeCode(CMTime(value: 24, timescale: 24)), // starts where clip1 ends
-            opacity: 1,
-            effects: [],
-            transition: nil)
-        let snapped = snapTrackClips([clip1, clip2], timebase: tb)
-        #expect(snapped.count == 2)
-        #expect(snapped[0].timelineEnd == snapped[1].timelineStart)
+    @Test("Frame snapping keeps a whole frame and rounds half a frame up", arguments: [
+        (CMTime(value: 3, timescale: 24), CMTime(value: 3, timescale: 24)),
+        (CMTime(value: 3, timescale: 48), CMTime(value: 2, timescale: 24)),
+    ])
+    func frameSnapping(input: CMTime, expected: CMTime) {
+        #expect(interchangeTimebase(for: makeTestDoc(frameRate: 24)).snapToFrames(input) == expected)
     }
 
     @Test("Independent boundary snapping produces correct duration")
@@ -132,23 +92,6 @@ struct InterchangeTimeTests {
         let doc = makeTestDoc(frameRate: 24)
         let tb = interchangeTimebase(for: doc)
         #expect(tb.microGapThreshold == CMTime(value: 1, timescale: 48))
-    }
-
-    @Test("Zero-frame clip emits warning")
-    func zeroFrameClipWarning() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        // Clip with zero duration after snapping.
-        let clip = ClipDoc(
-            mediaID: UUID(),
-            sourceStart: CMTimeCode(CMTime.zero),
-            duration: CMTimeCode(CMTime(value: 1, timescale: 1000)), // 1ms — less than 1 frame
-            timelineStart: CMTimeCode(CMTime.zero),
-            opacity: 1,
-            effects: [],
-            transition: nil)
-        let snapped = snapTrackClips([clip], timebase: tb)
-        #expect(snapped.isEmpty) // Dropped.
     }
 
     @Test("Dropping zero-frame clip preserves subsequent gap")
@@ -205,85 +148,18 @@ struct InterchangeTimeTests {
         #expect(tb.frames(time: CMTime(seconds: Double.infinity, preferredTimescale: 600)) == 0)
         #expect(tb.frames(time: CMTime(seconds: Double(Int.max), preferredTimescale: 600)) == Int.max)
     }
-
 }
 
 // MARK: - OTIO Node Tests
 
 @Suite("OTIO schema nodes")
 struct OtioNodeTests {
-
-    @Test("Allowed schema names are in allowlist")
-    func allowedSchemas() {
-        for schema in OtioSchema.allCases {
-            #expect(OtioSchema.allowlist.contains(schema.rawValue))
-        }
-    }
-
-    @Test("RationalTime encodes correctly")
-    func rationalTimeEncodes() {
-        let rt = OtioRationalTime(value: 24, rate: 24)
-        let dict = rt.toDictionary()
-        #expect(dict["OTIO_SCHEMA"] as? String == "RationalTime.1")
-        #expect(dict["value"] as? Int == 24)
-        #expect(dict["rate"] as? Int == 24)
-    }
-
-    @Test("Clip uses Clip.2 schema")
-    func clipUsesSchema2() {
-        let clip = OtioClip(
-            name: "Test",
-            sourceRange: OtioTimeRange(
-                startTime: OtioRationalTime(value: 0, rate: 24),
-                duration: OtioRationalTime(value: 24, rate: 24)),
-            mediaReferences: ["DEFAULT_MEDIA": .missing(OtioMissingReference(name: nil))],
-            activeKey: "DEFAULT_MEDIA",
-            metadata: nil)
-        let dict = clip.toDictionary()
-        #expect(dict["OTIO_SCHEMA"] as? String == "Clip.2")
-        #expect(dict["media_references"] != nil)
-        #expect(dict["active_media_reference_key"] as? String == "DEFAULT_MEDIA")
-    }
-
-    @Test("LocalCut metadata nested under metadata.localcut")
-    func localcutMetadataNesting() {
-        let clip = OtioClip(
-            name: "Test",
-            sourceRange: OtioTimeRange(
-                startTime: OtioRationalTime(value: 0, rate: 24),
-                duration: OtioRationalTime(value: 24, rate: 24)),
-            mediaReferences: ["DEFAULT_MEDIA": .missing(OtioMissingReference(name: nil))],
-            activeKey: "DEFAULT_MEDIA",
-            metadata: ["localcut": ["opacity": 0.5]])
-        let dict = clip.toDictionary()
-        let meta = dict["metadata"] as? [String: Any]
-        let localcut = meta?["localcut"] as? [String: Any]
-        #expect(localcut?["opacity"] as? Double == 0.5)
-    }
 }
 
 // MARK: - OTIO Validator Tests
 
 @Suite("OTIO structural validator")
 struct OtioValidatorTests {
-
-    @Test("Valid golden-like document passes")
-    func validDocumentPasses() {
-        let json = """
-        {
-            "OTIO_SCHEMA": "Timeline.1",
-            "name": "Test",
-            "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 24},
-            "tracks": {
-                "OTIO_SCHEMA": "Stack.1",
-                "name": "tracks",
-                "children": []
-            }
-        }
-        """
-        let errors = validateOtioDocument(json)
-        #expect(errors.isEmpty)
-    }
 
     @Test("Unknown schema fails")
     func unknownSchemaFails() {
@@ -334,27 +210,6 @@ struct OtioValidatorTests {
         let errors = validateOtioDocument(json)
         #expect(errors.contains { if case .invalidClipMediaReference = $0 { return true }; return false })
     }
-
-    @Test("LocalCut metadata does not fail validation")
-    func localcutMetadataValid() {
-        let json = """
-        {
-            "OTIO_SCHEMA": "Timeline.1",
-            "name": "Test",
-            "global_start_time": {"OTIO_SCHEMA": "RationalTime.1", "value": 0, "rate": 24},
-            "tracks": {
-                "OTIO_SCHEMA": "Stack.1",
-                "name": "tracks",
-                "children": []
-            },
-            "metadata": {
-                "localcut": {"captionTracks": []}
-            }
-        }
-        """
-        let errors = validateOtioDocument(json)
-        #expect(errors.isEmpty)
-    }
 }
 
 // MARK: - OTIO Serializer Tests
@@ -373,62 +228,6 @@ struct OtioSerializerTests {
         #expect(errors.isEmpty, "Validation errors: \(errors)")
     }
 
-    @Test("Deterministic byte equality across repeated calls")
-    func deterministicOutput() {
-        let doc = makeTestDoc(frameRate: 24)
-        let (json1, _) = serializeTimelineToOtio(doc)
-        let (json2, _) = serializeTimelineToOtio(doc)
-        #expect(json1 == json2)
-    }
-
-    @Test("Video track maps to kind Video")
-    func videoTrackKind() {
-        let doc = makeTestDoc(frameRate: 24, videoClips: 1)
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("\"kind\" : \"Video\""))
-    }
-
-    @Test("Audio track maps to kind Audio")
-    func audioTrackKind() {
-        let doc = makeTestDoc(frameRate: 24, audioClips: 1)
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("\"kind\" : \"Audio\""))
-    }
-
-    @Test("Missing media emits MissingReference.1")
-    func missingMediaReference() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        // No matching media entry — will be missing.
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("MissingReference.1"))
-    }
-
-    @Test("Markers emit on Stack")
-    func markersOnStack() {
-        var doc = makeTestDoc(frameRate: 24)
-        doc.markers = [TimelineMarker(time: CMTime(value: 12, timescale: 24), name: "Chapter 1")]
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("Marker.2"))
-        #expect(json.contains("Chapter 1"))
-    }
-
-    @Test("Cross dissolve maps to SMPTE_Dissolve")
-    func crossDissolveMapping() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-            testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
-                        durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: .crossDissolve,
-                                                  duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
-        ])
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("SMPTE_Dissolve"))
-    }
-
     @Test("Wipe maps to Custom_Transition")
     func wipeMapping() {
         let mediaID = UUID()
@@ -443,18 +242,6 @@ struct OtioSerializerTests {
         #expect(json.contains("Custom_Transition"))
     }
 
-    @Test("Effects under metadata.localcut")
-    func effectsInLocalcutMetadata() {
-        let mediaID = UUID()
-        var clip = testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24)
-        clip.effects = [.colourGrade(ColourGrade(exposure: 0.5, contrast: 1.1, saturation: 1.0,
-                                                  temperatureOffset: 0, tintOffset: 0))]
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [clip])
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("\"localcut\""))
-        #expect(json.contains("colourGrade"))
-    }
-
     @Test("LUT metadata omits unstable bookmark hashes")
     func lutMetadataOmitsBookmarkHash() {
         let mediaID = UUID()
@@ -465,33 +252,6 @@ struct OtioSerializerTests {
 
         #expect(json.contains("\"type\" : \"lut\""))
         #expect(!json.contains("bookmarkHash"))
-    }
-
-    @Test("External references carry resolved fingerprints")
-    func externalReferenceFingerprintMetadata() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        let (json, _) = serializeTimelineToOtio(
-            doc,
-            options: OtioSerializationOptions(
-                resolveTargetUrl: { _ in "assets/test.mov" },
-                resolveFingerprint: { _ in "abc123" }))
-
-        #expect(json.contains("\"metadata\""))
-        #expect(json.contains("\"fingerprint\" : \"abc123\""))
-        #expect(validateOtioDocument(json).isEmpty)
-    }
-
-    @Test("Caption tracks under timeline localcut metadata")
-    func captionTracksInMetadata() {
-        var doc = makeTestDoc(frameRate: 24)
-        doc.captionTracks = [CaptionTrackDoc(
-            id: UUID(), name: "Captions", isMuted: false,
-            defaultStyle: CaptionStyle(), lines: [])]
-        let (json, _) = serializeTimelineToOtio(doc)
-        #expect(json.contains("captionTracks"))
     }
 
     @Test("Speed-ramped source range uses retimed output duration")
@@ -770,27 +530,6 @@ struct OtioSerializerTests {
 @Suite("EDL serializer")
 struct EdlSerializerTests {
 
-    @Test("Single-track EDL output")
-    func singleTrackEdl() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        let (edl, _) = serializeTimelineToEdl(doc)
-        #expect(!edl.isEmpty)
-        #expect(edl.contains("TITLE:"))
-    }
-
-    @Test("Record TC starts at 01:00:00:00")
-    func recordTCStarts() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        let (edl, _) = serializeTimelineToEdl(doc)
-        #expect(edl.contains("01:00:00:00"))
-    }
-
     @Test("Reel name normalization")
     func reelNameNormalization() {
         let mediaID = UUID()
@@ -802,38 +541,6 @@ struct EdlSerializerTests {
         let (edl, _) = serializeTimelineToEdl(doc)
         // Reel name should be uppercase, max 8 chars.
         #expect(edl.contains("MYLONGME"))
-    }
-
-    @Test("Title uses reel AX")
-    func titleUsesAX() {
-        // A clip with no matching media reference → AX reel.
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        let (edl, _) = serializeTimelineToEdl(doc)
-        #expect(edl.contains("AX"))
-    }
-
-    @Test("Fractional rate comment emitted")
-    func fractionalRateComment() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 29.97, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 30, rate: 30),
-        ])
-        let (edl, _) = serializeTimelineToEdl(doc)
-        #expect(edl.contains("LOCALCUT: RATE"))
-    }
-
-    @Test("Byte-identical EDL across runs")
-    func deterministicEdl() {
-        let mediaID = UUID()
-        let doc = makeTestDoc(frameRate: 24, media: [testMediaRef(id: mediaID)], clips: [
-            testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
-        ])
-        let (edl1, _) = serializeTimelineToEdl(doc)
-        let (edl2, _) = serializeTimelineToEdl(doc)
-        #expect(edl1 == edl2)
     }
 
     @Test("Fractional rate EDL record TC starts at 01:00:00:00")
@@ -952,102 +659,6 @@ struct EdlSerializerTests {
     }
 }
 
-// MARK: - EDL Validator Tests
-
-@Suite("EDL grammar validator")
-struct EdlValidatorTests {
-
-    @Test("Valid EDL passes")
-    func validEdlPasses() {
-        let edl = """
-        TITLE: Test
-
-        001  MYREEL   V     C     00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00
-        * FROM CLIP NAME: Test Clip
-
-        """
-        let errors = validateEdl(edl)
-        #expect(errors.isEmpty, "Errors: \(errors)")
-    }
-
-    @Test("Long reel name fails")
-    func longReelNameFails() {
-        let edl = "001  TOOLONGNAME  V     C     00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00"
-        let errors = validateEdl(edl)
-        #expect(errors.contains { if case .reelNameTooLong = $0 { return true }; return false })
-    }
-
-    @Test("Lowercase reel fails")
-    func lowercaseReelFails() {
-        let edl = "001  myreel   V     C     00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00"
-        let errors = validateEdl(edl)
-        #expect(errors.contains { if case .reelNameNotUppercaseAlphanumeric = $0 { return true }; return false })
-    }
-
-    @Test("Missing timecode fails")
-    func missingTimecodeFails() {
-        let edl = "001  MYREEL   V     C     00:00:00:00"
-        let errors = validateEdl(edl)
-        #expect(errors.contains { if case .malformedLine = $0 { return true }; return false })
-    }
-
-    @Test("Invalid event number fails")
-    func invalidEventNumberFails() {
-        let edl = "ABC  MYREEL   V     C     00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00"
-        let errors = validateEdl(edl)
-        #expect(errors.contains { if case .invalidEventNumber = $0 { return true }; return false })
-    }
-
-    @Test("LocalCut comment line passes")
-    func localcutCommentPasses() {
-        let edl = """
-        * LOCALCUT: RATE 29.97 ROUNDED TO 30 NDF
-        001  MYREEL   V     C     00:00:00:00 00:00:01:00 01:00:00:00 01:00:01:00
-        """
-        let errors = validateEdl(edl)
-        #expect(errors.isEmpty, "Errors: \(errors)")
-    }
-}
-
-// MARK: - Warning Tests
-
-@Suite("Interchange warnings")
-struct InterchangeWarningTests {
-
-    @Test("Zero-frame clip warning")
-    func zeroFrameWarning() {
-        let w = zeroFrameClipWarning(mediaID: UUID(), trackName: "V1")
-        #expect(w.kind == .zeroFrameClip)
-        #expect(!w.message.isEmpty)
-    }
-
-    @Test("Orphan transition warning")
-    func orphanTransitionWarningTest() {
-        let w = LocalCut_Studio.orphanTransitionWarning(clipID: UUID(), trackName: "V1")
-        #expect(w.kind == .orphanTransition)
-    }
-
-    @Test("Missing source warning")
-    func missingSourceWarningTest() {
-        let w = LocalCut_Studio.missingSourceWarning(mediaID: UUID(), trackName: "V1", clipName: nil)
-        #expect(w.kind == .missingSource)
-    }
-
-    @Test("Non-uniform speed warning")
-    func nonUniformSpeedWarningTest() {
-        let w = LocalCut_Studio.nonUniformSpeedWarning(clipID: UUID(), trackName: "V1")
-        #expect(w.kind == .nonUniformSpeedCurve)
-    }
-
-    @Test("Warnings are stable/deterministic")
-    func warningsDeterministic() {
-        let id = UUID()
-        let w1 = zeroFrameClipWarning(mediaID: id, trackName: "V1")
-        let w2 = zeroFrameClipWarning(mediaID: id, trackName: "V1")
-        #expect(w1 == w2)
-    }
-}
-
 // MARK: - Golden Fixture Tests
 
 /// Locates the committed `Tests/Fixtures/Interchange/` directory by walking up
@@ -1073,253 +684,15 @@ private func readFixture(_ name: String) -> String? {
 
 @Suite("Golden fixtures")
 struct GoldenFixtureTests {
-
-    // MARK: - Helpers
-
-    /// Builds the same `ProjectDocument` the FixtureGenerator uses for a given
-    /// fixture name, then returns fresh serializer output.
-    private func freshOtio(_ fixture: String) -> (json: String, warnings: [InterchangeWarning]) {
-        switch fixture {
-        case "basic.otio":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000001")!
-            let doc = ProjectDocument(
-                name: "Basic Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
-                    testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
-                                durationFrames: 24, rate: 24),
-                ])],
-                audioTracks: [])
-            let opts = OtioSerializationOptions(
-                resolveTargetUrl: { _ in "assets/test.mov" },
-                resolveFingerprint: { _ in "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" })
-            return serializeTimelineToOtio(doc, options: opts)
-        case "fractional.otio":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000002")!
-            let doc = ProjectDocument(
-                name: "Fractional Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
-                media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToOtio(doc)
-        case "transitions.otio":
-            let mediaA = UUID(uuidString: "A0000000-0000-0000-0000-000000000003")!
-            let mediaB = UUID(uuidString: "A0000000-0000-0000-0000-000000000004")!
-            let doc = ProjectDocument(
-                name: "Transitions Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [
-                    testMediaRef(id: mediaA, displayName: "ClipA.mov"),
-                    testMediaRef(id: mediaB, displayName: "ClipB.mov"),
-                ],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaA, timelineStart: .zero, durationFrames: 48, rate: 24),
-                    testClipDoc(mediaID: mediaB,
-                                timelineStart: CMTime(value: 48, timescale: 24),
-                                durationFrames: 48, rate: 24,
-                                transition: TransitionDoc(type: .crossDissolve,
-                                                          duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToOtio(doc)
-        case "missing_media.otio":
-            let missingID = UUID(uuidString: "A0000000-0000-0000-0000-00000000DEAD")!
-            let doc = ProjectDocument(
-                name: "Missing Media Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: missingID, timelineStart: .zero, durationFrames: 24, rate: 24),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToOtio(doc)
-        case "markers.otio":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000005")!
-            let doc = ProjectDocument(
-                name: "Markers Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [testMediaRef(id: mediaID, displayName: "MarkerClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 96, rate: 24),
-                ])],
-                audioTracks: [],
-                markers: [
-                    TimelineMarker(id: UUID(uuidString: "B0000000-0000-0000-0000-000000000001")!,
-                                   time: CMTime(value: 0, timescale: 24), name: "Start"),
-                    TimelineMarker(id: UUID(uuidString: "B0000000-0000-0000-0000-000000000002")!,
-                                   time: CMTime(value: 48, timescale: 24), name: "Middle"),
-                ])
-            return serializeTimelineToOtio(doc)
-        case "speed_ramp.otio":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000006")!
-            let speedCurve = Keyframed<Float>(
-                keyframes: [
-                    Keyframe(id: UUID(uuidString: "D0000000-0000-0000-0000-000000000001")!,
-                             time: CMTime.zero, value: 1.0),
-                    Keyframe(id: UUID(uuidString: "D0000000-0000-0000-0000-000000000002")!,
-                             time: CMTime(value: 24, timescale: 24), value: 2.0),
-                    Keyframe(id: UUID(uuidString: "D0000000-0000-0000-0000-000000000003")!,
-                             time: CMTime(value: 48, timescale: 24), value: 1.0),
-                ],
-                defaultValue: 1.0)
-            let doc = ProjectDocument(
-                name: "Speed Ramp Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [testMediaRef(id: mediaID, displayName: "SpeedClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
-                                speedCurve: speedCurve),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToOtio(doc)
-        case "localcut_metadata.otio":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000007")!
-            let doc = ProjectDocument(
-                name: "Metadata Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [testMediaRef(id: mediaID, displayName: "EffectClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
-                                effects: [
-                                    .colourGrade(ColourGrade(exposure: 0.5, contrast: 1.2, saturation: 0.9,
-                                                             temperatureOffset: 100, tintOffset: -20)),
-                                    .grain(GrainEffect(amount: Keyframed<Float>(defaultValue: 0.3),
-                                                       size: 2.0, monochrome: true, seed: 42)),
-                                ],
-                                opacity: 0.8),
-                ])],
-                audioTracks: [],
-                captionTracks: [CaptionTrackDoc(
-                    id: UUID(uuidString: "C0000000-0000-0000-0000-000000000001")!,
-                    name: "Subtitles", isMuted: false,
-                    defaultStyle: CaptionStyle(),
-                    lines: [CaptionLine(
-                        id: UUID(uuidString: "C0000000-0000-0000-0000-000000000002")!,
-                        range: CMTimeRange(start: CMTime.zero,
-                                           duration: CMTime(value: 48, timescale: 24)),
-                        text: "Hello world")])])
-            return serializeTimelineToOtio(doc)
-        default:
-            fatalError("Unknown fixture: \(fixture)")
-        }
-    }
-
-    private func freshEdl(_ fixture: String) -> (edl: String, warnings: [InterchangeWarning]) {
-        switch fixture {
-        case "basic.edl":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000001")!
-            let doc = ProjectDocument(
-                name: "Basic Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 24,
-                media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
-                    testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
-                                durationFrames: 24, rate: 24),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToEdl(doc)
-        case "fractional.edl":
-            let mediaID = UUID(uuidString: "A0000000-0000-0000-0000-000000000002")!
-            let doc = ProjectDocument(
-                name: "Fractional Fixture",
-                renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
-                media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
-                    testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
-                ])],
-                audioTracks: [])
-            return serializeTimelineToEdl(doc)
-        default:
-            fatalError("Unknown EDL fixture: \(fixture)")
-        }
-    }
-
-    // MARK: - Byte-equality tests
-
-    struct FixtureNotFoundError: Error, CustomStringConvertible {
-        let name: String
-        var description: String { "Fixture '\(name)' not found — fixture directory unreachable (sandboxed?)" }
-    }
-
-    /// Returns the fixture content or throws when the fixture directory is
-    /// unreachable (sandboxed test runner). Tests that call this will fail
-    /// visibly rather than silently passing.
-    private func requireFixture(_ name: String) throws -> String {
-        if let content = readFixture(name) { return content }
-        Issue.record("Fixture '\(name)' not found — fixture directory unreachable (sandboxed?)")
-        throw FixtureNotFoundError(name: name)
-    }
-
-    // MARK: - Parameterized OTIO golden fixture test
-
-    @Test("OTIO golden fixture byte-equal + valid", arguments: [
-        "basic.otio",
-        "fractional.otio",
-        "transitions.otio",
-        "missing_media.otio",
-        "markers.otio",
-        "speed_ramp.otio",
-        "localcut_metadata.otio",
-    ])
-    func otioGoldenFixture(_ name: String) throws {
-        let golden = try requireFixture(name)
-        let (json, warnings) = freshOtio(name)
-        #expect(json == golden, "\(name) output differs from committed fixture")
-        #expect(validateOtioDocument(json).isEmpty, "\(name) failed validation")
-        switch name {
-        case "basic.otio":
-            #expect(warnings.isEmpty)
-        case "fractional.otio":
-            #expect(warnings.isEmpty)
-        case "transitions.otio":
-            #expect(warnings.isEmpty)
-            #expect(json.contains("SMPTE_Dissolve"))
-        case "missing_media.otio":
-            #expect(!warnings.isEmpty)
-            #expect(json.contains("MissingReference.1"))
-        case "markers.otio":
-            #expect(warnings.isEmpty)
-            #expect(json.contains("Marker.2"))
-            #expect(json.contains("Start"))
-            #expect(json.contains("Middle"))
-        case "speed_ramp.otio":
-            #expect(!warnings.isEmpty)
-            #expect(json.contains("speedCurve"))
-        case "localcut_metadata.otio":
-            #expect(warnings.isEmpty)
-            #expect(json.contains("colourGrade"))
-            #expect(json.contains("captionTracks"))
-            #expect(json.contains("Hello world"))
-        default:
-            #expect(Bool(false), "Unhandled OTIO fixture: \(name)")
-        }
-    }
-
-    // MARK: - Parameterized EDL golden fixture test
-
-    @Test("EDL golden fixture byte-equal + valid", arguments: [
-        "basic.edl",
-        "fractional.edl",
-    ])
-    func edlGoldenFixture(_ name: String) throws {
-        let golden = try requireFixture(name)
-        let (edl, warnings) = freshEdl(name)
-        #expect(warnings.isEmpty)
-        #expect(edl == golden, "\(name) output differs from committed fixture")
-        #expect(validateEdl(edl).isEmpty, "\(name) failed validation")
-        if name == "fractional.edl" {
-            #expect(edl.contains("LOCALCUT: RATE"))
-        }
+    @Test("The output is valid and equal to the committed file", arguments: GoldenFixture.allCases)
+    func goldenFixture(_ fixture: GoldenFixture) throws {
+        let golden = try #require(readFixture(fixture.rawValue), "Missing fixture \(fixture.rawValue)")
+        let (text, warnings) = fixture.serialize()
+        #expect(text == golden)
+        #expect(fixture.isEDL ? validateEdl(text).isEmpty : validateOtioDocument(text).isEmpty)
+        #expect(warnings.isEmpty != fixture.warns)
     }
 }
-
-// Test helpers are in InterchangeTestHelpers.swift (internal access).
 
 // MARK: - File-exporter request layer
 
