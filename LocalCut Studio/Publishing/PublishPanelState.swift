@@ -21,7 +21,6 @@ final class PublishPanelState {
     var bearerToken: String = ""
     var rememberToken: Bool = false
 
-    var selectedCodec: PublishCodec = .h264Baseline
     var videoBitrate: Int = 6_000
     var audioBitrate: Int = 128
     var keyframeInterval: Int = 2
@@ -48,16 +47,6 @@ final class PublishPanelState {
     }
 
     var endpointRequiresToken: Bool { endpointType.requiresToken }
-    var availableCodecs: [PublishCodec] {
-        PublishCodec.allCases.filter { codec in
-            switch codec {
-            case .h264Baseline:
-                true
-            case .av1:
-                PublishCodecProber.isAV1Available(for: endpointType)
-            }
-        }
-    }
     private var canAttemptStartFromCurrentState: Bool {
         switch publishState {
         case .idle, .failed, .ended:
@@ -90,7 +79,6 @@ final class PublishPanelState {
             ? (model.publishing.settings.tokenForCurrentEndpoint() ?? "")
             : ""
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
-        normalizeCodecForEndpoint()
     }
 
     func endpointTypeDidChange(from oldType: PublishEndpointType, model: EditorModel) {
@@ -98,7 +86,6 @@ final class PublishPanelState {
             endpointURL = endpointType.defaultEndpointURL
         }
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
-        normalizeCodecForEndpoint()
         if endpointRequiresToken {
             model.publishing.settings.endpointType = endpointType
             model.publishing.settings.endpointURL = endpointURL
@@ -112,13 +99,11 @@ final class PublishPanelState {
 
     func startPublish(model: EditorModel) {
         guard canStart else { return }
-        normalizeCodecForEndpoint()
         isStarting = true
         publishState = .connecting
         statusMessage = "Connecting to \(endpointType.displayName)…"
 
         let config = PublishConfig(
-            videoCodec: selectedCodec == .h264Baseline ? "H264" : "AV1",
             videoBitrate: UInt(videoBitrate * 1_000),
             keyframeInterval: Double(keyframeInterval),
             audioStereo: true,
@@ -260,15 +245,8 @@ final class PublishPanelState {
     }
 
     private func applyProfile(_ profile: PublishProfile) {
-        selectedCodec = profile.codec
         videoBitrate = profile.videoBitrate / 1_000
         audioBitrate = profile.audioBitrate / 1_000
         keyframeInterval = profile.keyframeInterval
-    }
-
-    private func normalizeCodecForEndpoint() {
-        if !availableCodecs.contains(selectedCodec) {
-            selectedCodec = .h264Baseline
-        }
     }
 }
