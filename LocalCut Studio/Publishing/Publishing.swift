@@ -23,38 +23,56 @@ enum WhipPublishStartError: LocalizedError, Sendable {
     }
 }
 
-extension EditorModel {
+/// Streams the live program output to a WHIP endpoint, one session at a time.
+@Observable
+@MainActor
+final class Publishing {
+    @ObservationIgnored private unowned let editor: EditorModel
+    /// Endpoint, token and codec, kept between sessions.
+    let settings = PublishSettings()
+
+    var session: WhipSession?
+    // The session does not own its taps, so they are kept here while it runs.
+    @ObservationIgnored private(set) var videoTap: VideoPublishTap?
+    @ObservationIgnored private(set) var audioBridge: AudioPublishBridge?
+    @ObservationIgnored private(set) var programFrameSinkID: UUID?
+
+    init(editor: EditorModel) {
+        self.editor = editor
+    }
+
     /// Starts publishing the live program output. `session` replaces the real
     /// WHIP session in tests.
-    func startWhipPublish(config: PublishConfig, session: WhipSession? = nil) async throws {
+    func start(config: PublishConfig, session newSession: WhipSession? = nil) async throws {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
         // A session that failed after it went live no longer publishes, so it
         // must not block the next attempt.
-        if let whipSession, case .failed = await whipSession.state {
-            await releaseWhipPublish(of: whipSession)
+        if let session, case .failed = await session.state {
+            await release(session)
         }
-        guard whipSession == nil else {
+        guard session == nil else {
             throw WhipPublishStartError.alreadyPublishing
         }
-        guard let endpointURL = URL(string: publishSettings.endpointURL) else {
+        guard let endpointURL = URL(string: settings.endpointURL) else {
             throw WhipPublishStartError.invalidEndpoint
         }
-        guard let programSession else {
+        guard let programSession = editor.programSession else {
             throw WhipPublishStartError.programOutputUnavailable
         }
-        let token = publishSettings.tokenForCurrentEndpoint()
-        audioBus.prepareLive()
-        guard audioBus.isLiveRunning else {
+        let token = settings.tokenForCurrentEndpoint()
+        editor.audioBus.prepareLive()
+        guard editor.audioBus.isLiveRunning else {
             throw WhipPublishStartError.audioUnavailable(
-                audioBus.lastStartError ?? "The audio device is unavailable.")
+                editor.audioBus.lastStartError ?? "The audio device is unavailable.")
         }
 
-        let session = session ?? WhipSession(budget: encoderBudget, config: config)
+        let session = newSession ?? WhipSession(budget: editor.encoderBudget, config: config)
         let videoTap = VideoPublishTap()
         let audioBridge = AudioPublishBridge()
-        whipSession = session
-        // Store taps so they stay alive for the session lifetime.
-        publishVideoTap = videoTap
-        publishAudioBridge = audioBridge
+        self.session = session
+        self.videoTap = videoTap
+        self.audioBridge = audioBridge
 
         await audioBridge.start(
             sampleRate: AudioMasterBus.canonicalFormat.sampleRate,
@@ -62,13 +80,13 @@ extension EditorModel {
         let sinkID = await programSession.addFrameSink { [weak videoTap] buffer in
             videoTap?.capturePixelBuffer(buffer)
         }
-        guard whipSession === session else {
+        guard self.session === session else {
             // Stopped before it connected.
             await programSession.removeFrameSink(id: sinkID)
             throw CancellationError()
         }
-        publishProgramFrameSinkID = sinkID
-        audioBus.setPublishSampleSink { [weak audioBridge] samples in
+        programFrameSinkID = sinkID
+        editor.audioBus.setPublishSampleSink { [weak audioBridge] samples in
             audioBridge?.pushSamples(samples)
         }
 
@@ -81,31 +99,35 @@ extension EditorModel {
                 audioBridge: audioBridge
             )
         } catch {
-            await releaseWhipPublish(of: session)
+            await release(session)
             throw error
         }
     }
 
-    func stopWhipPublish() async {
-        guard let session = whipSession else { return }
+    func stop() async {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
+        guard let session else { return }
         await session.stop()
-        await releaseWhipPublish(of: session)
+        await release(session)
     }
 
     /// Detaches the taps of a session that no longer publishes. Does nothing if
     /// another session has started since.
-    func releaseWhipPublish(of session: WhipSession) async {
-        guard whipSession === session else { return }
-        let sinkID = publishProgramFrameSinkID
-        let audioBridge = publishAudioBridge
-        audioBus.setPublishSampleSink(nil)
-        whipSession = nil
-        publishVideoTap = nil
-        publishAudioBridge = nil
-        publishProgramFrameSinkID = nil
+    func release(_ session: WhipSession) async {
+        guard self.session === session else { return }
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
+        let sinkID = programFrameSinkID
+        let audioBridge = audioBridge
+        editor.audioBus.setPublishSampleSink(nil)
+        self.session = nil
+        videoTap = nil
+        self.audioBridge = nil
+        programFrameSinkID = nil
         await audioBridge?.stop()
         if let sinkID {
-            await programSession?.removeFrameSink(id: sinkID)
+            await editor.programSession?.removeFrameSink(id: sinkID)
         }
     }
 }

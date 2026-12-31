@@ -95,13 +95,13 @@ struct TutorialFinishingInspectorView: View {
 
                 HStack {
                     Button("Detect Silences") {
-                        model.runSilenceDetection(parameters: silenceParams)
+                        model.silence.detect(parameters: silenceParams)
                     }
-                    .disabled(!model.canRunSilenceDetection)
+                    .disabled(!model.silence.canDetect)
                     .help("Analyse audio tracks for silent passages based on the thresholds above")
 
-                    if model.hasSilenceProposals {
-                        Button("Review (\(model.silenceProposals.count))") {
+                    if model.silence.hasProposals {
+                        Button("Review (\(model.silence.proposals.count))") {
                             showSilenceReview = true
                         }
                     }

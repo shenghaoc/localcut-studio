@@ -242,12 +242,12 @@ struct DocumentCommands: Commands {
             Button("Split at Playhead") { model.splitSelectedClipAtPlayhead() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.selectedClipID == nil)
-            Button("Analyse Beats for Selection") { model.analyzeBeatsForSelection() }
-                .disabled(!model.canAnalyzeBeatsForSelection)
-            Button("Cut Selected Clip at Beats") { model.cutSelectedClipAtBeats() }
-                .disabled(!model.canCutSelectedClipAtBeats)
-            Button("Align Selected Clip to Beat") { model.alignSelectedClipToBeat() }
-                .disabled(!model.canAlignSelectedClipToBeat)
+            Button("Analyse Beats for Selection") { model.beats.analyzeSelection() }
+                .disabled(!model.beats.canAnalyzeSelection)
+            Button("Cut Selected Clip at Beats") { model.beats.cutSelectedClip() }
+                .disabled(!model.beats.canCutSelectedClip)
+            Button("Align Selected Clip to Beat") { model.beats.alignSelectedClip() }
+                .disabled(!model.beats.canAlignSelectedClip)
             Button("Add Transition at Selected Cut") { model.addTransitionToSelectedClip() }
                 .keyboardShortcut("t", modifiers: .command)
                 .disabled(!model.canAddTransitionAtSelection)
@@ -304,6 +304,7 @@ struct EditorView: View {
 
     var body: some View {
         @Bindable var recorder = model.recorder
+        @Bindable var autoCaptions = model.autoCaptions
         VSplitView {
             HSplitView {
                 MediaBinView(model: model)
@@ -346,7 +347,7 @@ struct EditorView: View {
             editorRegistry.markUnavailable(model)
             model.teardownAudioMetering()
             // The model outlives the window, which held the progress and Cancel.
-            model.resetAutoCaptions()
+            model.autoCaptions.reset()
         }
         .focusedSceneValue(\.localCutInspectorVisibility, $inspectorVisible)
         .focusedSceneValue(\.localCutInterchangeExport, InterchangeExportAction { kind in
@@ -379,7 +380,7 @@ struct EditorView: View {
         .sheet(isPresented: $recorder.isPresented) {
             RecorderSetupView(model: model)
         }
-        .sheet(isPresented: $model.isAutoCaptionReviewPresented) {
+        .sheet(isPresented: $autoCaptions.isReviewPresented) {
             AutoCaptionReviewView(model: model)
         }
         .overlay {

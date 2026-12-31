@@ -81,13 +81,13 @@ final class PublishPanelState {
     func loadSettings(from model: EditorModel) {
         guard !hasLoadedSettings else { return }
         hasLoadedSettings = true
-        endpointType = model.publishSettings.endpointType
-        endpointURL = model.publishSettings.endpointURL.isEmpty
+        endpointType = model.publishing.settings.endpointType
+        endpointURL = model.publishing.settings.endpointURL.isEmpty
             ? endpointType.defaultEndpointURL
-            : model.publishSettings.endpointURL
-        rememberToken = model.publishSettings.rememberToken
+            : model.publishing.settings.endpointURL
+        rememberToken = model.publishing.settings.rememberToken
         bearerToken = endpointRequiresToken
-            ? (model.publishSettings.tokenForCurrentEndpoint() ?? "")
+            ? (model.publishing.settings.tokenForCurrentEndpoint() ?? "")
             : ""
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
         normalizeCodecForEndpoint()
@@ -100,10 +100,10 @@ final class PublishPanelState {
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
         normalizeCodecForEndpoint()
         if endpointRequiresToken {
-            model.publishSettings.endpointType = endpointType
-            model.publishSettings.endpointURL = endpointURL
-            rememberToken = model.publishSettings.rememberToken
-            bearerToken = model.publishSettings.tokenForCurrentEndpoint() ?? ""
+            model.publishing.settings.endpointType = endpointType
+            model.publishing.settings.endpointURL = endpointURL
+            rememberToken = model.publishing.settings.rememberToken
+            bearerToken = model.publishing.settings.tokenForCurrentEndpoint() ?? ""
         } else {
             bearerToken = ""
             rememberToken = false
@@ -125,22 +125,22 @@ final class PublishPanelState {
             audioBitrate: UInt(audioBitrate * 1_000)
         )
 
-        model.publishSettings.endpointURL = endpointURL
-        model.publishSettings.endpointType = endpointType
+        model.publishing.settings.endpointURL = endpointURL
+        model.publishing.settings.endpointType = endpointType
 
         if endpointRequiresToken {
-            model.publishSettings.bearerToken = bearerToken.isEmpty ? nil : bearerToken
-            model.publishSettings.rememberToken = rememberToken
+            model.publishing.settings.bearerToken = bearerToken.isEmpty ? nil : bearerToken
+            model.publishing.settings.rememberToken = rememberToken
         } else {
-            model.publishSettings.bearerToken = nil
-            model.publishSettings.rememberToken = false
+            model.publishing.settings.bearerToken = nil
+            model.publishing.settings.rememberToken = false
         }
 
         Task { [weak self] in
             defer { self?.isStarting = false }
             guard let self else { return }
             do {
-                try await model.startWhipPublish(config: config)
+                try await model.publishing.start(config: config)
                 // Observe session state changes instead of assuming Live.
                 observeSessionState(model: model)
                 startStatsPolling(model: model)
@@ -158,13 +158,13 @@ final class PublishPanelState {
     private func observeSessionState(model: EditorModel) {
         stateObservationTask?.cancel()
         stateObservationTask = Task { [weak self, weak model] in
-            guard let model, let session = model.whipSession else { return }
+            guard let model, let session = model.publishing.session else { return }
             for await state in await session.stateStream {
                 guard !Task.isCancelled else { break }
                 if case .failed = state {
                     // The session cleaned up after itself; release the model's
                     // taps too, so that Start works again.
-                    await model.releaseWhipPublish(of: session)
+                    await model.publishing.release(session)
                 }
                 await MainActor.run {
                     switch state {
@@ -204,7 +204,7 @@ final class PublishPanelState {
             guard let model else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let session = model.whipSession else { break }
+                guard !Task.isCancelled, let session = model.publishing.session else { break }
                 let sessionStats = await session.stats
                 await MainActor.run {
                     self?.stats = PublishStatsDisplay(
@@ -227,7 +227,7 @@ final class PublishPanelState {
         statusMessage = "Stopping…"
         Task { [weak self] in
             defer { self?.isStopping = false }
-            await model.stopWhipPublish()
+            await model.publishing.stop()
             self?.publishState = .idle
             self?.statusMessage = "Publish ended."
             self?.stats = nil

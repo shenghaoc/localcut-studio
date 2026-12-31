@@ -3,14 +3,22 @@ import AVFoundation
 import LocalCutCore
 import LocalCutPlatform
 
-// MARK: - Audio master bus editing (P16)
-//
-// Mutators that route through the existing `performUndoable` /
-// `performCoalescedUndoable` machinery so master-bus edits join the same undo
-// stack as every other project mutation. The runtime engine (`audioBus`) lives
-// on `EditorModel`; the persistent parameters live on `Project`.
+/// Edits of the project's audio settings, and the loudness measurement.
+@MainActor
+final class AudioEditing {
+    private unowned let editor: EditorModel
+    private var loudnessTask: Task<Void, Never>?
+    /// Advanced by every edit and document change, so a measurement of an older
+    /// state is dropped instead of writing its gain into the current project.
+    private var measurementToken = 0
 
-extension EditorModel {
+    init(editor: EditorModel) {
+        self.editor = editor
+    }
+
+    isolated deinit {
+        loudnessTask?.cancel()
+    }
 
     /// Sets the project's master gain. Slider-drag callers pass `coalesced: true`
     /// so a gesture folds into one undo step labelled "Adjust Master Gain";
@@ -18,15 +26,15 @@ extension EditorModel {
     func setMasterGain(_ linear: Float, coalesced: Bool = false) {
         let clamped = max(0, min(2, linear))
         if coalesced {
-            performCoalescedUndoable("Adjust Master Gain",
+            editor.performCoalescedUndoable("Adjust Master Gain",
                                      target: AnyHashable("audio.master.gain"),
                                      rebuild: .debounced) {
-                project.masterGain = clamped
+                editor.project.masterGain = clamped
             }
         } else {
-            performUndoable("Adjust Master Gain") {
-                project.masterGain = clamped
-                scheduleRebuild()
+            editor.performUndoable("Adjust Master Gain") {
+                editor.project.masterGain = clamped
+                editor.scheduleRebuild()
             }
         }
     }
@@ -37,24 +45,24 @@ extension EditorModel {
         clamped.clamp()
         let target = AnyHashable("audio.trackInput.\(clamped.id.uuidString)")
         if coalesced {
-            performCoalescedUndoable("Adjust Track Audio",
+            editor.performCoalescedUndoable("Adjust Track Audio",
                                      target: target,
                                      rebuild: .debounced) {
                 applyTrackInput(clamped)
             }
         } else {
-            performUndoable("Adjust Track Audio") {
+            editor.performUndoable("Adjust Track Audio") {
                 applyTrackInput(clamped)
-                scheduleRebuild()
+                editor.scheduleRebuild()
             }
         }
     }
 
     private func applyTrackInput(_ input: TrackInput) {
-        if let i = project.trackInputs.firstIndex(where: { $0.id == input.id }) {
-            project.trackInputs[i] = input
+        if let i = editor.project.trackInputs.firstIndex(where: { $0.id == input.id }) {
+            editor.project.trackInputs[i] = input
         } else {
-            project.trackInputs.append(input)
+            editor.project.trackInputs.append(input)
         }
     }
 
@@ -66,25 +74,25 @@ extension EditorModel {
                             target: AnyHashable = AnyHashable("audio.voiceCleanup"),
                             mutate: (inout VoiceCleanupSettings) -> Void) {
         let apply: () -> Void = { [self] in
-            let wasDSPActive = project.voiceCleanup.requiresOfflineProcessing
-            let previousLoudnessGain = project.voiceCleanup.loudnessGainLinear
-            var settings = project.voiceCleanup
+            let wasDSPActive = editor.project.voiceCleanup.requiresOfflineProcessing
+            let previousLoudnessGain = editor.project.voiceCleanup.loudnessGainLinear
+            var settings = editor.project.voiceCleanup
             mutate(&settings)
             settings.clamp()
-            project.voiceCleanup = settings
-            audioBus.updateLiveCleanupSettings(settings)
+            editor.project.voiceCleanup = settings
+            editor.audioBus.updateLiveCleanupSettings(settings)
             // Loudness-only gain is baked into the composition audio mix, so
             // every gain-value change needs a rebuild, not just enable/disable.
             let isDSPActive = settings.requiresOfflineProcessing
             if wasDSPActive != isDSPActive
                 || previousLoudnessGain != settings.loudnessGainLinear {
-                scheduleRebuild()
+                editor.scheduleRebuild()
             }
         }
         if coalesced {
-            performCoalescedUndoable(name, target: target, rebuild: .skip, mutate: apply)
+            editor.performCoalescedUndoable(name, target: target, rebuild: .skip, mutate: apply)
         } else {
-            performUndoable(name, mutate: apply)
+            editor.performUndoable(name, mutate: apply)
         }
     }
 
@@ -96,11 +104,11 @@ extension EditorModel {
             settings.loudness.statusNote = result.note
         }
         if let note = result.note {
-            statusMessage = note
+            editor.statusMessage = note
         } else if result.measuredLUFS.isFinite {
-            statusMessage = "Loudness measured at \(String(format: "%.1f", result.measuredLUFS)) LUFS. Applying \(String(format: "%+.1f", result.gainDB)) dB gain."
+            editor.statusMessage = "Loudness measured at \(String(format: "%.1f", result.measuredLUFS)) LUFS. Applying \(String(format: "%+.1f", result.gainDB)) dB gain."
         } else {
-            statusMessage = "Loudness could not be measured. The project may be too short or have no renderable audio."
+            editor.statusMessage = "Loudness could not be measured. The project may be too short or have no renderable audio."
         }
     }
 
@@ -110,14 +118,14 @@ extension EditorModel {
     func invalidateLoudnessMeasurement() {
         loudnessTask?.cancel()
         loudnessTask = nil
-        loudnessMeasurementToken &+= 1
+        measurementToken &+= 1
     }
 
-    func measureCurrentProjectLoudness() {
+    func measureLoudness() {
         // Cancel any prior measurement before handling the new request, including
         // the short-duration path below.
         invalidateLoudnessMeasurement()
-        let duration = project.duration.seconds
+        let duration = editor.project.duration.seconds
         guard duration >= 3 else {
             applyLoudnessAnalysis(LoudnessAnalysisResult(
                 measuredLUFS: -.infinity,
@@ -128,16 +136,18 @@ extension EditorModel {
 
         // Remember which generation this run belongs to; stale results are
         // dropped at the apply site below.
-        let token = loudnessMeasurementToken
-        statusMessage = "Measuring loudness…"
+        let token = measurementToken
+        editor.statusMessage = "Measuring loudness…"
         loudnessTask = Task { [weak self] in
             guard let self else { return }
+            let editor = self.editor
+            defer { withExtendedLifetime(editor) {} }
             do {
                 guard let built = try await CompositionBuilder.build(
-                    project: project,
-                    showSkinMask: showSkinMask,
+                    project: editor.project,
+                    showSkinMask: editor.showSkinMask,
                     includeLoudnessGainInAudioMix: false) else {
-                    guard token == loudnessMeasurementToken else { return }
+                    guard token == measurementToken else { return }
                     applyLoudnessAnalysis(LoudnessAnalysisResult(
                         measuredLUFS: -.infinity,
                         gainDB: 0,
@@ -146,18 +156,18 @@ extension EditorModel {
                 }
                 // Not `Sendable`, but nothing changes it once it is built.
                 nonisolated(unsafe) let mix = built
-                let result = try await Self.measureLoudness(of: mix, settings: project.voiceCleanup)
+                let result = try await Self.measureLoudness(of: mix, settings: editor.project.voiceCleanup)
                 // Drop the result if the project moved on while we measured.
-                guard token == loudnessMeasurementToken else { return }
+                guard token == measurementToken else { return }
                 loudnessTask = nil
                 applyLoudnessAnalysis(result)
             } catch is CancellationError {
-                guard token == loudnessMeasurementToken else { return }
+                guard token == measurementToken else { return }
                 loudnessTask = nil
             } catch {
-                guard token == loudnessMeasurementToken else { return }
+                guard token == measurementToken else { return }
                 loudnessTask = nil
-                statusMessage = Self.failureStatusMessage(
+                editor.statusMessage = EditorModel.failureStatusMessage(
                     summary: "Loudness measurement failed",
                     detail: error.localizedDescription,
                     recoverySuggestion: "Check that the project's audio files are still accessible, then try again.")
@@ -179,25 +189,25 @@ extension EditorModel {
 
     /// Replaces the volume envelope on a clip. Drag gestures fold via the
     /// coalesced path; discrete edits (preset / reset) take the immediate path.
-    func setClipVolumeEnvelope(_ envelope: VolumeEnvelope, clipID: Clip.ID,
+    func setVolumeEnvelope(_ envelope: VolumeEnvelope, clipID: Clip.ID,
                                coalesced: Bool = false) {
         let target = AnyHashable("audio.clip.envelope.\(clipID.uuidString)")
         let mutate: () -> Void = { [self] in
-            for track in project.videoTracks + project.audioTracks {
+            for track in editor.project.videoTracks + editor.project.audioTracks {
                 guard let i = track.clips.firstIndex(where: { $0.id == clipID }) else { continue }
                 track.clips[i].volumeEnvelope = envelope
                 return
             }
         }
         if coalesced {
-            performCoalescedUndoable("Adjust Clip Volume",
+            editor.performCoalescedUndoable("Adjust Clip Volume",
                                      target: target,
                                      rebuild: .debounced,
                                      mutate: mutate)
         } else {
-            performUndoable("Adjust Clip Volume") {
+            editor.performUndoable("Adjust Clip Volume") {
                 mutate()
-                scheduleRebuild()
+                editor.scheduleRebuild()
             }
         }
     }

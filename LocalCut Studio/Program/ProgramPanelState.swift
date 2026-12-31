@@ -127,7 +127,7 @@ final class ProgramPanelState {
                             // The document may have moved on; its recording stays
                             // on disk and must not land in another project.
                             guard model.programSession === programSession else { return }
-                            await model.stopWhipPublish()
+                            await model.publishing.stop()
                             // The user can have stopped it as well, and landed it.
                             guard model.programSession === programSession else { return }
                             self.isRunning = false
@@ -180,7 +180,7 @@ final class ProgramPanelState {
                 }
             }
             do {
-                await model.stopWhipPublish()
+                await model.publishing.stop()
                 let result = try await session.stop()
                 await self?.publishEncoderBudget(model.encoderBudget)
                 guard model.programSession === session else { return }
@@ -204,7 +204,7 @@ final class ProgramPanelState {
         // While the session is starting, `start` sees the change and stops it.
         guard !isStarting, !isStopping else { return }
         Task {
-            await model.stopWhipPublish()
+            await model.publishing.stop()
             do {
                 _ = try await session.stop()
             } catch {

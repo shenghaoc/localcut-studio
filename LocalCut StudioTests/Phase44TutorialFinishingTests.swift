@@ -22,7 +22,7 @@ struct Phase44TutorialFinishingTests {
                  duration: time(2), timelineStart: .zero),
         ]
 
-        #expect(model.canRunSilenceDetection)
+        #expect(model.silence.canDetect)
     }
 
     @Test("Silence review can apply, undo, reapply, and export chapters")
@@ -54,11 +54,11 @@ struct Phase44TutorialFinishingTests {
                 closeThresholdDB: -35,
                 minimumSilenceDuration: time(0.5),
                 padding: .zero))
-        model.silenceProposals = proposals
-        model.applySelectedSilenceProposals()
+        model.silence.proposals = proposals
+        model.silence.applySelected()
 
         #expect(model.canUndo)
-        #expect(model.silenceProposals.isEmpty)
+        #expect(model.silence.proposals.isEmpty)
         #expect(approximatelyEqual(model.project.duration.seconds, 30))
         #expect(model.project.videoTracks[0].clips.count == 2)
 
@@ -66,8 +66,8 @@ struct Phase44TutorialFinishingTests {
         #expect(approximatelyEqual(model.project.duration.seconds, 31))
         #expect(model.project.videoTracks[0].clips.count == 1)
 
-        model.silenceProposals = proposals
-        model.applySelectedSilenceProposals()
+        model.silence.proposals = proposals
+        model.silence.applySelected()
         #expect(approximatelyEqual(model.project.duration.seconds, 30))
 
         model.project.markers = [
@@ -125,7 +125,7 @@ struct Phase44TutorialFinishingTests {
             silenceRange: CMTimeRange(start: time(1), duration: time(1)),
             unpaddedSilenceRange: CMTimeRange(start: time(1.25), duration: time(0.5)))
 
-        let mapped = try #require(EditorModel.timelineProposal(proposal, for: clip))
+        let mapped = try #require(SilenceRemoval.timelineProposal(proposal, for: clip))
 
         #expect(approximatelyEqual(mapped.silenceRange.start.seconds, 30.5))
         #expect(approximatelyEqual(mapped.silenceRange.duration.seconds, 0.5))
@@ -170,12 +170,12 @@ struct Phase44TutorialFinishingTests {
         ])
         model.project.captionTracks = [captionTrack]
 
-        model.silenceProposals = [
+        model.silence.proposals = [
             ProposedCut(
                 silenceRange: CMTimeRange(start: time(4), duration: time(2)),
                 unpaddedSilenceRange: CMTimeRange(start: time(4), duration: time(2))),
         ]
-        model.applySelectedSilenceProposals()
+        model.silence.applySelected()
 
         #expect(approximatelyEqual(model.project.duration.seconds, 8))
         #expect(approximatelyEqual(model.project.markers[0].time.seconds, 5))
@@ -203,13 +203,13 @@ struct Phase44TutorialFinishingTests {
                     toVolume: 0.8),
             ])
         model.project.videoTracks[0].clips = [clip]
-        model.silenceProposals = [
+        model.silence.proposals = [
             ProposedCut(
                 silenceRange: CMTimeRange(start: time(4), duration: time(2)),
                 unpaddedSilenceRange: CMTimeRange(start: time(4), duration: time(2))),
         ]
 
-        model.applySelectedSilenceProposals()
+        model.silence.applySelected()
 
         let clips = model.project.videoTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         #expect(clips.count == 2)
@@ -294,13 +294,13 @@ struct Phase44TutorialFinishingTests {
         let rightSourceCut = time(6)
         let silenceStart = clip.outputOffset(forSourceOffset: leftSourceCut)
         let silenceEnd = clip.outputOffset(forSourceOffset: rightSourceCut)
-        model.silenceProposals = [
+        model.silence.proposals = [
             ProposedCut(
                 silenceRange: CMTimeRange(start: silenceStart, end: silenceEnd),
                 unpaddedSilenceRange: CMTimeRange(start: silenceStart, end: silenceEnd)),
         ]
 
-        model.applySelectedSilenceProposals()
+        model.silence.applySelected()
 
         let clips = model.project.videoTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         #expect(clips.count == 2)

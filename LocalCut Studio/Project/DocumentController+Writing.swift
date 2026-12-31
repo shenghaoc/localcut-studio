@@ -335,7 +335,7 @@ extension DocumentController {
             adoptBundleAccess(bundleURL, didStart: scoped, model: model)
             didTransferAccess = scoped
             adoptSaved(url: bundleURL, storageKind: .bundle, cleanIfRevision: savedRevision, model: model)
-            await model.persistBeatCaches(to: bundleURL)
+            await model.beats.persistCaches(to: bundleURL)
             guard model.sessionGeneration == session else { return }
             if intent == .convertFromSingleFile {
                 await model.rebuild()

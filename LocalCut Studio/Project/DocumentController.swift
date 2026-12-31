@@ -110,22 +110,14 @@ final class DocumentController {
         model.selectedOverlayID = nil
         model.selectedCalloutID = nil
         model.autoZoomProposals.removeAll()
-        model.silenceDetectionTask?.cancel()
-        model.silenceDetectionTask = nil
-        model.silenceProposals = []
-        model.resetAutoCaptions()
+        model.silence.reset()
+        model.autoCaptions.reset()
         model.unresolvedMedia = []
         model.unresolvedEventLogs = []
         model.undoManager.removeAllActions()
         model.coalescedCommitTask?.cancel()
         model.cancelPreviewRebuilds()
-        model.beatAnalysisTask?.cancel()
-        model.beatAnalysisTask = nil
-        model.beatAnalyses = [:]
-        model.beatAnalysisKeys = [:]
-        model.showBeatMarkers = false
-        model.snapToBeats = false
-        model.beatOffsetSeconds = 0
+        model.beats.reset()
         model.coalescedUndoBefore = nil
         model.coalescedUndoName = nil
         model.coalescedUndoTarget = nil
@@ -303,7 +295,7 @@ final class DocumentController {
         for item in model.project.mediaItems {
             Task { await item.loadThumbnail() }
         }
-        model.loadAvailableBeatCaches()
+        model.beats.loadCaches()
 
         var notes: [String] = []
         if refreshedBookmark { notes.append("media moved — save to update its location") }

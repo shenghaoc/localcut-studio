@@ -228,7 +228,8 @@ final class ProjectEditingService {
             clip.timelineStart = max(start, .zero)
 
             sourceTrack.clips.remove(at: sourceIndex)
-            clip.timelineStart = resolveOverlap(clip: clip, on: targetTrack)
+            clip.timelineStart = targetTrack.openStart(
+                nearest: clip.timelineStart, for: clip.outputDuration)
             targetTrack.clips.append(clip)
             targetTrack.clips.sort { $0.timelineStart < $1.timelineStart }
 
@@ -250,8 +251,8 @@ final class ProjectEditingService {
         // Beat targets must live here (not only in EditorModel.snapTargets) so the
         // trim/move drag path — which calls resolveSnap → this method — actually
         // snaps to beats when the toggle is on.
-        if model.snapToBeats {
-            targets.append(contentsOf: model.projectedBeatTimes(excluding: clipID))
+        if model.beats.isSnapping {
+            targets.append(contentsOf: model.beats.projectedTimes(excluding: clipID))
         }
         return targets
     }
@@ -386,43 +387,5 @@ final class ProjectEditingService {
                 }
             }
         }
-    }
-
-    private func resolveOverlap(clip: Clip, on track: Track) -> CMTime {
-        let requested = clip.timelineStart
-        let duration = clip.outputDuration
-        let others = track.clips.sorted { $0.timelineStart < $1.timelineStart }
-
-        let requestedEnd = requested + duration
-        let hasOverlap = others.contains { other in
-            requested < other.timelineEnd && requestedEnd > other.timelineStart
-        }
-        if !hasOverlap { return requested }
-
-        var candidates: [CMTime] = [.zero]
-        for other in others {
-            candidates.append(other.timelineEnd)
-            let beforeClip = other.timelineStart - duration
-            if beforeClip >= .zero {
-                candidates.append(beforeClip)
-            }
-        }
-
-        var bestStart = requested
-        var bestDistance = Double.infinity
-        for candidate in candidates {
-            let candidateEnd = candidate + duration
-            let wouldOverlap = others.contains { other in
-                candidate < other.timelineEnd && candidateEnd > other.timelineStart
-            }
-            if !wouldOverlap {
-                let distance = abs((candidate - requested).seconds)
-                if distance < bestDistance {
-                    bestDistance = distance
-                    bestStart = candidate
-                }
-            }
-        }
-        return bestStart
     }
 }

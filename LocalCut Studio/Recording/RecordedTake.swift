@@ -37,7 +37,7 @@ final class RecordedTake {
     @ObservationIgnored var lastPiPPreset: PiPPreset?
     /// Set from the moment a retake removes the old clips until the new ones land.
     @ObservationIgnored var retake: Retake?
-    /// Captures of an earlier run that never reached a editor.project.
+    /// Captures of an earlier run that never reached a project.
     var recoveredSessions: [CaptureSessionResult] = []
     /// The recovered sessions that are being added to the timeline.
     var importingSessionIDs: Set<UUID> = []
@@ -477,7 +477,7 @@ final class RecordedTake {
         }
 
         let projectUndoBefore = retake?.undoBefore ?? editor.captureState()
-        editor.invalidateLoudnessMeasurement()
+        editor.audio.invalidateLoudnessMeasurement()
         addRecording()
 
         // Record slots for potential retake before registering undo, so undo and

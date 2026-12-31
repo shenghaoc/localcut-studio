@@ -43,7 +43,7 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
 
     switch mutation {
     case .masterGain:
-        model.setMasterGain(0.6)
+        model.audio.setMasterGain(0.6)
         #expect(model.project.masterGain == 0.6)
         #expect(model.canUndo == true)
         model.undo()
@@ -51,7 +51,7 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
 
     case .trackInput:
         let trackID = model.project.audioTracks[0].id
-        model.setTrackInput(TrackInput(id: trackID, pan: -0.5, gain: 0.8))
+        model.audio.setTrackInput(TrackInput(id: trackID, pan: -0.5, gain: 0.8))
         #expect(model.project.trackInputs.count == 1)
         #expect(model.project.trackInputs[0].pan == -0.5)
         #expect(model.canUndo == true)
@@ -63,7 +63,7 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
                         duration: cm(5), timelineStart: .zero)
         model.project.audioTracks[0].clips = [clip]
         let envelope = VolumeEnvelope(fadeIn: cm(0.5), fadeOut: cm(0.5))
-        model.setClipVolumeEnvelope(envelope, clipID: clip.id)
+        model.audio.setVolumeEnvelope(envelope, clipID: clip.id)
         #expect(model.project.audioTracks[0].clips[0].volumeEnvelope.fadeIn == cm(0.5))
         #expect(model.canUndo == true)
         model.undo()
@@ -71,7 +71,7 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
 
     case .voiceCleanup:
         #expect(model.project.voiceCleanup.gate.bypass == true)
-        model.updateVoiceCleanup("Enable Gate") {
+        model.audio.updateVoiceCleanup("Enable Gate") {
             $0.gate.bypass = false
             $0.gate.thresholdDB = -35
         }
@@ -118,7 +118,7 @@ func gainMappingSliderMinimum() {
 func masterGainCoalescesAcrossDrag() {
     let model = EditorModel()
     for step in stride(from: 0.95, through: 0.5, by: -0.05) {
-        model.setMasterGain(Float(step), coalesced: true)
+        model.audio.setMasterGain(Float(step), coalesced: true)
     }
     model.commitCoalescedUndo()
     #expect(model.canUndo == true)
@@ -141,22 +141,22 @@ func activeLoudnessGainChangeSchedulesRebuild() {
     let clip = Clip(mediaID: media.id, sourceStart: .zero,
                     duration: cm(3), timelineStart: .zero)
     model.project.videoTracks[0].clips = [clip]
-    model.beatAnalyses[media.id] = BeatAnalysis(
+    model.beats.analyses[media.id] = BeatAnalysis(
         tempoBPM: 60,
         beatTimes: [cm(1)])
     model.project.voiceCleanup.loudness.enabled = true
     model.project.voiceCleanup.loudness.appliedGainDB = 3
 
-    #expect(model.projectedBeatTimes().map(\.seconds) == [1])
+    #expect(model.beats.projectedTimes().map(\.seconds) == [1])
     model.project.videoTracks[0].clips[0].timelineStart = cm(5)
 
-    model.updateVoiceCleanup {
+    model.audio.updateVoiceCleanup {
         $0.loudness.appliedGainDB = 6
     }
 
     // `scheduleRebuild()` invalidates the memo synchronously. Comparing only
     // loudness enabled-state would leave the stale value at 1 second.
-    #expect(model.projectedBeatTimes().map(\.seconds) == [6])
+    #expect(model.beats.projectedTimes().map(\.seconds) == [6])
 }
 
 // MARK: - R6.4 — VolumeEnvelope clamping

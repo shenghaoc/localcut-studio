@@ -6,12 +6,13 @@ struct AutoCaptionSection: View {
     @Bindable var model: EditorModel
 
     var body: some View {
+        @Bindable var autoCaptions = model.autoCaptions
         Section("Auto Captions") {
-            if model.isAutoCaptioningAvailable {
-                Picker("Language", selection: $model.autoCaptions.language) {
+            if model.autoCaptions.isAvailable {
+                Picker("Language", selection: $autoCaptions.language) {
                     Text("Automatic").tag(Locale?.none)
                     ForEach(model.autoCaptions.languages, id: \.identifier) { locale in
-                        Text(EditorModel.languageName(locale)).tag(Optional(locale))
+                        Text(AutoCaptions.languageName(locale)).tag(Optional(locale))
                     }
                 }
                 .disabled(model.autoCaptions.progress != nil)
@@ -20,9 +21,9 @@ struct AutoCaptionSection: View {
                 if let progress = model.autoCaptions.progress {
                     progressRow(progress)
                 } else {
-                    Button("Transcribe Selected Clip") { model.startAutoCaptions() }
-                        .disabled(!model.canStartAutoCaptions)
-                        .help(model.canStartAutoCaptions
+                    Button("Transcribe Selected Clip") { model.autoCaptions.start() }
+                        .disabled(!model.autoCaptions.canStart)
+                        .help(model.autoCaptions.canStart
                               ? "Transcribe the clip on this Mac, then review the captions."
                               : "Select a timeline clip that has audio.")
                 }
@@ -31,7 +32,7 @@ struct AutoCaptionSection: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .task { await model.loadAutoCaptionLanguages() }
+        .task { await model.autoCaptions.loadLanguages() }
     }
 
     private func progressRow(_ progress: ClipTranscriptionProgress) -> some View {
@@ -45,7 +46,7 @@ struct AutoCaptionSection: View {
             case .transcribing(let fraction):
                 ProgressView(value: fraction) { Text("Transcribing…") }
             }
-            Button("Cancel") { model.cancelAutoCaptions() }
+            Button("Cancel") { model.autoCaptions.cancel() }
                 .accessibilityLabel("Cancel transcription")
         }
         .font(.caption)

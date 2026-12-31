@@ -15,16 +15,16 @@ struct SilenceReviewSheet: View {
             Text("Silence Detection")
                 .font(.headline)
 
-            if model.silenceProposals.isEmpty {
+            if model.silence.proposals.isEmpty {
                 Text("No silences detected.")
                     .foregroundStyle(.secondary)
             } else {
-                Text("\(model.silenceProposals.filter(\.isSelected).count) of \(model.silenceProposals.count) selected")
+                Text("\(model.silence.proposals.filter(\.isSelected).count) of \(model.silence.proposals.count) selected")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 List {
-                    ForEach(model.silenceProposals) { proposal in
+                    ForEach(model.silence.proposals) { proposal in
                         proposalRow(proposal)
                     }
                 }
@@ -32,7 +32,7 @@ struct SilenceReviewSheet: View {
 
             HStack {
                 Button("Cancel") {
-                    model.cancelSilenceReview()
+                    model.silence.cancelReview()
                     isPresented = false
                 }
                 .keyboardShortcut(.cancelAction)
@@ -40,10 +40,10 @@ struct SilenceReviewSheet: View {
                 Spacer()
 
                 Button("Apply Selected") {
-                    model.applySelectedSilenceProposals()
+                    model.silence.applySelected()
                     isPresented = false
                 }
-                .disabled(!model.silenceProposals.contains(where: \.isSelected))
+                .disabled(!model.silence.proposals.contains(where: \.isSelected))
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -56,7 +56,7 @@ struct SilenceReviewSheet: View {
         HStack {
             Toggle("", isOn: Binding(
                 get: { proposal.isSelected },
-                set: { _ in model.toggleSilenceProposal(proposal.id) }
+                set: { _ in model.silence.toggle(proposal.id) }
             ))
             .toggleStyle(.checkbox)
             .labelsHidden()

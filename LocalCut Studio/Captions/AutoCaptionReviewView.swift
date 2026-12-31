@@ -15,12 +15,12 @@ struct AutoCaptionReviewView: View {
                     languageWarning(language)
                     Divider()
                 }
-                let replaced = model.replacedAutoCaptionLines.count
+                let replaced = model.autoCaptions.replacedLines.count
                 if replaced > 0 {
                     replacementNote(replaced)
                     Divider()
                 }
-                let mapper = model.autoCaptionMapper
+                let mapper = model.autoCaptions.mapper
                 List(proposal.lines) { line in
                     row(line, range: mapper.flatMap { line.captionLine(using: $0) }?.range)
                 }
@@ -36,7 +36,7 @@ struct AutoCaptionReviewView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Review Auto Captions")
                     .font(.headline)
-                Text("Language: \(EditorModel.languageName(proposal.locale))")
+                Text("Language: \(AutoCaptions.languageName(proposal.locale))")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -70,7 +70,7 @@ struct AutoCaptionReviewView: View {
         HStack(alignment: .top, spacing: 12) {
             Toggle(isOn: Binding(
                 get: { line.isAccepted },
-                set: { model.setAutoCaptionLine(line.id, accepted: $0) })) {
+                set: { model.autoCaptions.setLine(line.id, accepted: $0) })) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(line.text)
                         .foregroundStyle(line.isAccepted ? .primary : .secondary)
@@ -96,14 +96,14 @@ struct AutoCaptionReviewView: View {
 
     private func footer(_ proposal: CaptionTranscriptionProposal) -> some View {
         HStack {
-            Button("Cancel", role: .cancel) { model.isAutoCaptionReviewPresented = false }
+            Button("Cancel", role: .cancel) { model.autoCaptions.isReviewPresented = false }
                 .keyboardShortcut(.cancelAction)
             Spacer()
-            Button("Select All") { model.setAllAutoCaptionLines(accepted: true) }
+            Button("Select All") { model.autoCaptions.setAllLines(accepted: true) }
                 .disabled(proposal.acceptedCount == proposal.lines.count)
-            Button("Select None") { model.setAllAutoCaptionLines(accepted: false) }
+            Button("Select None") { model.autoCaptions.setAllLines(accepted: false) }
                 .disabled(proposal.acceptedCount == 0)
-            Button("Add Captions") { model.applyAutoCaptions() }
+            Button("Add Captions") { model.autoCaptions.apply() }
                 .keyboardShortcut(.defaultAction)
                 .disabled(proposal.acceptedCount == 0)
         }
