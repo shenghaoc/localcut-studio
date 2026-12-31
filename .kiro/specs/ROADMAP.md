@@ -2,7 +2,7 @@
 
 LocalCut Studio is the native macOS port of [browser-editor](https://github.com/shenghaoc/browser-editor), which has reached **v1.0.0**. This document plans the path from the **v0.1.0** foundation (Phase 1) to a parity **v1.0.0** native release.
 
-The plan splits the upstream roadmap by ML dependency. The non-ML phases came first. The ML phases use Apple's on-device frameworks (Speech, Vision, VideoToolbox, Translation, Foundation Models) and are ready to start: macOS 27 has shipped and is the minimum version, so every phase shares one OS baseline.
+The plan splits the upstream roadmap by ML dependency. The non-ML phases came first. The ML phases use Apple's on-device frameworks (Speech, Vision, VideoToolbox, Translation, Foundation Models). Phase 29 has landed and the rest are ready to start: macOS 27 has shipped and is the minimum version, so every phase shares one OS baseline.
 
 > **Platform baseline.** The app and the `LocalCutCore` package target macOS 27 only (`MACOSX_DEPLOYMENT_TARGET = 27.0`), which runs on Apple silicon only. There is no Intel path and no `#available` check for older systems.
 

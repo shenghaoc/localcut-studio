@@ -38,11 +38,11 @@ Top-level Markdown: [`AGENTS.md`](AGENTS.md) is canonical; [`CLAUDE.md`](CLAUDE.
 There has been no public release yet. Every non-ML phase of the [roadmap](.kiro/specs/ROADMAP.md) has landed, except for the last open items of [Program mode](.kiro/specs/phase-45-program-mode/tasks.md):
 
 - **Editing** — multi-track timeline, trim and drag, transitions, keyframes, speed ramps, markers, beat tools.
-- **Picture and sound** — colour grading, look packs, overlays, titles, captions, master bus, voice cleanup.
+- **Picture and sound** — colour grading, look packs, overlays, titles, captions, on-device auto captions, master bus, voice cleanup.
 - **Recording and publishing** — screen, camera and microphone capture, screencast tools, replay buffer, WHIP.
 - **Projects and export** — documents and bundles, export presets and a render queue, vertical formats, OpenTimelineIO and EDL.
 
-**Next:** the phases that use Apple's on-device ML frameworks, starting with [auto captions](.kiro/specs/phase-29-auto-captions/tasks.md). [`AGENTS.md`](AGENTS.md#specs-kirospecs) lists every spec.
+**Next:** the phases that use Apple's on-device ML frameworks, starting with [portrait matting](.kiro/specs/phase-31-portrait-matting/tasks.md). [`AGENTS.md`](AGENTS.md#specs-kirospecs) lists every spec.
 
 ## Build & run
 

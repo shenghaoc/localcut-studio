@@ -241,14 +241,76 @@ nonisolated enum CaptionDrawing {
         return result
     }
 
-    /// Maps a word timing's active index onto the same-index rendered token in
-    /// `text`, avoiding substring matches inside neighbouring tokens.
+    /// Finds the rendered range of the word at `index`.
+    ///
+    /// Whitespace tokens are used when they match the words one to one. Chinese
+    /// and mixed lines have too few spaces for that, so there each word's text is
+    /// matched in order. A line whose text was edited afterwards falls back to
+    /// the same-index token, or to the words that still occur in it.
     nonisolated static func wordRange(for words: [WordTiming], index: Int,
                                       in text: String) -> NSRange? {
         guard index >= 0, index < words.count else { return nil }
-        let ranges = tokenRanges(in: text)
-        guard index < ranges.count else { return nil }
-        return ranges[index]
+        let texts = words.map { $0.word.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let tokens = tokenRanges(in: text)
+        let tokensMatchWords = tokens.count == texts.count
+            && zip(tokens, texts).allSatisfy { (text as NSString).substring(with: $0).contains($1) }
+        if !tokensMatchWords, let aligned = alignedRanges(of: texts, in: text) {
+            return aligned[index]
+        }
+        if tokens.count >= texts.count { return tokens[index] }
+        return occurringRanges(of: texts, in: text)[index]
+    }
+
+    /// Ranges of `words` when, in order, they cover every letter and digit of
+    /// `text`; nil otherwise. Adjoining punctuation joins the word it touches.
+    private static func alignedRanges(of words: [String], in text: String) -> [NSRange]? {
+        var ranges: [NSRange] = []
+        var cursor = text.startIndex
+        for word in words {
+            guard !word.isEmpty,
+                  let match = text.range(of: word, range: cursor..<text.endIndex),
+                  !text[cursor..<match.lowerBound].contains(where: isWordCharacter) else { return nil }
+            let gap = text[cursor..<match.lowerBound]
+            let start = gap.lastIndex(where: \.isWhitespace).map { text.index(after: $0) } ?? cursor
+            let end = text[match.upperBound...].firstIndex { $0.isWhitespace || isWordCharacter($0) }
+                ?? text.endIndex
+            ranges.append(NSRange(start..<end, in: text))
+            cursor = end
+        }
+        return text[cursor...].contains(where: isWordCharacter) ? nil : ranges
+    }
+
+    /// The next occurrence of each word, in order; nil for a word that is gone.
+    private static func occurringRanges(of words: [String], in text: String) -> [NSRange?] {
+        var cursor = text.startIndex
+        return words.map { word in
+            guard !word.isEmpty else { return nil }
+            var searchStart = cursor
+            while let match = text.range(of: word, range: searchStart..<text.endIndex) {
+                if !cutsSpacedWord(match, in: text) {
+                    cursor = match.upperBound
+                    return NSRange(match, in: text)
+                }
+                searchStart = text.index(after: match.lowerBound)
+            }
+            return nil
+        }
+    }
+
+    /// Whether `range` starts or ends inside a word of a script that separates
+    /// words with spaces, such as "go" in "going".
+    private static func cutsSpacedWord(_ range: Range<String.Index>, in text: String) -> Bool {
+        func joins(at index: String.Index) -> Bool {
+            guard index > text.startIndex, index < text.endIndex else { return false }
+            return [text[text.index(before: index)], text[index]].allSatisfy {
+                isWordCharacter($0) && !$0.isIdeographicOrKana
+            }
+        }
+        return joins(at: range.lowerBound) || joins(at: range.upperBound)
+    }
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
     }
 
     private static func tokenRanges(in text: String) -> [NSRange] {
@@ -276,6 +338,14 @@ nonisolated enum CaptionDrawing {
     /// the silent fallback rare in practice.
     private static func makeFont(name: String, size: CGFloat) -> CTFont {
         CTFontCreateWithName(name as CFString, size, nil)
+    }
+}
+
+private nonisolated extension Character {
+    /// Han characters and kana, which are written without spaces between words.
+    var isIdeographicOrKana: Bool {
+        guard let scalar = unicodeScalars.first else { return false }
+        return scalar.properties.isIdeographic || (0x3040...0x30FF).contains(scalar.value)
     }
 }
 

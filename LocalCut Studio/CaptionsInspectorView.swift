@@ -17,6 +17,8 @@ struct CaptionsInspectorView: View {
     @State private var pickerTrackID: CaptionTrack.ID?
 
     var body: some View {
+        AutoCaptionSection(model: model)
+
         Section("Captions") {
             if model.project.captionTracks.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {

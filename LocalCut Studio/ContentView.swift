@@ -372,6 +372,9 @@ struct EditorView: View {
         .sheet(isPresented: $model.isRecorderPresented) {
             RecorderSetupView(model: model)
         }
+        .sheet(isPresented: $model.isAutoCaptionReviewPresented) {
+            AutoCaptionReviewView(model: model)
+        }
         .overlay {
             if model.isCountdownActive {
                 RecordingCountdownView(model: model)
