@@ -88,6 +88,34 @@ func importOverlayRejectsMismatchedType() async throws {
     #expect(model.statusMessage.contains("alpha video"))
 }
 
+@MainActor
+@Test("Removing one of two items that use a file keeps the access to it", arguments: [true, false])
+func removalKeepsSharedAccess(removesOverlay: Bool) async throws {
+    let tmp = try makeOverlayTempDirectory("shared-access")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let url = try await makeVideoFixture(seconds: 1, in: tmp)
+    let bookmark = try url.bookmarkData(options: .withSecurityScope)
+    var isStale = false
+    let scopedURL = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope,
+                            bookmarkDataIsStale: &isStale)
+    let model = EditorModel()
+    let media = MediaItem(url: scopedURL)
+    let overlay = OverlayClip(sourceType: .alphaVideo, timelineStart: .zero, duration: CMTime(value: 1, timescale: 1))
+    model.project.mediaItems = [media]
+    model.project.overlays = [overlay]
+    model.project.overlayBookmarks = [overlay.id: bookmark]
+    model.document.reconcileAccess()
+    try #require(model.document.accessedURLs == [scopedURL])
+
+    if removesOverlay {
+        model.removeOverlay(id: overlay.id)
+    } else {
+        model.timeline.removeMedia(itemID: media.id)
+    }
+
+    #expect(model.document.accessedURLs == [scopedURL])
+}
+
 @Test("Overlay source types expose narrow importer filters")
 func overlaySourceTypeImporterFilters() {
     #expect(OverlaySourceType.animatedImage.acceptsSourceURL(URL(filePath: "/tmp/sticker.apng")))

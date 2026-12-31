@@ -112,7 +112,7 @@ final class TimelineEditor {
         guard let media = editor.project.media(for: itemID) else { return }
         editor.history.perform("Remove Media") {
             editor.project.mediaItems.removeAll { $0.id == itemID }
-            editor.document.releaseAccessIfUnused(media.url)
+            editor.document.reconcileAccess()
             for track in editor.project.clipTracks {
                 track.clips.removeAll { $0.mediaID == itemID }
             }

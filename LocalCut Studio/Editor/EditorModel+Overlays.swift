@@ -96,14 +96,9 @@ extension EditorModel {
             if selectedOverlayID == id {
                 selectedOverlayID = nil
             }
-            if let bookmark = project.overlayBookmarks[id],
-               let url = resolveBookmark(bookmark) {
-                if let removed = document.accessedURLs.remove(url) {
-                    removed.stopAccessingSecurityScopedResource()
-                }
-            }
             project.overlayBookmarks.removeValue(forKey: id)
             project.overlayBundlePaths.removeValue(forKey: id)
+            document.reconcileAccess()
         }
         statusMessage = "Removed overlay."
         Task { [weak self] in await self?.rebuild() }
@@ -281,13 +276,5 @@ extension EditorModel {
             sources[overlay.id] = source
         }
         return EffectCompositor.registerOverlaySources(sources, purpose: purpose)
-    }
-
-    private func resolveBookmark(_ bookmark: Data) -> URL? {
-        var isStale = false
-        return try? URL(resolvingBookmarkData: bookmark,
-                        options: .withSecurityScope,
-                        relativeTo: nil,
-                        bookmarkDataIsStale: &isStale)
     }
 }
