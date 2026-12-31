@@ -5,8 +5,13 @@ import LocalCutCore
 @MainActor
 extension DocumentController {
     func save(model: EditorModel) async {
-        guard case .saved(let url, let storageKind) = model.projectSessionLocation else { return }
-        await write(to: url, storageKind: storageKind, model: model)
+        guard case .saved(let requestedURL, _) = model.projectSessionLocation else { return }
+        await write(named: requestedURL, model: model) { [self] in
+            // Read the location again: a Save As that was still running when this
+            // save was requested may have moved the project.
+            guard case .saved(let url, let storageKind) = model.projectSessionLocation else { return }
+            await write(to: url, storageKind: storageKind, model: model)
+        }
     }
 
     func saveAs(url: URL, model: EditorModel) async {
@@ -14,7 +19,9 @@ extension DocumentController {
             model.statusMessage = String(localized: "Save failed: choose a LocalCut project (.lcstudio or .lcbundle).")
             return
         }
-        await write(to: url, storageKind: kind, model: model)
+        await write(named: url, model: model) { [self] in
+            await write(to: url, storageKind: kind, model: model)
+        }
     }
 
     func writeSynchronously(to url: URL, model: EditorModel) -> Bool {
@@ -28,7 +35,7 @@ extension DocumentController {
         let originalOverlayPaths = model.project.overlayBundlePaths
         let originalPaddedBackground = model.project.paddedBackground
         var overlayAccesses: [URL] = []
-        defer { stopOverlayAccesses(overlayAccesses) }
+        defer { stopSourceAccesses(overlayAccesses) }
         do {
             if kind == .bundle {
                 guard model.project.coverFrame == nil else {
@@ -47,12 +54,15 @@ extension DocumentController {
                 overlayAccesses.append(contentsOf: overlayPlan.accessedURLs)
                 let backgroundPlan = PaddedBackgroundBundleResolver.bundledAssetPlan(model: model)
                 overlayAccesses.append(contentsOf: backgroundPlan.accessedURLs)
-                let projectJSON = try encodedDocument(forBundle: true, model: model)
-                let makeOtioData = makeOtioDataGenerator(forBundle: true, model: model)
-                let index = try ProjectBundle.write(projectJSON: projectJSON,
+                let capture = SaveCapture(document: makeDocumentForSave(forBundle: true, model: model), model: model)
+                let makeOtioData = makeOtioDataGenerator(for: capture.document, model: model)
+                let encoded = try capture.encoded()
+                let index = try ProjectBundle.write(projectJSON: encoded.projectJSON,
                                                      to: url,
                                                      bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                                     previousFingerprints: model.lastBundleFingerprints)
+                                                     previousFingerprints: model.lastBundleFingerprints,
+                                                     eventLogs: encoded.eventLogs,
+                                                     unresolvedEventLogs: capture.unresolvedEventLogs)
                 let otioOk = writeProjectOtio(makeOtioData(index), to: url)
                 model.lastBundleFingerprints = index
                 model.persistBeatCachesSynchronously(to: url)
@@ -61,8 +71,7 @@ extension DocumentController {
                     : "Saved \(url.lastPathComponent) — OTIO sidecar write failed."
             } else {
                 let document = makeDocumentForSave(forBundle: false, model: model)
-                let data = try document.encoded()
-                try data.write(to: url, options: .atomic)
+                try SaveCapture(document: document, model: model).write(to: url, eventLogStore: flatEventLogStore)
                 adoptSingleFileOverlayBookmarks(from: document.overlays, model: model)
                 PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: document.paddedBackground, model: model)
                 model.statusMessage = "Saved \(url.lastPathComponent)."
@@ -171,7 +180,29 @@ extension DocumentController {
     }
 
     func convertToBundle(to bundleURL: URL, model: EditorModel) async {
-        await writeBundlePackage(to: bundleURL, model: model, intent: .convertFromSingleFile)
+        await write(named: bundleURL, model: model) { [self] in
+            await writeBundlePackage(to: bundleURL, model: model, intent: .convertFromSingleFile)
+        }
+    }
+
+    /// Queues a write for the project that is open now. If another project has
+    /// replaced it by the time the write can start, there is nothing left to
+    /// save, and writing the current model would put the wrong project in the file.
+    private func write(named url: URL,
+                       model: EditorModel,
+                       perform: @escaping @MainActor () async -> Void) async {
+        let session = model.sessionGeneration
+        await enqueueWrite {
+            guard model.sessionGeneration == session else {
+                model.statusMessage = String(
+                    localized: "\(url.lastPathComponent) was not saved: another project was opened first.")
+                return
+            }
+            // End a gesture here so its "no net change" check compares against
+            // what this save writes.
+            model.commitCoalescedUndo()
+            await perform()
+        }
     }
 
     private func write(to url: URL, storageKind: ProjectStorageKind, model: EditorModel) async {
@@ -183,26 +214,74 @@ extension DocumentController {
         }
     }
 
+    /// Everything a save writes besides media, taken from the model in one step so
+    /// that later edits, or another project, cannot leak into the file.
+    private struct SaveCapture: Sendable {
+        var document: ProjectDocument
+        let eventLogs: [ScreencastEventLog]
+        let unresolvedEventLogs: [EventLogRef]
+
+        init(document: ProjectDocument, model: EditorModel) {
+            self.document = document
+            let logs = model.project.screencastEventLogs
+            eventLogs = logs
+            unresolvedEventLogs = model.unresolvedEventLogs.filter { ref in
+                !logs.contains { $0.sessionID == ref.sessionID }
+            }
+        }
+
+        nonisolated func encoded() throws -> (projectJSON: Data, eventLogs: [EncodedEventLog]) {
+            let logs = try eventLogs.map(EncodedEventLog.init)
+            var document = document
+            document.eventLogs = logs.map(\.ref) + unresolvedEventLogs
+            return (try document.encoded(), logs)
+        }
+
+        /// Writes a flat project. The logs go first: a project file must never
+        /// name a log that was not stored.
+        nonisolated func write(to url: URL, eventLogStore: EventLogStore) throws {
+            let encoded = try encoded()
+            try eventLogStore.write(encoded.eventLogs)
+            try encoded.projectJSON.write(to: url, options: .atomic)
+        }
+    }
+
     private func writeSingleFile(to url: URL, model: EditorModel) async {
+        let session = model.sessionGeneration
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let savedRevision = model.mutationRevision
-            let document = makeDocumentForSave(forBundle: false, model: model)
-            let data = try document.encoded()
-            try await Task.detached { try data.write(to: url, options: .atomic) }.value
-            adoptSingleFileOverlayBookmarks(from: document.overlays, model: model)
-            PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: document.paddedBackground, model: model)
+            let capture = SaveCapture(document: makeDocumentForSave(forBundle: false, model: model), model: model)
+            let eventLogStore = flatEventLogStore
+            try await Task.detached { try capture.write(to: url, eventLogStore: eventLogStore) }.value
+            // The file is complete, but the open project is no longer the one in it.
+            guard model.sessionGeneration == session else { return }
+            adoptSingleFileOverlayBookmarks(from: capture.document.overlays, model: model)
+            PaddedBackgroundBundleResolver.adoptSingleFileBookmark(from: capture.document.paddedBackground, model: model)
             adoptSaved(url: url, storageKind: .singleFile, cleanIfRevision: savedRevision, model: model)
             model.statusMessage = "Saved \(url.lastPathComponent)."
         } catch is CancellationError {
             return
         } catch {
-            model.statusMessage = EditorModel.failureStatusMessage(
-                summary: "Save failed",
-                detail: error.localizedDescription,
-                recoverySuggestion: "Check available disk space and try Save As to a different location.")
+            reportWriteFailure("Save", of: url, error: error, isCurrentSession: model.sessionGeneration == session,
+                               model: model)
         }
+    }
+
+    /// A failed write is always reported. When another project is open by then,
+    /// the message names the file so it is not taken for the open one.
+    private func reportWriteFailure(_ action: String,
+                                    of url: URL,
+                                    error: any Error,
+                                    isCurrentSession: Bool,
+                                    model: EditorModel) {
+        model.statusMessage = EditorModel.failureStatusMessage(
+            summary: isCurrentSession ? "\(action) failed" : "\(action) of \(url.lastPathComponent) failed",
+            detail: error.localizedDescription,
+            recoverySuggestion: isCurrentSession
+                ? "Check available disk space and try Save As to a different location."
+                : "That project was already closed. Its previous version is still on disk if it had been saved before.")
     }
 
     /// Shared async package write for Save-as-bundle and Convert-to-bundle.
@@ -232,7 +311,9 @@ extension DocumentController {
             }
             model.project.overlayBundlePaths = overlayPaths
             model.project.coverFrame?.bundleRelativePath = coverPath
-            model.project.paddedBackground = paddedBackground
+            // Only the path is the save's own change; the user may have edited
+            // the rest while the write ran.
+            model.project.paddedBackground?.imageBundleRelativePath = paddedBackground?.imageBundleRelativePath
         }
     }
 
@@ -241,6 +322,7 @@ extension DocumentController {
         model: EditorModel,
         intent: BundleWriteIntent
     ) async {
+        let session = model.sessionGeneration
         let scoped = bundleURL.startAccessingSecurityScopedResource()
         var didTransferAccess = false
         defer {
@@ -249,46 +331,58 @@ extension DocumentController {
             }
         }
         let snapshot = BundlePathSnapshot.capture(from: model)
-        var overlayAccesses: [URL] = []
-        defer { stopOverlayAccesses(overlayAccesses) }
+        // Hold the sources for the whole copy: opening another project releases
+        // the session's own access to them.
+        var sourceAccesses = model.project.mediaItems.map(\.url)
+            .filter { $0.startAccessingSecurityScopedResource() }
+        defer { stopSourceAccesses(sourceAccesses) }
         do {
             let savedRevision = model.mutationRevision
             let bundledMedia = prepareBundledMedia(for: intent, model: model)
             let overlayPlan = bundledOverlays(model: model)
-            overlayAccesses.append(contentsOf: overlayPlan.accessedURLs)
+            sourceAccesses.append(contentsOf: overlayPlan.accessedURLs)
             let backgroundPlan = PaddedBackgroundBundleResolver.bundledAssetPlan(model: model)
-            overlayAccesses.append(contentsOf: backgroundPlan.accessedURLs)
-            let coverPreparation = await model.makeCoverBundleData()
-            if let coverData = coverPreparation.data {
-                model.project.coverFrame?.bundleRelativePath =
-                    ProjectBundleLayout.coverRelativePath(format: coverData.fileExtension)
-            } else if model.project.coverFrame != nil {
-                model.project.coverFrame?.bundleRelativePath = nil
-            }
-            let projectJSON = try encodedDocument(forBundle: true, model: model)
-            let makeOtioData = makeOtioDataGenerator(forBundle: true, model: model)
+            sourceAccesses.append(contentsOf: backgroundPlan.accessedURLs)
+            var capture = SaveCapture(document: makeDocumentForSave(forBundle: true, model: model), model: model)
+            let makeOtioData = makeOtioDataGenerator(for: capture.document, model: model)
             let previous = model.lastBundleFingerprints
-            let bundleURLCopy = bundleURL
-            let index = try await Task.detached {
-                try ProjectBundle.write(projectJSON: projectJSON, to: bundleURLCopy,
-                                        bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
-                                        previousFingerprints: previous,
-                                        coverData: coverPreparation.data)
+
+            var coverPreparation = await model.makeCoverBundleData()
+            if model.sessionGeneration == session {
+                let coverPath = coverPreparation.data.map {
+                    ProjectBundleLayout.coverRelativePath(format: $0.fileExtension)
+                }
+                model.project.coverFrame?.bundleRelativePath = coverPath
+                capture.document.coverFrame?.bundleRelativePath = coverPath
+            } else {
+                // The picture may show the project that is open now. The bundle
+                // keeps the cover it already had.
+                coverPreparation = (nil, nil)
+            }
+
+            let index = try await Task.detached { [capture, coverData = coverPreparation.data] in
+                let encoded = try capture.encoded()
+                return try ProjectBundle.write(projectJSON: encoded.projectJSON, to: bundleURL,
+                                               bundledMedia: bundledMedia + overlayPlan.assets + backgroundPlan.assets,
+                                               previousFingerprints: previous,
+                                               coverData: coverData,
+                                               eventLogs: encoded.eventLogs,
+                                               unresolvedEventLogs: capture.unresolvedEventLogs)
             }.value
             let otioOk = writeProjectOtio(makeOtioData(index), to: bundleURL)
-            model.lastBundleFingerprints = index
+            // The package is complete, but the open project is no longer the one in it.
+            guard model.sessionGeneration == session else { return }
 
+            model.lastBundleFingerprints = index
             replaceMediaItemsForBundle(at: bundleURL, model: model)
-            await model.persistBeatCaches(to: bundleURL)
             adoptBundleAccess(bundleURL, didStart: scoped, model: model)
             didTransferAccess = scoped
-
-            switch intent {
-            case .save:
-                adoptSaved(url: bundleURL, storageKind: .bundle, cleanIfRevision: savedRevision, model: model)
-            case .convertFromSingleFile:
-                adoptSaved(url: bundleURL, storageKind: .bundle, model: model)
+            adoptSaved(url: bundleURL, storageKind: .bundle, cleanIfRevision: savedRevision, model: model)
+            await model.persistBeatCaches(to: bundleURL)
+            guard model.sessionGeneration == session else { return }
+            if intent == .convertFromSingleFile {
                 await model.rebuild()
+                guard model.sessionGeneration == session else { return }
             }
 
             var notes: [String] = []
@@ -304,19 +398,12 @@ extension DocumentController {
                     ? "Converted to bundle — original .lcstudio left in place."
                     : "Converted to bundle — original .lcstudio left in place; \(notes.joined(separator: "; "))"
             }
-        } catch is CancellationError {
-            snapshot.restore(into: model)
         } catch {
-            snapshot.restore(into: model)
-            switch intent {
-            case .save:
-                model.statusMessage = EditorModel.failureStatusMessage(
-                    summary: "Save failed",
-                    detail: error.localizedDescription,
-                    recoverySuggestion: "Check available disk space and try Save As to a different location.")
-            case .convertFromSingleFile:
-                model.statusMessage = "Convert failed: \(error.localizedDescription)"
-            }
+            let isCurrentSession = model.sessionGeneration == session
+            if isCurrentSession { snapshot.restore(into: model) }
+            guard !(error is CancellationError) else { return }
+            reportWriteFailure(intent == .save ? "Save" : "Convert", of: bundleURL, error: error,
+                               isCurrentSession: isCurrentSession, model: model)
         }
     }
 
@@ -349,42 +436,30 @@ extension DocumentController {
         }
     }
 
-    private func encodedDocument(forBundle: Bool, model: EditorModel) throws -> Data {
-        try makeDocumentForSave(forBundle: forBundle, model: model).encoded()
-    }
-
-    /// Builds an OTIO generator from a main-actor document snapshot.
+    /// Builds an OTIO generator for a bundle from its document snapshot.
     /// Bundle saves call it after copying media so the fresh SHA-256 index can
     /// be embedded in `ExternalReference.metadata.localcut.fingerprint`.
-    private func makeOtioDataGenerator(forBundle: Bool,
+    private func makeOtioDataGenerator(for document: ProjectDocument,
                                        model: EditorModel) -> @MainActor (FingerprintIndex) -> Data? {
-        let document = makeDocumentForSave(forBundle: forBundle, model: model)
-        let mediaPaths: [UUID: (name: String, bundleRelativePath: String?, urlPath: String)] = Dictionary(
+        let mediaPaths: [UUID: (bundleRelativePath: String?, urlPath: String)] = Dictionary(
             model.project.mediaItems.map {
-                ($0.id, (name: $0.url.lastPathComponent,
-                         bundleRelativePath: $0.bundleRelativePath,
-                         urlPath: $0.url.path))
+                ($0.id, (bundleRelativePath: $0.bundleRelativePath, urlPath: $0.url.path))
             },
             uniquingKeysWith: { first, _ in first })
         return { fingerprints in
             let options = OtioSerializationOptions(
-                bundleMode: forBundle,
+                bundleMode: true,
                 resolveTargetUrl: { mediaID in
                     if let info = mediaPaths[mediaID] {
-                        if forBundle, let relative = info.bundleRelativePath {
-                            return relative
-                        }
-                        // For unbundled media in bundle mode, use the original
-                        // file path so foreign tools can relink. In standalone
-                        // mode the display filename suffices.
-                        return forBundle ? info.urlPath : info.name
+                        // For unbundled media, use the original file path so
+                        // foreign tools can relink.
+                        return info.bundleRelativePath ?? info.urlPath
                     } else {
                         return mediaID.uuidString
                     }
                 },
                 resolveFingerprint: { mediaID in
-                    guard forBundle,
-                          let relative = mediaPaths[mediaID]?.bundleRelativePath else {
+                    guard let relative = mediaPaths[mediaID]?.bundleRelativePath else {
                         return nil
                     }
                     return fingerprints.entries[relative]
@@ -469,7 +544,7 @@ extension DocumentController {
                                                      sourceExtension: sourceURL.pathExtension)
     }
 
-    private func stopOverlayAccesses(_ urls: [URL]) {
+    private func stopSourceAccesses(_ urls: [URL]) {
         for url in urls {
             url.stopAccessingSecurityScopedResource()
         }

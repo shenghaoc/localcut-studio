@@ -171,63 +171,13 @@ extension EditorModel {
                     continue
                 }
 
-                // Clip overlaps the silence.
-                let overlapStart = max(silenceStart, clipStart)
-                let overlapEnd = min(silenceEnd, clipEnd)
-
-                // Left portion (before silence).
-                if overlapStart > clipStart {
-                    let leftOutputOffset = overlapStart - clipStart
-                    let leftSourceOffset = clip.sourceOffset(forOutputOffset: leftOutputOffset)
-                    var left = clip
-                    left.duration = leftSourceOffset
-                    left.speedCurve = clip.speedCurve
-                        .splitPreservingBezier(at: leftSourceOffset).left
-                    left.transformKeyframes = clip.transformKeyframes
-                        .splitPreservingBezier(at: leftSourceOffset).left
-                    left.effects = clip.effects.mapSourceLocalKeyframeTracks {
-                        $0.splitPreservingBezier(at: leftSourceOffset).left
-                    }
-                    left.volumeEnvelope = Self.volumeEnvelope(
-                        clip.volumeEnvelope,
-                        slicedTo: CMTimeRange(start: .zero, duration: leftOutputOffset),
-                        originalOutputDuration: clip.outputDuration)
+                // Clip overlaps the silence: keep what plays before it, and close
+                // the gap with what plays after it.
+                if let left = clip.slice(from: .zero, to: silenceStart - clipStart) {
                     newClips.append(left)
                 }
-
-                // Right portion (after silence) — shifted left.
-                // Use Clip init to get a fresh UUID, avoiding duplicate IDs.
-                // Shift all source-local curves backward by rightSourceOffset
-                // so they stay aligned with the right portion's new sourceStart.
-                // Drop the original transition: the silence cut is not a
-                // transition boundary, so keeping it would make
-                // TransitionLayout treat the cut as a cross-dissolve/wipe.
-                if overlapEnd < clipEnd {
-                    let rightOutputOffset = overlapEnd - clipStart
-                    let rightSourceOffset = clip.sourceOffset(forOutputOffset: rightOutputOffset)
-                    let right = Clip(
-                        mediaID: clip.mediaID,
-                        sourceStart: clip.sourceStart + rightSourceOffset,
-                        duration: clip.duration - rightSourceOffset,
-                        timelineStart: overlapEnd - silenceDuration,
-                        opacity: clip.opacity,
-                        geometry: clip.geometry,
-                        effects: clip.effects.mapSourceLocalKeyframeTracks {
-                            $0.shiftedPreservingBezier(by: rightSourceOffset)
-                        },
-                        transition: nil,
-                        volumeEnvelope: Self.volumeEnvelope(
-                            clip.volumeEnvelope,
-                            slicedTo: CMTimeRange(
-                                start: rightOutputOffset,
-                                duration: clip.outputDuration - rightOutputOffset),
-                            originalOutputDuration: clip.outputDuration),
-                        transformKeyframes: clip.transformKeyframes
-                            .shiftedPreservingBezier(by: rightSourceOffset),
-                        speedCurve: clip.speedCurve
-                            .shiftedPreservingBezier(by: rightSourceOffset),
-                        preservePitch: clip.preservePitch,
-                        pitchAlgorithm: clip.pitchAlgorithm)
+                if var right = clip.slice(from: silenceEnd - clipStart, to: clip.outputDuration) {
+                    right.timelineStart = silenceStart
                     newClips.append(right)
                 }
             }
@@ -385,42 +335,6 @@ extension EditorModel {
             return time - cutRange.duration
         }
         return clampInside ? cutRange.start : nil
-    }
-
-    private nonisolated static func volumeEnvelope(_ envelope: VolumeEnvelope,
-                                                   slicedTo outputRange: CMTimeRange,
-                                                   originalOutputDuration: CMTime) -> VolumeEnvelope {
-        guard !envelope.isEmpty,
-              outputRange.start.isNumeric,
-              outputRange.duration.isNumeric,
-              outputRange.duration > .zero else { return VolumeEnvelope() }
-
-        let keepsOriginalHead = outputRange.start <= .zero
-        let keepsOriginalTail = originalOutputDuration.isNumeric
-            && outputRange.end >= originalOutputDuration
-        let ramps = envelope.ramps.compactMap { ramp -> VolumeEnvelope.Ramp? in
-            guard ramp.range.start.isNumeric,
-                  ramp.range.duration.isNumeric,
-                  ramp.range.duration > .zero else { return nil }
-            let overlap = ramp.range.intersection(outputRange)
-            guard overlap.duration > .zero else { return nil }
-
-            let fullDuration = ramp.range.duration.seconds
-            guard fullDuration > 0, fullDuration.isFinite else { return nil }
-            let startFraction = Float(max(0, min(1, (overlap.start - ramp.range.start).seconds / fullDuration)))
-            let endFraction = Float(max(0, min(1, (overlap.end - ramp.range.start).seconds / fullDuration)))
-            let from = ramp.fromVolume + (ramp.toVolume - ramp.fromVolume) * startFraction
-            let to = ramp.fromVolume + (ramp.toVolume - ramp.fromVolume) * endFraction
-            return VolumeEnvelope.Ramp(
-                range: CMTimeRange(start: overlap.start - outputRange.start, duration: overlap.duration),
-                fromVolume: from,
-                toVolume: to)
-        }
-
-        return VolumeEnvelope(
-            fadeIn: keepsOriginalHead ? envelope.fadeIn : .zero,
-            fadeOut: keepsOriginalTail ? envelope.fadeOut : .zero,
-            ramps: ramps)
     }
 
     private nonisolated static func timelineRange(forSourceRelativeRange range: CMTimeRange,

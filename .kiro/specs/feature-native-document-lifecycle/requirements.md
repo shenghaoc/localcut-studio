@@ -36,6 +36,11 @@
   The selected URL is fully revalidated off the main actor before loading.
 - **R2.6** Dirty state, undo labels/grouping, recording guards, and asynchronous
   save-before-close behaviour must not regress.
+- **R2.7** Quitting offers to save unsaved changes and refuses during a recording,
+  like closing the window.
+- **R2.8** A write that finishes after another project was opened must not change
+  that project's session.
+- **R2.9** Undo and Redo act on the text being edited before the timeline.
 
 ## R3 — App Intent editor readiness
 

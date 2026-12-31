@@ -90,15 +90,13 @@ actor SilenceDetector {
             AVLinearPCMIsNonInterleaved: false
         ]
         let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: settings)
-        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else {
             throw SilenceDetectionError.unsupportedFormat("Cannot configure audio reader.")
         }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw SilenceDetectionError.unsupportedFormat(
-                reader.error?.localizedDescription ?? "Unknown reader error")
-        }
+        let provider = reader.outputProvider(for: output)
+        // Stops the decoder when the sample budget or a cancellation ends the
+        // loop early.
+        defer { reader.cancelReading() }
 
         let sampleBudget = maxDecodeSamples
         var samples: [Float] = []
@@ -111,21 +109,17 @@ actor SilenceDetector {
             }
         }
 
-        while reader.status == .reading, samples.count < sampleBudget {
-            try Task.checkCancellation()
-            guard let buffer = output.copyNextSampleBuffer() else { break }
-            let chunk = floats(from: buffer)
-            let remaining = sampleBudget - samples.count
-            if chunk.count > remaining {
-                samples.append(contentsOf: chunk.prefix(remaining))
-                break
+        do {
+            try reader.start()
+            while samples.count < sampleBudget, let buffer = try await provider.next() {
+                try Task.checkCancellation()
+                let chunk = buffer.withUnsafeSampleBuffer { floats(from: $0) }
+                samples.append(contentsOf: chunk.prefix(sampleBudget - samples.count))
             }
-            samples.append(contentsOf: chunk)
-        }
-
-        if reader.status == .failed || reader.status == .cancelled {
-            throw SilenceDetectionError.unsupportedFormat(
-                reader.error?.localizedDescription ?? "\(reader.status.rawValue)")
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw SilenceDetectionError.unsupportedFormat(error.localizedDescription)
         }
 
         return samples

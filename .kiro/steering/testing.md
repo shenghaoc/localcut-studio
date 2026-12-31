@@ -51,9 +51,9 @@ Shortcuts cold-launch UX.
 2. Save as `.lcbundle`.
 3. Save as legacy `.lcstudio`.
 4. Reopen both forms.
-5. Close with Save / Don’t Save / Cancel.
+5. Close with Save / Don’t Save / Cancel, then the same for Quit (Cmd-Q).
 6. Failed save leaves the window open and dirty.
-7. Recording blocks New, Open, and Close (real privacy permissions).
+7. Recording blocks New, Open, Close, and Quit (real privacy permissions).
 8. Queued render retains output access through execution and retry.
 9. External bundle modification warning; missing-media relinking.
 10. For an Apple Development-signed build, cold-launch each App Intent through
@@ -62,7 +62,7 @@ Shortcuts cold-launch UX.
     `Metadata.appintents` and run the App Intent / `ActiveEditorRegistry` tests;
     record the signed Shortcuts UI path as not performed rather than claiming
     manual coverage.
-11. Marker/caption text fields keep Space, M, Shift-M, Backspace, Forward Delete.
+11. Marker/caption text fields undo their own typing with Cmd-Z, and keep Space, M, Shift-M, Backspace, Forward Delete.
 12. Keyboard-focused button/toggle keeps Space; timeline shortcuts only while timeline focused.
 13. Timeline focus recovers after leaving a marker rename or caption editor.
 14. Window placement/restoration on a constrained display; split-view divider

@@ -45,6 +45,11 @@ nonisolated enum Fingerprint {
         return hexString(from: hasher.finalize())
     }
 
+    /// The lowercase hex digest of bytes already in memory.
+    static func sha256(of data: Data) -> String {
+        hexString(from: SHA256.hash(data: data))
+    }
+
     private static func hexString(from digest: SHA256.Digest) -> String {
         digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -138,6 +143,8 @@ nonisolated enum ProjectBundleLayout {
     static let beatCachesSubdirectory = "Caches/beats"
     /// Directory containing generated cover images.
     static let coversSubdirectory = "covers"
+    /// Directory containing screencast event logs, named by content digest.
+    static let eventLogsSubdirectory = "events"
 
     /// Bundle-relative path for a generated cover image.
     static func coverRelativePath(format: String) -> String {
@@ -186,14 +193,12 @@ nonisolated enum ProjectBundleLayout {
 /// The decoded contents of a `.lcbundle`. The fingerprint index is returned
 /// alongside the document so the caller can re-fingerprint `assets/` and decide
 /// whether to warn about external edits.
-struct ProjectBundleContents {
+nonisolated struct ProjectBundleContents: Sendable {
     var document: ProjectDocument
     var fingerprints: FingerprintIndex
 }
 
-/// Raw bytes of a bundle's metadata files. Sendable across actor hops so the
-/// IO portion of a read can run on a detached task while decode happens on the
-/// owning actor.
+/// Raw bytes of a bundle's metadata files.
 nonisolated struct ProjectBundleData: Sendable {
     var projectJSON: Data
     var fingerprintsJSON: Data?
@@ -201,10 +206,7 @@ nonisolated struct ProjectBundleData: Sendable {
 
 nonisolated enum ProjectBundle: Sendable {
 
-    /// Reads the raw metadata of a `.lcbundle`. Decode happens at the call site
-    /// (on whichever actor owns the document model), so we can run this
-    /// function from a detached IO task without needing `ProjectDocument` to
-    /// be `Sendable`.
+    /// Reads the raw metadata of a `.lcbundle`.
     static func readData(url bundleURL: URL) throws -> ProjectBundleData {
         let projectURL = bundleURL.appendingPathComponent(ProjectBundleLayout.projectJSON)
         let pdata = try Data(contentsOf: projectURL)
@@ -215,11 +217,7 @@ nonisolated enum ProjectBundle: Sendable {
 
     /// Decodes raw bundle data into a document + fingerprint index. A missing
     /// or corrupt `fingerprints.json` is tolerated (the next save regenerates).
-    ///
-    /// `@MainActor`-isolated because `ProjectDocument.init(data:)` runs there
-    /// under the module's default-isolation policy. The enum is otherwise
-    /// `nonisolated` so the IO/write/hash methods can run on detached tasks.
-    @MainActor
+    /// There is no limit on document size, so decode off the main actor.
     static func decode(_ raw: ProjectBundleData) throws -> ProjectBundleContents {
         let document = try ProjectDocument(data: raw.projectJSON)
         let fingerprints = raw.fingerprintsJSON.flatMap { try? FingerprintIndex(data: $0) }
@@ -227,9 +225,7 @@ nonisolated enum ProjectBundle: Sendable {
         return ProjectBundleContents(document: document, fingerprints: fingerprints)
     }
 
-    /// Convenience: synchronous read + decode for callers on the main actor
-    /// (tests, the synchronous close prompt).
-    @MainActor
+    /// Convenience: synchronous read + decode.
     static func read(url bundleURL: URL) throws -> ProjectBundleContents {
         try decode(readData(url: bundleURL))
     }
@@ -298,8 +294,11 @@ nonisolated enum ProjectBundle: Sendable {
     ///    - Otherwise: copy to a temp neighbour file first, then move into
     ///      place — so a mid-flight failure can't leave the destination empty.
     /// 3. Compute fresh fingerprints for every file under `assets/`.
-    /// 4. Stage `fingerprints.json` and `project.json`, then promote them
+    /// 4. Write `eventLogs` into `events/`, before the document that names them.
+    /// 5. Stage `fingerprints.json` and `project.json`, then promote them
     ///    after both staged writes have succeeded.
+    /// 6. Remove the event logs that neither `eventLogs` nor
+    ///    `unresolvedEventLogs` names any more.
     ///
     /// `projectJSON` is supplied pre-encoded so the caller can produce it on
     /// the main actor (where the document model lives) and hand only Sendable
@@ -326,7 +325,9 @@ nonisolated enum ProjectBundle: Sendable {
                        to bundleURL: URL,
                        bundledMedia: [BundledMedia],
                        previousFingerprints: FingerprintIndex,
-                       coverData: CoverBundleData? = nil) throws -> FingerprintIndex {
+                       coverData: CoverBundleData? = nil,
+                       eventLogs: [EncodedEventLog] = [],
+                       unresolvedEventLogs: [EventLogRef] = []) throws -> FingerprintIndex {
         // Path-safety pass first, so a hostile `project.json` can't make us
         // touch anything outside `assets/` before we even open a file handle.
         for media in bundledMedia where !ProjectBundleLayout.isSafeAssetRelativePath(media.bundleRelativePath) {
@@ -432,7 +433,10 @@ nonisolated enum ProjectBundle: Sendable {
             // The caller (DocumentController) applies this back to the model.
         }
 
+        let eventLogStore = EventLogStore.bundle(bundleURL)
+        try eventLogStore.write(eventLogs)
         try writeMetadata(projectJSON: projectJSON, fingerprints: index, to: bundleURL)
+        eventLogStore.removeAll(except: eventLogs.map(\.ref) + unresolvedEventLogs)
         return index
     }
 
