@@ -735,25 +735,26 @@ final class RenderQueue {
         await store?.waitForPendingWrites()
     }
 
-    /// Reads the on-disk queue and reconciles state. Called once at app launch.
-    func load() {
-        guard let store else { return }
-        Task(priority: .userInitiated) {
-            if let loaded = await store.load() { applyLoadedQueue(loaded) }
+    /// Reads the on-disk queue and reconciles state, off the main actor. Called
+    /// once at app launch.
+    @discardableResult
+    func load() -> Task<Void, Never>? {
+        guard let store else { return nil }
+        let read = store.load { Self.reconcile(loaded: $0) }
+        return Task(priority: .userInitiated) {
+            if let loaded = await read.value { applyLoadedQueue(loaded) }
         }
     }
 
-    private func applyLoadedQueue(_ loaded: [QueueJob]) {
-        let reconciled = Self.reconcile(loaded: loaded)
-        let didMutate = reconciled != loaded
-        jobs = reconciled
+    private func applyLoadedQueue(_ loaded: RenderQueueStore.LoadedQueue) {
+        // Jobs that were added while the file was read go after the saved ones.
+        let added = jobs
+        let addedIDs = Set(added.map(\.id))
+        jobs = loaded.jobs.filter { !addedIDs.contains($0.id) } + added
         recomputeTotalProgress()
         log("queue loaded — \(jobs.count) job(s)")
-        // If reconciliation actually changed anything (a running-job recovery
-        // or a stale-bookmark → failed flip), persist so the change
-        // survives a relaunch — otherwise the same stale state would be
-        // re-resurrected on every launch (codex P2).
-        if didMutate { persist() }
+        // Saves what recovery changed, so it doesn't come back on every launch.
+        if loaded.changed || !added.isEmpty { persist() }
         // Resume the runner if any survived as queued.
         start()
     }
