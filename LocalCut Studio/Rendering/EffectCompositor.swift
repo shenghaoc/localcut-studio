@@ -67,6 +67,14 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     }
 
+    /// Core Image converts each source frame by its own colour tags. AVFoundation
+    /// would otherwise convert it first, and in a virtual machine it labels the
+    /// frame as converted without converting it.
+    nonisolated var canConformColorOfSourceFrames: Bool { true }
+
+    /// Keeps the colours of Display P3 footage that Rec. 709 can't hold.
+    nonisolated var supportsWideColorSourceFrames: Bool { true }
+
     nonisolated func renderContextChanged(_: AVVideoCompositionRenderContext) {}
 
     nonisolated func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
