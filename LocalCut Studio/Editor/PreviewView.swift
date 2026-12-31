@@ -136,7 +136,7 @@ struct PreviewView: View {
                 Label("No Preview", systemImage: "film.stack")
                     .foregroundStyle(.secondary)
             } description: {
-                Text("Import media, then drag a clip to the timeline.")
+                Text("Import media, then double-click it to add it to the timeline.")
                     .foregroundStyle(.secondary)
             } actions: {
                 Button("Import Media…") {
@@ -208,7 +208,7 @@ struct PreviewView: View {
 
     private var previewAccessibilityValue: String {
         if !model.preview.hasItem {
-            return String(localized: "No preview. Import media, then drag a clip to the timeline.")
+            return String(localized: "No preview. Import media, then double-click it to add it to the timeline.")
         }
         return String(localized: "Showing the current timeline frame.")
     }
