@@ -47,8 +47,9 @@ final class ReplayBufferManager {
     /// The session UUID used for spill directory naming.
     private let sessionUUID: UUID
 
-    /// The URL where saved replay clips are written.
-    private let savedClipsDirectory: URL
+    /// The URL where saved replay clips are written. Projects use the files, so
+    /// it must not be a folder that the system may empty.
+    let savedClipsDirectory: URL
     /// The URL where spilled replay metadata is written.
     private let spillDirectory: URL
 
@@ -60,6 +61,7 @@ final class ReplayBufferManager {
         category: "buffer")
 
     init(sessionUUID: UUID = UUID(),
+         recordingsFolder: URL,
          config: ReplayBufferConfig = .default,
          onClipsSaved: (@MainActor ([ReplayBufferSavedClip]) -> Void)? = nil) {
         self.sessionUUID = sessionUUID
@@ -69,7 +71,7 @@ final class ReplayBufferManager {
             ?? FileManager.default.temporaryDirectory)
             .appendingPathComponent("ReplayBuffer", isDirectory: true)
             .appendingPathComponent(sessionUUID.uuidString, isDirectory: true)
-        self.savedClipsDirectory = caches.appendingPathComponent("saved", isDirectory: true)
+        self.savedClipsDirectory = recordingsFolder.appendingPathComponent("Replays", isDirectory: true)
         self.spillDirectory = caches.appendingPathComponent("spill", isDirectory: true)
 
         self.ring = EncodedChunkRing(config: config, spillDirectory: spillDirectory)

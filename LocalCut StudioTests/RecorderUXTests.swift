@@ -425,7 +425,7 @@ struct ReplayBufferTimelineInsertionTests {
     @Test("Failed capture startup releases an enabled replay buffer")
     func failedCaptureStartupReleasesReplayBuffer() async throws {
         let model = EditorModel()
-        let manager = ReplayBufferManager(sessionUUID: UUID())
+        let manager = ReplayBufferManager(recordingsFolder: .temporaryDirectory)
         try await manager.enable()
         model.replay.manager = manager
 
@@ -433,6 +433,13 @@ struct ReplayBufferTimelineInsertionTests {
 
         #expect(model.replay.manager == nil)
         #expect(!manager.isEnabled)
+    }
+
+    @Test("Saved replays go to the recordings folder, not to Caches")
+    func savedReplaysStay() {
+        let folder = URL(filePath: "/Volumes/Recordings", directoryHint: .isDirectory)
+        #expect(ReplayBufferManager(recordingsFolder: folder).savedClipsDirectory.path
+                == "/Volumes/Recordings/Replays")
     }
 
     @Test("Multi-source replay clips land on separate aligned tracks")
@@ -468,6 +475,7 @@ struct ReplayBufferTimelineInsertionTests {
         ])
 
         #expect(model.project.mediaItems.count == 2)
+        #expect(model.project.mediaItems.allSatisfy { $0.bookmark != nil }, "a queued export can't find the file")
         #expect(model.project.videoTracks.count >= 2)
         let screenClip = try #require(model.project.videoTracks[0].clips.first)
         let webcamClip = try #require(model.project.videoTracks[1].clips.first)
