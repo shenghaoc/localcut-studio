@@ -162,21 +162,14 @@ public enum AutoZoomProposalGenerator: Sendable {
         let zoomInTime = parameters.zoomInDuration
         let holdTime = parameters.holdDuration
         let endScale = parameters.defaultEndScale
-        // Translation must point toward the centre (opposite sign of the target
-        // offset) because the compositor applies the translation *before* the
-        // centre-relative scale-around-centre transform.
-        let tx = Float(0.5 - burst.centreX) * (endScale - 1)
-        let ty = Float(0.5 - burst.centreY) * (endScale - 1)
-        let zoomed = Transform2D(translateX: tx, translateY: ty, scale: endScale, rotation: 0)
+        let zoomed = ZoomPanPresetGenerator.zoom(to: targetPoint, scale: endScale)
 
-        let rawKeyframes: [Keyframe<Transform2D>] = [
+        let keyframes: [Keyframe<Transform2D>] = [
             Keyframe(time: CMTime(seconds: 0, preferredTimescale: 600), value: .identity),
             Keyframe(time: CMTime(seconds: zoomInTime, preferredTimescale: 600), value: zoomed),
             Keyframe(time: CMTime(seconds: zoomInTime + holdTime, preferredTimescale: 600), value: zoomed),
             Keyframe(time: CMTime(seconds: totalDuration, preferredTimescale: 600), value: .identity),
         ]
-        // Enforce velocity/acceleration bounds to prevent jarring motion.
-        let keyframes = ZoomPanPresetGenerator.enforceBounds(rawKeyframes)
 
         // Generate a deterministic ID from the proposal content so repeated
         // generation from the same event log produces identical proposals (R3.3).

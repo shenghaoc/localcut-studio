@@ -239,30 +239,24 @@ struct ZoomPanPresetGeneratorTests {
         #expect(keyframes[0].value.tx != keyframes[1].value.tx)
     }
 
-    @Test("Snap zoom produces four keyframes")
-    func snapZoomKeyframes() {
-        let preset = ZoomPanPreset(kind: .snapZoomOnClick, endScale: 2.5, duration: clipDuration)
-        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration)
-        #expect(keyframes.count == 4)
-        // Start and end at identity
-        #expect(keyframes[0].value == .identity)
+    @Test("A snap zoom reaches its full size within 0.3 seconds, holds and ends at the start", arguments: [0.2, 5.0])
+    func snapZoomKeyframes(duration: Double) {
+        let length = CMTime(seconds: duration, preferredTimescale: 600)
+        let preset = ZoomPanPreset(kind: .snapZoomOnClick, targetPoint: CGPoint(x: 0.25, y: 0.25),
+                                   endScale: 2.5, duration: length)
+        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: length)
+        #expect(keyframes.map(\.value.decomposedScale) == [1, 2.5, 2.5, 1])
+        #expect(keyframes[1].time.seconds <= 0.301)
         #expect(keyframes[3].value == .identity)
-        // Middle two at zoomed scale
-        #expect(keyframes[1].value.decomposedScale > 1)
-        #expect(keyframes[2].value.decomposedScale > 1)
         #expect(zip(keyframes, keyframes.dropFirst()).allSatisfy { $0.time < $1.time })
     }
 
-    @Test("Snap zoom preserves terminal identity on short clips")
-    func shortSnapZoomEndsAtIdentity() {
-        let shortDuration = CMTime(seconds: 0.2, preferredTimescale: 600)
-        let preset = ZoomPanPreset(
-            kind: .snapZoomOnClick,
-            targetPoint: CGPoint(x: 0.25, y: 0.25),
-            endScale: 4,
-            duration: shortDuration)
-        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: shortDuration)
-        #expect(keyframes.last?.value == .identity)
+    @Test("A pan never shows the edge of the picture")
+    func panCoversTheFrame() {
+        let preset = ZoomPanPreset(kind: .pan, endScale: 1.5, duration: clipDuration)
+        for keyframe in ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration) {
+            #expect(abs(keyframe.value.tx) <= 0.25)
+        }
     }
 
     @Test("Velocity bounds are enforced")
