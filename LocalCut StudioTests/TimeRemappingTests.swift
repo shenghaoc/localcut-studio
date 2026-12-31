@@ -377,27 +377,6 @@ func timeRemapClipDocRoundTrip() throws {
     #expect(runtime.pitchAlgorithm == .spectral)
 }
 
-@Test("TimeRemapping: legacy ClipDoc decodes identity speed defaults")
-func timeRemapLegacyClipDocDefaults() throws {
-    let mediaID = UUID()
-    let json = """
-    {
-      "mediaID": "\(mediaID.uuidString)",
-      "sourceStart": { "value": 0, "timescale": 600 },
-      "duration": { "value": 3000, "timescale": 600 },
-      "timelineStart": { "value": 0, "timescale": 600 }
-    }
-    """
-
-    let decoded = try JSONDecoder().decode(ClipDoc.self, from: Data(json.utf8))
-    let runtime = decoded.makeClip()
-
-    #expect(runtime.speedCurve.defaultValue == TimeRemapping.identitySpeed)
-    #expect(runtime.speedCurve.keyframes.isEmpty)
-    #expect(runtime.preservePitch)
-    #expect(runtime.pitchAlgorithm == .timeDomain)
-}
-
 // MARK: - Speed keyframe rebasing under edits
 
 /// Speed keyframe times are clip-source-relative, so any edit that moves a

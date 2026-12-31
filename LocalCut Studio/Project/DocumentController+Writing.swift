@@ -123,10 +123,6 @@ extension DocumentController {
     func makeDocumentForSave(forBundle: Bool = false, model: EditorModel) -> ProjectDocument {
         ensureBookmarks(forBundle: forBundle, model: model)
         var document = ProjectDocument(project: model.project)
-        document.schemaVersion = forBundle
-            ? ProjectDocument.currentSchemaVersion
-            : ProjectDocument.singleFileSchemaVersion
-        document.bundleFormat = forBundle ? ProjectDocument.currentBundleFormat : nil
         if !forBundle {
             document.coverFrame?.bundleRelativePath = nil
             document.media = document.media.map { ref in

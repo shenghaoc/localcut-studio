@@ -37,6 +37,11 @@
                 "target_url" : "assets\/test.mov"
               }
             },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
+              }
+            },
             "name" : "TestMedia.mov",
             "OTIO_SCHEMA" : "Clip.2",
             "source_range" : {
@@ -78,6 +83,11 @@
                 "name" : "TestMedia.mov",
                 "OTIO_SCHEMA" : "ExternalReference.1",
                 "target_url" : "assets\/test.mov"
+              }
+            },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
               }
             },
             "name" : "TestMedia.mov",

@@ -458,7 +458,7 @@ struct OtioSerializerTests {
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: "crossDissolve",
+                        transition: TransitionDoc(type: .crossDissolve,
                                                   duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
         ])
         let (json, _) = serializeTimelineToOtio(doc)
@@ -472,7 +472,7 @@ struct OtioSerializerTests {
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: "wipe",
+                        transition: TransitionDoc(type: .wipe,
                                                   duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
         ])
         let (json, _) = serializeTimelineToOtio(doc)
@@ -594,7 +594,7 @@ struct OtioSerializerTests {
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: "crossDissolve",
+                        transition: TransitionDoc(type: .crossDissolve,
                                                   duration: CMTimeCode(CMTime(value: 1, timescale: 1_000)))),
         ])
 
@@ -607,14 +607,14 @@ struct OtioSerializerTests {
     @Test("Transition ripple shifts audio gaps and markers")
     func transitionRippleShiftsAudioGapsAndMarkers() throws {
         let mediaID = UUID()
-        let videoTrack = TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+        let videoTrack = TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: "crossDissolve",
+                        transition: TransitionDoc(type: .crossDissolve,
                                                   duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
         ])
-        let audioTrack = TrackDoc(name: "A1", kind: "audio", isMuted: false, clips: [
+        let audioTrack = TrackDoc(name: "A1", kind: .audio, isMuted: false, clips: [
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24),
         ])
@@ -648,14 +648,14 @@ struct OtioSerializerTests {
     @Test("Clips spanning transition cuts split with overlap transition")
     func clipsSpanningTransitionCutsSplitWithOverlapTransition() throws {
         let mediaID = UUID()
-        let videoTrack = TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+        let videoTrack = TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 24, rate: 24),
             testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 24, timescale: 24),
                         durationFrames: 24, rate: 24,
-                        transition: TransitionDoc(type: "crossDissolve",
+                        transition: TransitionDoc(type: .crossDissolve,
                                                   duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
         ])
-        let audioTrack = TrackDoc(name: "A1", kind: "audio", isMuted: false, clips: [
+        let audioTrack = TrackDoc(name: "A1", kind: .audio, isMuted: false, clips: [
             testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
         ])
         let doc = ProjectDocument(
@@ -1122,7 +1122,7 @@ struct GoldenFixtureTests {
                 name: "Basic Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
                     testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
                                 durationFrames: 24, rate: 24),
@@ -1139,7 +1139,7 @@ struct GoldenFixtureTests {
                 name: "Fractional Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
                 media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
                 ])],
                 audioTracks: [])
@@ -1154,12 +1154,12 @@ struct GoldenFixtureTests {
                     testMediaRef(id: mediaA, displayName: "ClipA.mov"),
                     testMediaRef(id: mediaB, displayName: "ClipB.mov"),
                 ],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaA, timelineStart: .zero, durationFrames: 48, rate: 24),
                     testClipDoc(mediaID: mediaB,
                                 timelineStart: CMTime(value: 48, timescale: 24),
                                 durationFrames: 48, rate: 24,
-                                transition: TransitionDoc(type: "crossDissolve",
+                                transition: TransitionDoc(type: .crossDissolve,
                                                           duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
                 ])],
                 audioTracks: [])
@@ -1170,7 +1170,7 @@ struct GoldenFixtureTests {
                 name: "Missing Media Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: missingID, timelineStart: .zero, durationFrames: 24, rate: 24),
                 ])],
                 audioTracks: [])
@@ -1181,7 +1181,7 @@ struct GoldenFixtureTests {
                 name: "Markers Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [testMediaRef(id: mediaID, displayName: "MarkerClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 96, rate: 24),
                 ])],
                 audioTracks: [],
@@ -1208,7 +1208,7 @@ struct GoldenFixtureTests {
                 name: "Speed Ramp Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [testMediaRef(id: mediaID, displayName: "SpeedClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
                                 speedCurve: speedCurve),
                 ])],
@@ -1220,7 +1220,7 @@ struct GoldenFixtureTests {
                 name: "Metadata Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [testMediaRef(id: mediaID, displayName: "EffectClip.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
                                 effects: [
                                     .colourGrade(ColourGrade(exposure: 0.5, contrast: 1.2, saturation: 0.9,
@@ -1254,7 +1254,7 @@ struct GoldenFixtureTests {
                 name: "Basic Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 24,
                 media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
                     testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
                                 durationFrames: 24, rate: 24),
@@ -1267,7 +1267,7 @@ struct GoldenFixtureTests {
                 name: "Fractional Fixture",
                 renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
                 media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-                videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+                videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                     testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
                 ])],
                 audioTracks: [])

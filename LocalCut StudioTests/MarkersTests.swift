@@ -94,25 +94,6 @@ struct MarkersPersistenceTests {
         #expect(back.markers[1].colour == nil)
     }
 
-    @Test("Legacy document without `markers` decodes to an empty array")
-    func legacyDocDecodes() throws {
-        let legacyJSON = """
-        {
-          "name": "Old",
-          "schemaVersion": 2,
-          "renderWidth": 1920, "renderHeight": 1080, "frameRate": 30,
-          "media": [], "videoTracks": [], "audioTracks": [], "captionTracks": []
-        }
-        """
-        let doc = try ProjectDocument(data: Data(legacyJSON.utf8))
-        #expect(doc.markers.isEmpty)
-    }
-
-    @Test("ProjectDocument: schema is v3 once markers ship")
-    func schemaVersionBumped() {
-        #expect(ProjectDocument.currentSchemaVersion >= 3)
-    }
-
     @Test("TimelineMarker time persists via the CMTimeCode rational shape")
     func cmTimeShape() throws {
         let marker = TimelineMarker(

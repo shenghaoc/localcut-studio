@@ -91,7 +91,7 @@ enum ProjectOpenPanelConfiguration {
     }
 
     static func isOpenPanelCandidate(_ url: URL) -> Bool {
-        ProjectLocationInspector.isOpenPanelCandidate(url)
+        ProjectLocationInspector.inspect(url) != nil
     }
 }
 

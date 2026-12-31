@@ -114,7 +114,7 @@ func serializeTimelineToEdl(_ doc: ProjectDocument,
 
         // Transition: for EDL, all transitions become straight cuts.
         if let transition = ic.doc.transition, index > 0 {
-            let transitionType = transition.type
+            let transitionType = transition.type.rawValue
             warnings.append(transitionDegradedWarning(
                 clipID: ic.doc.mediaID,
                 trackName: track.name,
@@ -149,8 +149,8 @@ func serializeTimelineToEdl(_ doc: ProjectDocument,
         }
 
         // Speed curve comment.
-        if let speedCurve = ic.doc.speedCurve,
-           TimeRemapping.hasNonIdentitySpeed(speedCurve) {
+        let speedCurve = ic.doc.speedCurve
+        if TimeRemapping.hasNonIdentitySpeed(speedCurve) {
             if !isSpeedCurveUniform(speedCurve) {
                 warnings.append(nonUniformSpeedWarning(
                     clipID: ic.doc.mediaID, trackName: track.name))

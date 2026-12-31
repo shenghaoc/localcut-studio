@@ -269,7 +269,6 @@ struct ScreencastEventLogTests {
     @Test("Round-trip encode/decode preserves events")
     func roundTrip() throws {
         let log = ScreencastEventLog(
-            schemaVersion: 1,
             sessionID: UUID(),
             events: [
                 ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
@@ -285,28 +284,15 @@ struct ScreencastEventLogTests {
             ])
         let data = try JSONEncoder().encode(log)
         let decoded = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
-        #expect(decoded.schemaVersion == 1)
         #expect(decoded.events.count == 3)
         #expect(decoded.events[0].kind == .mouseDown)
         #expect(decoded.events[1].keyCode == 36)
         #expect(decoded.events[2].kind == .scroll)
     }
 
-    @Test("Supported schema version is detected")
-    func supportedSchema() {
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: [])
-        #expect(log.isSupportedSchema)
-    }
-
-    @Test("Unsupported schema version is detected")
-    func unsupportedSchema() {
-        let log = ScreencastEventLog(schemaVersion: 99, sessionID: UUID(), events: [])
-        #expect(!log.isSupportedSchema)
-    }
-
     @Test("Empty event list is valid")
     func emptyEvents() throws {
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: [])
+        let log = ScreencastEventLog(sessionID: UUID(), events: [])
         let data = try JSONEncoder().encode(log)
         let decoded = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
         #expect(decoded.events.isEmpty)
@@ -331,18 +317,6 @@ struct ZoomPanPresetTests {
         #expect(low.endScale >= 1.0)
         let high = ZoomPanPreset(kind: .pan, endScale: 100)
         #expect(high.endScale <= 5.0)
-    }
-
-    @Test("Codable round-trip")
-    func codableRoundTrip() throws {
-        let preset = ZoomPanPreset(kind: .snapZoomOnClick,
-                                   targetPoint: CGPoint(x: 0.3, y: 0.7),
-                                   endScale: 2.5,
-                                   duration: CMTime(seconds: 5, preferredTimescale: 600))
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(ZoomPanPreset.self, from: data)
-        #expect(decoded.kind == .snapZoomOnClick)
-        #expect(abs(decoded.endScale - 2.5) < 0.001)
     }
 }
 
@@ -551,18 +525,7 @@ struct AutoZoomProposalGeneratorTests {
 
     @Test("Empty event log produces no proposals")
     func emptyLog() {
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: [])
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
-        #expect(proposals.isEmpty)
-    }
-
-    @Test("Unsupported schema produces no proposals")
-    func unsupportedSchema() {
-        let log = ScreencastEventLog(schemaVersion: 99, sessionID: UUID(), events: [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .mouseDown,
-                            position: CGPoint(x: 0.5, y: 0.5))
-        ])
+        let log = ScreencastEventLog(sessionID: UUID(), events: [])
         let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals.isEmpty)
     }
@@ -583,7 +546,7 @@ struct AutoZoomProposalGeneratorTests {
             ScreencastEvent(time: CMTime(seconds: 5.2, preferredTimescale: 600),
                             kind: .mouseDown, position: CGPoint(x: 0.71, y: 0.61)),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals.count == 2)
         #expect(proposals[0].clickCount == 3)
@@ -600,7 +563,7 @@ struct AutoZoomProposalGeneratorTests {
             ScreencastEvent(time: CMTime(seconds: 1.4, preferredTimescale: 600),
                             kind: .mouseDown, position: CGPoint(x: 0.505, y: 0.505)),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals1.count == proposals2.count)
@@ -618,7 +581,7 @@ struct AutoZoomProposalGeneratorTests {
             ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
                             kind: .key, keyCode: 36, modifierFlagsRaw: 0x100000),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals.isEmpty)
     }
@@ -629,7 +592,7 @@ struct AutoZoomProposalGeneratorTests {
             ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
                             kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals.isEmpty)
     }
@@ -642,7 +605,7 @@ struct AutoZoomProposalGeneratorTests {
             ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
                             kind: .mouseDown, position: CGPoint(x: 0.51, y: 0.51)),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
         #expect(proposals.count == 1)
         // snap-zoom-on-click pattern: identity → zoom → zoom → identity = 4 keyframes
@@ -670,7 +633,7 @@ struct KeystrokeOverlayGeneratorTests {
                 modifierFlagsRaw: 0,
                 keyPhase: .down),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
 
         #expect(clip.events.map(\.displayText) == ["A", "A"])
@@ -693,38 +656,10 @@ struct KeystrokeOverlayGeneratorTests {
                 modifierFlagsRaw: 0,
                 keyPhase: .up),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
 
         #expect(clip.events.map(\.displayText) == ["B"])
-    }
-
-    @Test("Legacy duplicate key events at the same timestamp are de-duplicated")
-    func legacyDuplicateEventsAreDeduplicated() throws {
-        let timestamp = CMTime(seconds: 3, preferredTimescale: 600)
-        let events = [
-            ScreencastEvent(time: timestamp, kind: .key, keyCode: 0x08, modifierFlagsRaw: 0),
-            ScreencastEvent(time: timestamp, kind: .key, keyCode: 0x08, modifierFlagsRaw: 0),
-        ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
-        let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
-
-        #expect(clip.events.map(\.displayText) == ["C"])
-    }
-
-    @Test("Legacy v1 events without keyPhase are included")
-    func legacyEventsWithoutKeyPhaseAreIncluded() throws {
-        let events = [
-            ScreencastEvent(
-                time: CMTime(seconds: 5, preferredTimescale: 600),
-                kind: .key,
-                keyCode: 0x00,
-                modifierFlagsRaw: 0),
-        ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
-        let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
-
-        #expect(clip.events.map(\.displayText) == ["A"])
     }
 
     @Test("Minus key maps to correct character")
@@ -737,7 +672,7 @@ struct KeystrokeOverlayGeneratorTests {
                 modifierFlagsRaw: 0,
                 keyPhase: .down),
         ]
-        let log = ScreencastEventLog(schemaVersion: 1, sessionID: UUID(), events: events)
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
 
         #expect(clip.events.map(\.displayText) == ["-"])

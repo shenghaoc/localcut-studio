@@ -1062,8 +1062,7 @@ extension EditorModel {
         // from a previous capture when no valid log is available.
         let eventsURL = result.directoryURL.appendingPathComponent("events.json")
         if let data = try? Data(contentsOf: eventsURL),
-           let log = try? JSONDecoder().decode(ScreencastEventLog.self, from: data),
-           log.isSupportedSchema {
+           let log = try? JSONDecoder().decode(ScreencastEventLog.self, from: data) {
             storeScreencastEventLog(log)
             let canvasSize = project.renderSize
             autoZoomProposals = AutoZoomProposalGenerator.generateProposals(

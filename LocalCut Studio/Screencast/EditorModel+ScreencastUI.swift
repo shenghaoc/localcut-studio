@@ -141,10 +141,6 @@ extension EditorModel {
         do {
             let data = try Data(contentsOf: url)
             let log = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
-            guard log.isSupportedSchema else {
-                statusMessage = "Event log uses an unsupported schema."
-                return
-            }
             storeScreencastEventLog(log)
             autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log,

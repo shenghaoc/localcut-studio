@@ -163,7 +163,7 @@ private func serializeTrack(_ track: TrackDoc, kind: OtioTrackKind,
         let authoredClip = track.clips[ic.sourceIndex]
         if overlapDuration > microGap, index > 0 {
             let transitionDoc = ic.doc.transition
-                ?? TransitionDoc(type: "crossDissolve",
+                ?? TransitionDoc(type: .crossDissolve,
                                  duration: CMTimeCode(overlapDuration))
             let clampedOverlap = timebase.snapToFrames(overlapDuration)
             let (transitionNode, transWarnings) = serializeTransition(
@@ -302,8 +302,8 @@ private func serializeClip(_ ic: InterchangeClip, kind: OtioTrackKind,
     var adjustedSourceDuration = ic.sourceDuration
     var speedCurveMeta: [String: Any]? = nil
 
-    if let speedCurve = ic.doc.speedCurve,
-       TimeRemapping.hasNonIdentitySpeed(speedCurve) {
+    let speedCurve = ic.doc.speedCurve
+    if TimeRemapping.hasNonIdentitySpeed(speedCurve) {
         // A foreign tool that ignores metadata.localcut plays source_range at
         // normal speed, so use the retimed timeline duration as the portable
         // approximation of this clip's output length.
@@ -341,8 +341,8 @@ private func serializeClip(_ ic: InterchangeClip, kind: OtioTrackKind,
         }
 
         // Transform keyframes.
-        if let tk = ic.doc.transformKeyframes, !tk.keyframes.isEmpty {
-            localcut["transformKeyframes"] = serializeKeyframedTransform(tk)
+        if ic.doc.transformKeyframes.isAnimated {
+            localcut["transformKeyframes"] = serializeKeyframedTransform(ic.doc.transformKeyframes)
         }
 
         // Volume envelope.
@@ -373,10 +373,7 @@ private func serializeClip(_ ic: InterchangeClip, kind: OtioTrackKind,
             localcut["speedCurve"] = sc
         }
 
-        // Preserve pitch.
-        if let pp = ic.doc.preservePitch {
-            localcut["preservePitch"] = pp
-        }
+        localcut["preservePitch"] = ic.doc.preservePitch
 
         // Geometry.
         let geo = ic.doc.geometry
@@ -427,12 +424,10 @@ private func serializeTransition(_ doc: TransitionDoc, clampedOverlap: CMTime,
     }
 
     let transitionType: String
-    switch TransitionType(rawValue: doc.type) {
+    switch doc.type {
     case .crossDissolve:
         transitionType = "SMPTE_Dissolve"
     case .wipe:
-        transitionType = "Custom_Transition"
-    case .none:
         transitionType = "Custom_Transition"
     }
 
@@ -442,7 +437,7 @@ private func serializeTransition(_ doc: TransitionDoc, clampedOverlap: CMTime,
     let outOffsetFrames = timebase.frames(time: snappedDuration) - inOffsetFrames
 
     let transition = OtioTransition(
-        name: doc.type,
+        name: doc.type.rawValue,
         transitionType: transitionType,
         inOffset: OtioRationalTime(
             value: timebase.rationalValue(frames: inOffsetFrames),

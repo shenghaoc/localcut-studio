@@ -20,12 +20,11 @@ struct SceneModelTests {
             name: "PiP",
             hotkey: "1",
             layers: [layer])
-        let doc = SceneDoc(schemaVersion: sceneSchemaVersion, scenes: [scene])
+        let doc = SceneDoc(scenes: [scene])
 
         let data = try JSONEncoder().encode(doc)
         let decoded = try JSONDecoder().decode(SceneDoc.self, from: data)
 
-        #expect(decoded.schemaVersion == doc.schemaVersion)
         #expect(decoded.scenes.count == 1)
         #expect(decoded.scenes[0].name == "PiP")
         #expect(decoded.scenes[0].hotkey == "1")
@@ -58,24 +57,6 @@ struct SceneModelTests {
         let data = try JSONEncoder().encode(ref)
         let decoded = try JSONDecoder().decode(SceneSourceRef.self, from: data)
         #expect(decoded == ref)
-    }
-
-    // MARK: - Migration
-
-    @Test("Migration handles version 1")
-    func migrationHandlesVersion1() {
-        let doc = SceneDoc(schemaVersion: 1, scenes: [])
-        let migrated = migrateSceneDoc(doc)
-        #expect(migrated.schemaVersion == sceneSchemaVersion)
-    }
-
-    @Test("Migration preserves scenes")
-    func migrationPreservesScenes() {
-        let scene = SceneDefinition(name: "Test", layers: [])
-        let doc = SceneDoc(schemaVersion: 1, scenes: [scene])
-        let migrated = migrateSceneDoc(doc)
-        #expect(migrated.scenes.count == 1)
-        #expect(migrated.scenes[0].name == "Test")
     }
 
     // MARK: - Hotkey conflict detection
@@ -218,16 +199,5 @@ struct SceneModelTests {
         let decoded = try ProjectDocument(data: data)
         #expect(decoded.sceneDoc.scenes.count == 1)
         #expect(decoded.sceneDoc.scenes[0].name == "Full")
-    }
-
-    @Test("Old documents without sceneDoc get empty default")
-    func oldDocumentsGetEmptySceneDoc() throws {
-        // Simulate an old document by encoding without sceneDoc key
-        let json = """
-        {"schemaVersion":9,"name":"Old","renderWidth":1920,"renderHeight":1080,"frameRate":30,"media":[],"videoTracks":[],"audioTracks":[]}
-        """
-        let data = Data(json.utf8)
-        let decoded = try JSONDecoder().decode(ProjectDocument.self, from: data)
-        #expect(decoded.sceneDoc.scenes.isEmpty)
     }
 }

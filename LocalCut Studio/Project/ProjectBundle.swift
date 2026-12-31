@@ -470,20 +470,4 @@ nonisolated enum ProjectBundle: Sendable {
             try fm.moveItem(at: staged, to: destination)
         }
     }
-
-    // MARK: - Detection
-
-    /// Whether `url` is a validated LocalCut bundle directory.
-    ///
-    /// Performs full metadata validation via `ProjectLocationInspector`: the
-    /// path must be a directory whose `project.json` decodes as a supported
-    /// `ProjectDocument` with a supported `bundleFormat`. A regular file with
-    /// an `.lcbundle` suffix, an empty package directory, or a directory that
-    /// merely contains `{}` as `project.json` is rejected.
-    ///
-    /// For save routing after a successful open, prefer the session's stored
-    /// `projectSessionLocation` rather than re-classifying the path.
-    static func isBundle(url: URL) -> Bool {
-        ProjectLocationInspector.isValidatedBundle(url)
-    }
 }

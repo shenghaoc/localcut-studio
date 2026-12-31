@@ -55,7 +55,7 @@ public enum AutoZoomProposalGenerator: Sendable {
         parameters: ClusteringParameters = ClusteringParameters(),
         canvasSize: CGSize
     ) -> [ZoomPanProposal] {
-        guard eventLog.isSupportedSchema, !eventLog.events.isEmpty else { return [] }
+        guard !eventLog.events.isEmpty else { return [] }
 
         // Extract click events with positions.
         let clicks = eventLog.events.filter { $0.kind == .mouseDown && $0.position != nil }

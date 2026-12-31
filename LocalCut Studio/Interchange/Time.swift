@@ -191,13 +191,12 @@ func snapTrackClipInputs(_ clips: [InterchangeClipInput],
 }
 
 private func outputDuration(for clip: ClipDoc) -> CMTime {
-    guard let speedCurve = clip.speedCurve,
-          TimeRemapping.hasNonIdentitySpeed(speedCurve) else {
+    guard TimeRemapping.hasNonIdentitySpeed(clip.speedCurve) else {
         return clip.duration.cmTime
     }
     return TimeRemapping.outputDuration(
         sourceDuration: clip.duration.cmTime,
-        speedCurve: speedCurve)
+        speedCurve: clip.speedCurve)
 }
 
 // MARK: - Interchange Clip

@@ -446,7 +446,7 @@ struct CaptionsInspectorView: View {
         panel.allowedContentTypes = presetContentTypes
         panel.nameFieldStringValue = "\(track.name).\(CaptionPresetIO.fileExtension)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let preset = CaptionPresetV1(name: track.name, family: "custom", style: track.defaultStyle)
+        let preset = CaptionPreset(name: track.name, family: "custom", style: track.defaultStyle)
         do {
             try CaptionPresetIO.write(preset, to: url)
             model.statusMessage = "Exported preset to \(url.lastPathComponent)."

@@ -32,6 +32,11 @@
                 "target_url" : "A0000000-0000-0000-0000-000000000003"
               }
             },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
+              }
+            },
             "name" : "ClipA.mov",
             "OTIO_SCHEMA" : "Clip.2",
             "source_range" : {
@@ -83,6 +88,11 @@
                 "name" : "ClipB.mov",
                 "OTIO_SCHEMA" : "ExternalReference.1",
                 "target_url" : "A0000000-0000-0000-0000-000000000004"
+              }
+            },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
               }
             },
             "name" : "ClipB.mov",

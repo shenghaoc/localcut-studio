@@ -65,7 +65,7 @@ public enum WorkingColourSpace: String, Codable, Hashable, Sendable, CaseIterabl
 
 // MARK: - Timeline
 
-public enum TrackKind: Hashable, Sendable {
+public enum TrackKind: String, Hashable, Codable, Sendable {
     case video
     case audio
     /// Phase 45: layout track for Program Mode scene-switch replay.
@@ -169,10 +169,6 @@ public struct GrainEffect: Hashable, Codable, Sendable {
     public var monochrome: Bool
     public var seed: UInt64
 
-    private enum CodingKeys: String, CodingKey {
-        case amount, size, monochrome, seed
-    }
-
     public init(amount: Keyframed<Float> = Keyframed(defaultValue: 0),
                 size: Float = 1,
                 monochrome: Bool = true,
@@ -184,14 +180,14 @@ public struct GrainEffect: Hashable, Codable, Sendable {
         clamp()
     }
 
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        amount = try values.decodeIfPresent(Keyframed<Float>.self, forKey: .amount)
-            ?? Keyframed(defaultValue: 0)
-        size = try values.decodeIfPresent(Float.self, forKey: .size) ?? 1
-        monochrome = try values.decodeIfPresent(Bool.self, forKey: .monochrome) ?? true
-        seed = try values.decodeIfPresent(UInt64.self, forKey: .seed) ?? 0
-        clamp()
+    /// Goes through the memberwise initializer, which clamps values from a file.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            amount: container.decode(Keyframed<Float>.self, forKey: .amount),
+            size: container.decode(Float.self, forKey: .size),
+            monochrome: container.decode(Bool.self, forKey: .monochrome),
+            seed: container.decode(UInt64.self, forKey: .seed))
     }
 
     public static var neutral: GrainEffect { GrainEffect() }
@@ -217,10 +213,6 @@ public struct HalationEffect: Hashable, Codable, Sendable {
     public var radius: Float
     public var redBoost: Float
 
-    private enum CodingKeys: String, CodingKey {
-        case strength, threshold, radius, redBoost
-    }
-
     public init(strength: Keyframed<Float> = Keyframed(defaultValue: 0),
                 threshold: Float = 0.72,
                 radius: Float = 16,
@@ -232,14 +224,14 @@ public struct HalationEffect: Hashable, Codable, Sendable {
         clamp()
     }
 
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        strength = try values.decodeIfPresent(Keyframed<Float>.self, forKey: .strength)
-            ?? Keyframed(defaultValue: 0)
-        threshold = try values.decodeIfPresent(Float.self, forKey: .threshold) ?? 0.72
-        radius = try values.decodeIfPresent(Float.self, forKey: .radius) ?? 16
-        redBoost = try values.decodeIfPresent(Float.self, forKey: .redBoost) ?? 0.85
-        clamp()
+    /// Goes through the memberwise initializer, which clamps values from a file.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            strength: container.decode(Keyframed<Float>.self, forKey: .strength),
+            threshold: container.decode(Float.self, forKey: .threshold),
+            radius: container.decode(Float.self, forKey: .radius),
+            redBoost: container.decode(Float.self, forKey: .redBoost))
     }
 
     public static var neutral: HalationEffect { HalationEffect() }
@@ -267,10 +259,6 @@ public struct VignetteEffect: Hashable, Codable, Sendable {
     public var radius: Float
     public var softness: Float
 
-    private enum CodingKeys: String, CodingKey {
-        case amount, radius, softness
-    }
-
     public init(amount: Keyframed<Float> = Keyframed(defaultValue: 0),
                 radius: Float = 0.65,
                 softness: Float = 0.35) {
@@ -280,13 +268,13 @@ public struct VignetteEffect: Hashable, Codable, Sendable {
         clamp()
     }
 
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        amount = try values.decodeIfPresent(Keyframed<Float>.self, forKey: .amount)
-            ?? Keyframed(defaultValue: 0)
-        radius = try values.decodeIfPresent(Float.self, forKey: .radius) ?? 0.65
-        softness = try values.decodeIfPresent(Float.self, forKey: .softness) ?? 0.35
-        clamp()
+    /// Goes through the memberwise initializer, which clamps values from a file.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            amount: container.decode(Keyframed<Float>.self, forKey: .amount),
+            radius: container.decode(Float.self, forKey: .radius),
+            softness: container.decode(Float.self, forKey: .softness))
     }
 
     public static var neutral: VignetteEffect { VignetteEffect() }
@@ -858,34 +846,6 @@ public struct CaptionStyle: Hashable, Codable, Sendable {
         exitDuration = max(0, min(5, exitDuration))
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case fontName, fontSize, fill, stroke, shadow, glow, pill,
-             anchor, verticalInset, letterSpacing,
-             enterAnimation, exitAnimation, enterDuration, exitDuration,
-             slideDirection, wordHighlightFill
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init()
-        if let v = try c.decodeIfPresent(String.self, forKey: .fontName) { fontName = v }
-        if let v = try c.decodeIfPresent(Float.self, forKey: .fontSize) { fontSize = v }
-        if let v = try c.decodeIfPresent(RGBAColour.self, forKey: .fill) { fill = v }
-        if let v = try c.decodeIfPresent(StrokeStyle.self, forKey: .stroke) { stroke = v }
-        if let v = try c.decodeIfPresent(ShadowStyle.self, forKey: .shadow) { shadow = v }
-        if let v = try c.decodeIfPresent(GlowStyle.self, forKey: .glow) { glow = v }
-        if let v = try c.decodeIfPresent(PillStyle.self, forKey: .pill) { pill = v }
-        if let v = try c.decodeIfPresent(CaptionAnchor.self, forKey: .anchor) { anchor = v }
-        if let v = try c.decodeIfPresent(Float.self, forKey: .verticalInset) { verticalInset = v }
-        if let v = try c.decodeIfPresent(Float.self, forKey: .letterSpacing) { letterSpacing = v }
-        if let v = try c.decodeIfPresent(CaptionEnterAnimation.self, forKey: .enterAnimation) { enterAnimation = v }
-        if let v = try c.decodeIfPresent(CaptionExitAnimation.self, forKey: .exitAnimation) { exitAnimation = v }
-        if let v = try c.decodeIfPresent(Double.self, forKey: .enterDuration) { enterDuration = v }
-        if let v = try c.decodeIfPresent(Double.self, forKey: .exitDuration) { exitDuration = v }
-        if let v = try c.decodeIfPresent(SlideDirection.self, forKey: .slideDirection) { slideDirection = v }
-        if let v = try c.decodeIfPresent(RGBAColour.self, forKey: .wordHighlightFill) { wordHighlightFill = v }
-    }
-
     public var rasterHash: Int {
         var hasher = Hasher()
         hasher.combine(fontName)
@@ -1058,45 +1018,18 @@ public struct CaptionStyleKeyframes: Hashable, Codable, Sendable {
 // MARK: - Caption Tracks
 
 public struct WordTiming: Hashable, Codable, Sendable {
-    public var range: CMTimeRange
+    @CodedTimeRange public var range: CMTimeRange
     public var word: String
 
     public init(range: CMTimeRange, word: String) {
         self.range = range
         self.word = word
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case startValue, startScale, durationValue, durationScale, word
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let sv = try c.decode(Int64.self, forKey: .startValue)
-        let ss = try c.decode(Int32.self, forKey: .startScale)
-        let dv = try c.decode(Int64.self, forKey: .durationValue)
-        let ds = try c.decode(Int32.self, forKey: .durationScale)
-        range = CMTimeRange(
-            start: CMTime(value: sv, timescale: ss > 0 ? ss : 600),
-            duration: CMTime(value: dv, timescale: ds > 0 ? ds : 600))
-        word = try c.decode(String.self, forKey: .word)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        let start = range.start.isNumeric ? range.start : .zero
-        let dur = range.duration.isNumeric ? range.duration : .zero
-        try c.encode(start.value, forKey: .startValue)
-        try c.encode(start.timescale == 0 ? 600 : start.timescale, forKey: .startScale)
-        try c.encode(dur.value, forKey: .durationValue)
-        try c.encode(dur.timescale == 0 ? 600 : dur.timescale, forKey: .durationScale)
-        try c.encode(word, forKey: .word)
-    }
 }
 
 public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
     public let id: UUID
-    public var range: CMTimeRange
+    @CodedTimeRange public var range: CMTimeRange
     public var text: String
     public var words: [WordTiming]?
     public var style: CaptionStyle?
@@ -1120,44 +1053,6 @@ public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
         self.autoCaptionOrigin = autoCaptionOrigin
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id, startValue, startScale, durationValue, durationScale, text,
-             words, style, styleKeyframes, autoCaptionOrigin
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        let sv = try c.decode(Int64.self, forKey: .startValue)
-        let ss = try c.decode(Int32.self, forKey: .startScale)
-        let dv = try c.decode(Int64.self, forKey: .durationValue)
-        let ds = try c.decode(Int32.self, forKey: .durationScale)
-        range = CMTimeRange(
-            start: CMTime(value: sv, timescale: ss > 0 ? ss : 600),
-            duration: CMTime(value: dv, timescale: ds > 0 ? ds : 600))
-        text = try c.decode(String.self, forKey: .text)
-        words = try c.decodeIfPresent([WordTiming].self, forKey: .words)
-        style = try c.decodeIfPresent(CaptionStyle.self, forKey: .style)
-        styleKeyframes = try c.decodeIfPresent(CaptionStyleKeyframes.self, forKey: .styleKeyframes)
-        autoCaptionOrigin = try c.decodeIfPresent(AutoCaptionOrigin.self, forKey: .autoCaptionOrigin)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        let start = range.start.isNumeric ? range.start : .zero
-        let dur = range.duration.isNumeric ? range.duration : .zero
-        try c.encode(start.value, forKey: .startValue)
-        try c.encode(start.timescale == 0 ? 600 : start.timescale, forKey: .startScale)
-        try c.encode(dur.value, forKey: .durationValue)
-        try c.encode(dur.timescale == 0 ? 600 : dur.timescale, forKey: .durationScale)
-        try c.encode(text, forKey: .text)
-        try c.encodeIfPresent(words, forKey: .words)
-        try c.encodeIfPresent(style, forKey: .style)
-        try c.encodeIfPresent(styleKeyframes, forKey: .styleKeyframes)
-        try c.encodeIfPresent(autoCaptionOrigin, forKey: .autoCaptionOrigin)
-    }
-
     public var endTime: CMTime {
         let lineEnd = range.end
         let wordEnd = words?.reduce(CMTime.zero) { CMTimeMaximum($0, $1.range.end) } ?? .zero
@@ -1169,7 +1064,7 @@ public struct CaptionLine: Identifiable, Hashable, Codable, Sendable {
 
 /// The semantic role of a timeline marker.
 public enum MarkerKind: String, Hashable, Codable, Sendable {
-    /// A generic annotation marker (the default for legacy documents).
+    /// A generic annotation marker.
     case note
     /// A chapter marker used for YouTube sidecar and embedded chapter metadata.
     case chapter
@@ -1177,11 +1072,10 @@ public enum MarkerKind: String, Hashable, Codable, Sendable {
 
 public struct TimelineMarker: Identifiable, Hashable, Codable, Sendable {
     public let id: UUID
-    public var time: CMTime
+    @CodedTime public var time: CMTime
     public var name: String
     public var colour: RGBAColour?
-    /// The semantic kind of this marker. Defaults to `.note` for legacy
-    /// documents that lack the field.
+    /// The semantic kind of this marker.
     public var kind: MarkerKind
 
     public init(id: UUID = UUID(), time: CMTime, name: String = "Marker",
@@ -1191,27 +1085,6 @@ public struct TimelineMarker: Identifiable, Hashable, Codable, Sendable {
         self.name = name
         self.colour = colour
         self.kind = kind
-    }
-
-    private enum CodingKeys: String, CodingKey { case id, time, name, colour, kind }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .time)
-        time = timeCode.cmTime
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Marker"
-        colour = try c.decodeIfPresent(RGBAColour.self, forKey: .colour)
-        kind = try c.decodeIfPresent(MarkerKind.self, forKey: .kind) ?? .note
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(CMTimeCode(time), forKey: .time)
-        try c.encode(name, forKey: .name)
-        try c.encodeIfPresent(colour, forKey: .colour)
-        try c.encode(kind, forKey: .kind)
     }
 }
 
@@ -1289,14 +1162,13 @@ public struct DenoiserSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
-    // Lenient decode so adding fields in a later schema doesn't break loading
-    // projects saved by this build (matches TrackDoc / ClipDoc / VolumeEnvelope).
+    /// Goes through the memberwise initializer, which clamps values from a file.
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        bypass = try c.decodeIfPresent(Bool.self, forKey: .bypass) ?? true
-        reduction = try c.decodeIfPresent(Float.self, forKey: .reduction) ?? 0.45
-        noiseFloorDB = try c.decodeIfPresent(Float.self, forKey: .noiseFloorDB) ?? -55
-        clamp()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            bypass: container.decode(Bool.self, forKey: .bypass),
+            reduction: container.decode(Float.self, forKey: .reduction),
+            noiseFloorDB: container.decode(Float.self, forKey: .noiseFloorDB))
     }
 
     public mutating func clamp() {
@@ -1325,14 +1197,15 @@ public struct GateSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
+    /// Goes through the memberwise initializer, which clamps values from a file.
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        bypass = try c.decodeIfPresent(Bool.self, forKey: .bypass) ?? true
-        thresholdDB = try c.decodeIfPresent(Float.self, forKey: .thresholdDB) ?? -40
-        attackMS = try c.decodeIfPresent(Float.self, forKey: .attackMS) ?? 1
-        releaseMS = try c.decodeIfPresent(Float.self, forKey: .releaseMS) ?? 50
-        rangeDB = try c.decodeIfPresent(Float.self, forKey: .rangeDB) ?? -24
-        clamp()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            bypass: container.decode(Bool.self, forKey: .bypass),
+            thresholdDB: container.decode(Float.self, forKey: .thresholdDB),
+            attackMS: container.decode(Float.self, forKey: .attackMS),
+            releaseMS: container.decode(Float.self, forKey: .releaseMS),
+            rangeDB: container.decode(Float.self, forKey: .rangeDB))
     }
 
     public mutating func clamp() {
@@ -1366,15 +1239,16 @@ public struct CompressorSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
+    /// Goes through the memberwise initializer, which clamps values from a file.
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        bypass = try c.decodeIfPresent(Bool.self, forKey: .bypass) ?? true
-        thresholdDB = try c.decodeIfPresent(Float.self, forKey: .thresholdDB) ?? -18
-        ratio = try c.decodeIfPresent(Float.self, forKey: .ratio) ?? 3
-        attackMS = try c.decodeIfPresent(Float.self, forKey: .attackMS) ?? 5
-        releaseMS = try c.decodeIfPresent(Float.self, forKey: .releaseMS) ?? 120
-        makeupGainDB = try c.decodeIfPresent(Float.self, forKey: .makeupGainDB) ?? 0
-        clamp()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            bypass: container.decode(Bool.self, forKey: .bypass),
+            thresholdDB: container.decode(Float.self, forKey: .thresholdDB),
+            ratio: container.decode(Float.self, forKey: .ratio),
+            attackMS: container.decode(Float.self, forKey: .attackMS),
+            releaseMS: container.decode(Float.self, forKey: .releaseMS),
+            makeupGainDB: container.decode(Float.self, forKey: .makeupGainDB))
     }
 
     public mutating func clamp() {
@@ -1398,12 +1272,13 @@ public struct LimiterSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
+    /// Goes through the memberwise initializer, which clamps values from a file.
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        bypass = try c.decodeIfPresent(Bool.self, forKey: .bypass) ?? true
-        ceilingDB = try c.decodeIfPresent(Float.self, forKey: .ceilingDB) ?? -1
-        releaseMS = try c.decodeIfPresent(Float.self, forKey: .releaseMS) ?? 50
-        clamp()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            bypass: container.decode(Bool.self, forKey: .bypass),
+            ceilingDB: container.decode(Float.self, forKey: .ceilingDB),
+            releaseMS: container.decode(Float.self, forKey: .releaseMS))
     }
 
     public mutating func clamp() {
@@ -1435,15 +1310,16 @@ public struct LoudnessNormalisationSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
+    /// Goes through the memberwise initializer, which clamps values from a file.
     public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        preset = try c.decodeIfPresent(LoudnessPreset.self, forKey: .preset) ?? .streaming
-        customTargetLUFS = try c.decodeIfPresent(Float.self, forKey: .customTargetLUFS) ?? -14
-        measuredLUFS = try c.decodeIfPresent(Float.self, forKey: .measuredLUFS)
-        appliedGainDB = try c.decodeIfPresent(Float.self, forKey: .appliedGainDB) ?? 0
-        statusNote = try c.decodeIfPresent(String.self, forKey: .statusNote)
-        clamp()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            enabled: container.decode(Bool.self, forKey: .enabled),
+            preset: container.decode(LoudnessPreset.self, forKey: .preset),
+            customTargetLUFS: container.decode(Float.self, forKey: .customTargetLUFS),
+            measuredLUFS: container.decodeIfPresent(Float.self, forKey: .measuredLUFS),
+            appliedGainDB: container.decode(Float.self, forKey: .appliedGainDB),
+            statusNote: container.decodeIfPresent(String.self, forKey: .statusNote))
     }
 
     public var targetLUFS: Float {
@@ -1495,16 +1371,6 @@ public struct VoiceCleanupSettings: Hashable, Codable, Sendable {
         clamp()
     }
 
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        denoiser = try c.decodeIfPresent(DenoiserSettings.self, forKey: .denoiser) ?? DenoiserSettings()
-        gate = try c.decodeIfPresent(GateSettings.self, forKey: .gate) ?? GateSettings()
-        compressor = try c.decodeIfPresent(CompressorSettings.self, forKey: .compressor) ?? CompressorSettings()
-        limiter = try c.decodeIfPresent(LimiterSettings.self, forKey: .limiter) ?? LimiterSettings()
-        loudness = try c.decodeIfPresent(LoudnessNormalisationSettings.self, forKey: .loudness) ?? LoudnessNormalisationSettings()
-        clamp()
-    }
-
     public static let insertOrder: [VoiceCleanupInsertID] = [.denoiser, .gate, .compressor, .limiter]
 
     /// Whether any DSP insert (denoiser, gate, compressor, limiter) is active.
@@ -1538,7 +1404,7 @@ public struct VoiceCleanupSettings: Hashable, Codable, Sendable {
 
 public struct VolumeEnvelope: Hashable, Codable, Sendable {
     public struct Ramp: Hashable, Codable, Sendable {
-        public var range: CMTimeRange
+        @CodedTimeRange public var range: CMTimeRange
         public var fromVolume: Float
         public var toVolume: Float
 
@@ -1547,39 +1413,10 @@ public struct VolumeEnvelope: Hashable, Codable, Sendable {
             self.fromVolume = fromVolume
             self.toVolume = toVolume
         }
-
-        private enum CodingKeys: String, CodingKey {
-            case startValue, startScale, durationValue, durationScale, fromVolume, toVolume
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            let sv = try c.decode(Int64.self, forKey: .startValue)
-            let ss = try c.decode(Int32.self, forKey: .startScale)
-            let dv = try c.decode(Int64.self, forKey: .durationValue)
-            let ds = try c.decode(Int32.self, forKey: .durationScale)
-            range = CMTimeRange(
-                start: CMTime(value: sv, timescale: ss > 0 ? ss : 600),
-                duration: CMTime(value: max(0, dv), timescale: ds > 0 ? ds : 600))
-            fromVolume = try c.decodeIfPresent(Float.self, forKey: .fromVolume) ?? 1
-            toVolume = try c.decodeIfPresent(Float.self, forKey: .toVolume) ?? 1
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var c = encoder.container(keyedBy: CodingKeys.self)
-            let s = range.start.isNumeric ? range.start : .zero
-            let d = range.duration.isNumeric ? range.duration : .zero
-            try c.encode(s.value, forKey: .startValue)
-            try c.encode(s.timescale == 0 ? 600 : s.timescale, forKey: .startScale)
-            try c.encode(d.value, forKey: .durationValue)
-            try c.encode(d.timescale == 0 ? 600 : d.timescale, forKey: .durationScale)
-            try c.encode(fromVolume, forKey: .fromVolume)
-            try c.encode(toVolume, forKey: .toVolume)
-        }
     }
 
-    public var fadeIn: CMTime
-    public var fadeOut: CMTime
+    @CodedTime public var fadeIn: CMTime
+    @CodedTime public var fadeOut: CMTime
     public var ramps: [Ramp]
 
     public init(fadeIn: CMTime = .zero, fadeOut: CMTime = .zero, ramps: [Ramp] = []) {
@@ -1590,32 +1427,6 @@ public struct VolumeEnvelope: Hashable, Codable, Sendable {
 
     public var isEmpty: Bool {
         fadeIn == .zero && fadeOut == .zero && ramps.isEmpty
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case fadeInValue, fadeInScale, fadeOutValue, fadeOutScale, ramps
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let fiv = try c.decodeIfPresent(Int64.self, forKey: .fadeInValue) ?? 0
-        let fis = try c.decodeIfPresent(Int32.self, forKey: .fadeInScale) ?? 600
-        let fov = try c.decodeIfPresent(Int64.self, forKey: .fadeOutValue) ?? 0
-        let fos = try c.decodeIfPresent(Int32.self, forKey: .fadeOutScale) ?? 600
-        fadeIn = CMTime(value: fiv, timescale: fis > 0 ? fis : 600)
-        fadeOut = CMTime(value: fov, timescale: fos > 0 ? fos : 600)
-        ramps = try c.decodeIfPresent([Ramp].self, forKey: .ramps) ?? []
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        let fi = fadeIn.isNumeric ? fadeIn : .zero
-        let fo = fadeOut.isNumeric ? fadeOut : .zero
-        try c.encode(fi.value, forKey: .fadeInValue)
-        try c.encode(fi.timescale == 0 ? 600 : fi.timescale, forKey: .fadeInScale)
-        try c.encode(fo.value, forKey: .fadeOutValue)
-        try c.encode(fo.timescale == 0 ? 600 : fo.timescale, forKey: .fadeOutScale)
-        if !ramps.isEmpty { try c.encode(ramps, forKey: .ramps) }
     }
 
     public func clampedFades(clipDuration: CMTime) -> (fadeIn: CMTime, fadeOut: CMTime) {

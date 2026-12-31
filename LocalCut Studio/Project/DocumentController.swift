@@ -204,6 +204,9 @@ final class DocumentController {
             return true
         } catch is CancellationError {
             return false
+        } catch is DecodingError {
+            model.statusMessage = String(localized: "Open failed: this version of LocalCut Studio can't read the project. It may be damaged or saved by another build.")
+            return false
         } catch {
             model.statusMessage = EditorModel.failureStatusMessage(
                 summary: "Open failed",
@@ -266,8 +269,7 @@ final class DocumentController {
             model.autoZoomProposals.removeAll()
         }
 
-        let isNewerSchema = document.schemaVersion > ProjectDocument.currentSchemaVersion
-        if !isNewerSchema, let url, let resolvedStorageKind {
+        if let url, let resolvedStorageKind {
             model.projectSessionLocation = .saved(
                 url: url,
                 storageKind: resolvedStorageKind)
@@ -275,8 +277,8 @@ final class DocumentController {
             model.projectSessionLocation = .unsaved
         }
         model.unresolvedMedia = unresolved
-        model.isDirty = isNewerSchema || refreshedBookmark
-        if let url, !isNewerSchema {
+        model.isDirty = refreshedBookmark
+        if let url {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
         }
         model.undoManager.removeAllActions()
@@ -289,7 +291,6 @@ final class DocumentController {
         model.loadAvailableBeatCaches()
 
         var notes: [String] = []
-        if isNewerSchema { notes.append("saved in a newer format — saving downconverts to this version") }
         if refreshedBookmark { notes.append("media moved — save to update its location") }
         if !unresolved.isEmpty { notes.append("\(unresolved.count) media file(s) need relinking") }
         if !eventLogs.unresolved.isEmpty {

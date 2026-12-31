@@ -96,7 +96,6 @@ enum ProjectLoader {
         project.paddedBackground = PaddedBackgroundBundleResolver.resolve(
             document.paddedBackground, bundleURL: bundleURL)
         project.keystrokeOverlayClips = document.keystrokeOverlayClips
-        // Phase 45: scene doc is migrated on decode (in ProjectDocument.init(from:)).
         project.sceneDoc = document.sceneDoc
         project.layoutTracks = document.layoutTracks.map {
             let track = LayoutTrack(id: $0.id, name: $0.name)

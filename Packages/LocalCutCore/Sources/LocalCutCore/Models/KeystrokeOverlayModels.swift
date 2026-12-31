@@ -18,10 +18,10 @@ public enum KeystrokeDisplayMode: String, Hashable, Codable, Sendable {
 
 /// A single keystroke event prepared for overlay rendering. Derived from
 /// `ScreencastEvent` entries of kind `.key`.
-public struct KeystrokeOverlayEvent: Hashable, Identifiable, Sendable {
+public struct KeystrokeOverlayEvent: Hashable, Codable, Identifiable, Sendable {
     public let id: UUID
     /// When the keystroke appears on the timeline.
-    public var time: CMTime
+    @CodedTime public var time: CMTime
     /// The display text for this keystroke (e.g. "⌘", "A", "Return").
     public var displayText: String
     /// How this keystroke should be rendered.
@@ -33,29 +33,6 @@ public struct KeystrokeOverlayEvent: Hashable, Identifiable, Sendable {
         self.time = time
         self.displayText = displayText
         self.displayMode = displayMode
-    }
-}
-
-extension KeystrokeOverlayEvent: Codable {
-    private enum CodingKeys: String, CodingKey {
-        case id, time, displayText, displayMode
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .time)
-        time = timeCode.cmTime
-        displayText = try c.decode(String.self, forKey: .displayText)
-        displayMode = try c.decode(KeystrokeDisplayMode.self, forKey: .displayMode)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(CMTimeCode(time), forKey: .time)
-        try c.encode(displayText, forKey: .displayText)
-        try c.encode(displayMode, forKey: .displayMode)
     }
 }
 
@@ -111,12 +88,12 @@ public struct KeystrokeOverlayStyle: Hashable, Codable, Sendable {
 
 /// A timeline clip that renders keystroke events from a Phase 43 event log.
 /// This is a virtual clip — it does not hold media but drives overlay rendering.
-public struct KeystrokeOverlayClip: Hashable, Identifiable, Sendable {
+public struct KeystrokeOverlayClip: Hashable, Codable, Identifiable, Sendable {
     public let id: UUID
     /// The session ID of the source event log.
     public var sourceSessionID: UUID
     /// The time range on the timeline this overlay covers.
-    public var timeRange: CMTimeRange
+    @CodedTimeRange public var timeRange: CMTimeRange
     /// The events to render, derived from the event log.
     public var events: [KeystrokeOverlayEvent]
     /// Style parameters.
@@ -136,35 +113,5 @@ public struct KeystrokeOverlayClip: Hashable, Identifiable, Sendable {
         self.events = events
         self.style = style
         self.opacity = max(0, min(1, opacity))
-    }
-}
-
-extension KeystrokeOverlayClip: Codable {
-    private enum CodingKeys: String, CodingKey {
-        case id, sourceSessionID, timeRangeStart, timeRangeDuration
-        case events, style, opacity
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        sourceSessionID = try c.decode(UUID.self, forKey: .sourceSessionID)
-        let startCode = try c.decode(CMTimeCode.self, forKey: .timeRangeStart)
-        let durationCode = try c.decode(CMTimeCode.self, forKey: .timeRangeDuration)
-        timeRange = CMTimeRange(start: startCode.cmTime, duration: durationCode.cmTime)
-        events = try c.decodeIfPresent([KeystrokeOverlayEvent].self, forKey: .events) ?? []
-        style = try c.decodeIfPresent(KeystrokeOverlayStyle.self, forKey: .style) ?? KeystrokeOverlayStyle()
-        opacity = try c.decodeIfPresent(Float.self, forKey: .opacity) ?? 1
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(sourceSessionID, forKey: .sourceSessionID)
-        try c.encode(CMTimeCode(timeRange.start), forKey: .timeRangeStart)
-        try c.encode(CMTimeCode(timeRange.duration), forKey: .timeRangeDuration)
-        try c.encode(events, forKey: .events)
-        try c.encode(style, forKey: .style)
-        try c.encode(opacity, forKey: .opacity)
     }
 }

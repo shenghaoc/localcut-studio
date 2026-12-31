@@ -32,6 +32,11 @@
                 "target_url" : "A0000000-0000-0000-0000-000000000002"
               }
             },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
+              }
+            },
             "name" : "Clip2997.mov",
             "OTIO_SCHEMA" : "Clip.2",
             "source_range" : {
