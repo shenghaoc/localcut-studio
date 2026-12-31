@@ -225,6 +225,61 @@ struct ScreencastCalloutTransformKeyframeTests {
         }
     }
 
+    @Test("The first keyframe doesn't move a callout", arguments: CalloutKind.allCases)
+    func firstKeyframeKeepsPicture(kind: CalloutKind) throws {
+        let size = CGSize(width: 200, height: 100)
+        let model = EditorModel()
+        model.project.renderSize = size
+        let callout = CalloutClip(
+            kind: kind, timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 4, timescale: 1)),
+            positionOffset: CGSize(width: 20, height: 12), scale: 1.25, rotation: 0.6,
+            rect: CGRect(x: 0.55, y: 0.3, width: 0.3, height: 0.2))
+        model.project.callouts = [callout]
+        model.selectedCalloutID = callout.id
+        model.preview.currentTime = 1
+        let source = checkerboardFixture(size: size)
+        let before = EffectCompositor().calloutLayer(
+            for: callout, time: CMTime(value: 1, timescale: 1), sourceImage: source, renderSize: size)
+
+        model.addOrUpdateSelectedCalloutTransformKeyframe()
+        let after = EffectCompositor().calloutLayer(
+            for: model.project.callouts[0], time: CMTime(value: 1, timescale: 1), sourceImage: source, renderSize: size)
+
+        let pairs = zip(try #require(before.flatMap { rgbaBytes($0, size: size) }),
+                        try #require(after.flatMap { rgbaBytes($0, size: size) }))
+        #expect(pairs.allSatisfy { abs(Int($0) - Int($1)) <= 2 })
+    }
+
+    /// 20 pixels right of the centre, a quarter turn clockwise: 20 pixels below it.
+    @Test("A callout turns in pixels, not in fractions of a wide picture", arguments: [
+        CalloutKind.box, .spotlight, .blurRegion])
+    func rotationKeepsDistances(kind: CalloutKind) throws {
+        let size = CGSize(width: 200, height: 100)
+        let callout = CalloutClip(
+            kind: kind, timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)),
+            rotation: .pi / 2,
+            rect: CGRect(x: 0.57, y: 0.44, width: 0.06, height: 0.12),
+            boxStyle: BoxCalloutStyle(cornerRadius: 0, fillOpacity: 1),
+            spotlightStyle: SpotlightCalloutStyle(radius: 0.02, dimOpacity: 1, feather: 0),
+            blurRegionStyle: BlurRegionCalloutStyle(blurRadius: 20, cornerRadius: 0))
+        let source = checkerboardFixture(size: size)
+        let image = try #require(EffectCompositor().calloutLayer(
+            for: callout, time: .zero, sourceImage: source, renderSize: size))
+        let bytes = try #require(rgbaBytes(image, size: size))
+        let plain = try #require(rgbaBytes(source, size: size))
+
+        func isMarked(x: Int, y: Int) throws -> Bool {
+            let now = try #require(pixel(bytes, width: 200, x: x, y: y))
+            let source = try #require(pixel(plain, width: 200, x: x, y: y))
+            let changed = zip(now, source).contains { abs(Int($0) - Int($1)) > 20 }
+            // A spotlight leaves its centre alone and changes the rest.
+            return kind == .spotlight ? !changed : changed && now[3] > 0
+        }
+        #expect(try isMarked(x: 100, y: 70))
+        #expect(try !isMarked(x: 100, y: 58))
+        #expect(try !isMarked(x: 120, y: 50))
+    }
+
     @Test("Padded background fits the full foreground into the inset frame")
     func paddedBackgroundFitsForegroundInsteadOfCropping() throws {
         let size = CGSize(width: 100, height: 100)
