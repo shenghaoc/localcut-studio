@@ -39,8 +39,8 @@ struct TerminationTests {
     func delegateIsInstalled() {
         // Uses the recording guard, which refuses without showing an alert.
         let model = LocalCutStudioAppState.model
-        model.isStartingRecording = true
-        defer { model.isStartingRecording = false }
+        model.recorder.isStarting = true
+        defer { model.recorder.isStarting = false }
         #expect(NSApp.delegate?.applicationShouldTerminate?(NSApp) == .terminateCancel)
         #expect(model.statusMessage == "Wait for the recording to start before quitting.")
     }

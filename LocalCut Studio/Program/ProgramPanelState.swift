@@ -99,7 +99,7 @@ final class ProgramPanelState {
             statusMessage = error.localizedDescription
             return
         }
-        guard let root = rootURL ?? model.resolvedRecordingsFolder(promptIfMissing: true) else {
+        guard let root = rootURL ?? model.recorder.resolvedFolder(promptIfMissing: true) else {
             statusMessage = "Choose a recordings folder before starting Program Mode."
             return
         }

@@ -108,12 +108,6 @@ struct ProjectState: Equatable, Sendable {
     }
 }
 
-struct RecordingUndoState: Equatable, Sendable {
-    var lastRecordingSlots: [RecordingSlot]
-    var hasLastRecordingTake: Bool
-    var lastRecordingPiPPreset: PiPPreset?
-}
-
 // MARK: - Undo / redo
 
 extension EditorModel {
@@ -307,25 +301,12 @@ extension EditorModel {
         return true
     }
 
-    func captureRecordingUndoState() -> RecordingUndoState {
-        RecordingUndoState(
-            lastRecordingSlots: lastRecordingSlots,
-            hasLastRecordingTake: hasLastRecordingTake,
-            lastRecordingPiPPreset: lastRecordingPiPPreset)
-    }
-
-    func applyRecordingUndoState(_ state: RecordingUndoState) {
-        lastRecordingSlots = state.lastRecordingSlots
-        hasLastRecordingTake = state.hasLastRecordingTake
-        lastRecordingPiPPreset = state.lastRecordingPiPPreset
-    }
-
     @discardableResult
     func registerRecordingImportUndo(name: String,
                                      before: ProjectState,
                                      beforeRecording: RecordingUndoState) -> Bool {
         let after = captureState()
-        let afterRecording = captureRecordingUndoState()
+        let afterRecording = take.undoState
         guard before != after || beforeRecording != afterRecording else { return false }
         registerUndo(
             name: name,
@@ -415,7 +396,7 @@ extension EditorModel {
             MainActor.assumeIsolated {
                 model.applyState(before)
                 if let beforeRecording {
-                    model.applyRecordingUndoState(beforeRecording)
+                    model.take.restore(beforeRecording)
                 }
                 model.markDirty()
                 model.registerUndo(

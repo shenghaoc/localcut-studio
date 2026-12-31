@@ -663,24 +663,23 @@ extension EditorModel {
     }
 
     private var hasActiveRecordingLifecycle: Bool {
-        isCountdownActive || isRecording || isPaused || isStartingRecording || isPausingRecording || isStoppingRecording
-            || programSession != nil
+        recorder.isCountdownActive || recorder.isBusy || programSession != nil
     }
 
     private func recordingLifecycleBlockMessage(action: String) -> String {
-        if isCountdownActive {
+        if recorder.isCountdownActive {
             return "Cancel the countdown before \(action)."
         }
-        if isStartingRecording {
+        if recorder.isStarting {
             return "Wait for the recording to start before \(action)."
         }
-        if isPausingRecording {
+        if recorder.isPausing {
             return "Finish pausing the recording before \(action)."
         }
-        if isStoppingRecording {
+        if recorder.isStopping {
             return "Finish stopping the recording before \(action)."
         }
-        if isPaused {
+        if recorder.isPaused {
             return "Resume and stop the recording before \(action)."
         }
         if programSession != nil {

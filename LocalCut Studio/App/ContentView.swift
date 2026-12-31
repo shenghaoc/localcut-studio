@@ -106,26 +106,26 @@ struct RecorderCommands: Commands {
     var body: some Commands {
         CommandMenu("Record") {
             Button("Open Recorder") {
-                model.requestRecorder()
+                model.recorder.present()
             }
-            .disabled(model.isRecording || model.isPaused || model.isCountdownActive || model.isStartingRecording || model.isPausingRecording || model.isStoppingRecording)
+            .disabled(model.recorder.isCountdownActive || model.recorder.isBusy)
 
             Button("Choose Recordings Folder…") {
-                _ = model.chooseRecordingsFolder()
+                _ = model.recorder.chooseFolder()
             }
-            .disabled(model.isRecording || model.isPaused || model.isCountdownActive || model.isStartingRecording || model.isPausingRecording || model.isStoppingRecording)
+            .disabled(model.recorder.isCountdownActive || model.recorder.isBusy)
 
             Divider()
 
             Button("Collapse Recording Gaps") {
-                model.collapseRecordingGap()
+                model.take.collapseGaps()
             }
-            .disabled(!model.canCollapseRecordingGaps)
+            .disabled(!model.take.canCollapseGaps)
 
             Button("Retake Last Recording") { [weak model] in
-                Task { [weak model] in await model?.retakeRecording() }
+                Task { [weak model] in await model?.take.recordAgain() }
             }
-            .disabled(!model.canRetakeRecording)
+            .disabled(!model.take.canRetake)
         }
     }
 }
@@ -303,6 +303,7 @@ struct EditorView: View {
     @State private var isEdlTrackPickerPresented = false
 
     var body: some View {
+        @Bindable var recorder = model.recorder
         VSplitView {
             HSplitView {
                 MediaBinView(model: model)
@@ -339,7 +340,7 @@ struct EditorView: View {
         .safeAreaInset(edge: .bottom) { statusBar }
         .onAppear { [model] in
             editorRegistry.markReady(model)
-            Task { [weak model] in await model?.scanRecoveredRecordings() }
+            Task { [weak model] in await model?.take.scanRecoveredSessions() }
         }
         .onDisappear {
             editorRegistry.markUnavailable(model)
@@ -375,14 +376,14 @@ struct EditorView: View {
         } message: {
             Text("CMX3600 EDL exports a single video track.")
         }
-        .sheet(isPresented: $model.isRecorderPresented) {
+        .sheet(isPresented: $recorder.isPresented) {
             RecorderSetupView(model: model)
         }
         .sheet(isPresented: $model.isAutoCaptionReviewPresented) {
             AutoCaptionReviewView(model: model)
         }
         .overlay {
-            if model.isCountdownActive {
+            if model.recorder.isCountdownActive {
                 RecordingCountdownView(model: model)
                     .transition(.opacity)
             }
@@ -478,10 +479,10 @@ struct EditorView: View {
             .help("Delete selected clip or transition")
             .accessibilityLabel("Delete selected clip or transition")
 
-            if model.isRecording || model.isPaused {
-                if model.isPaused {
+            if model.recorder.isRecording || model.recorder.isPaused {
+                if model.recorder.isPaused {
                     Button { [weak model] in
-                        Task { [weak model] in await model?.resumeRecording() }
+                        Task { [weak model] in await model?.recorder.resume() }
                     } label: {
                         Label("Resume", systemImage: "play.circle.fill")
                     }
@@ -490,7 +491,7 @@ struct EditorView: View {
                     .accessibilityLabel("Resume recording")
                 } else {
                     Button { [weak model] in
-                        Task { [weak model] in await model?.pauseRecording() }
+                        Task { [weak model] in await model?.recorder.pause() }
                     } label: {
                         Label("Pause", systemImage: "pause.circle.fill")
                     }
@@ -499,43 +500,43 @@ struct EditorView: View {
                     .accessibilityLabel("Pause recording")
                 }
                 Button {
-                    model.stopRecording()
+                    model.recorder.stop()
                 } label: {
                     Label("Stop", systemImage: "stop.circle.fill")
                 }
                 .labelStyle(.iconOnly)
-                .disabled(model.isStartingRecording || model.isPausingRecording || model.isStoppingRecording)
+                .disabled(model.recorder.isStarting || model.recorder.isPausing || model.recorder.isStopping)
                 .help("Stop recording")
                 .accessibilityLabel("Stop recording")
             } else {
                 Button {
-                    model.requestRecorder()
+                    model.recorder.present()
                 } label: {
                     Label("Record", systemImage: "record.circle")
                 }
                 .labelStyle(.iconOnly)
-                .disabled(model.isCountdownActive || model.isStartingRecording || model.isPausingRecording || model.isStoppingRecording)
+                .disabled(model.recorder.isCountdownActive || model.recorder.isStarting || model.recorder.isPausing || model.recorder.isStopping)
                 .help("Open recorder")
                 .accessibilityLabel("Open recorder")
 
-                if model.hasLastRecordingTake {
+                if model.take.exists {
                     Button {
-                        model.collapseRecordingGap()
+                        model.take.collapseGaps()
                     } label: {
                         Label("Collapse Recording Gaps", systemImage: "arrow.left.and.right")
                     }
                     .labelStyle(.iconOnly)
-                    .disabled(!model.canCollapseRecordingGaps)
+                    .disabled(!model.take.canCollapseGaps)
                     .help("Collapse pause gaps in the last recording")
                     .accessibilityLabel("Collapse pause gaps in the last recording")
 
                     Button { [weak model] in
-                        Task { [weak model] in await model?.retakeRecording() }
+                        Task { [weak model] in await model?.take.recordAgain() }
                     } label: {
                         Label("Retake Last Recording", systemImage: "arrow.counterclockwise")
                     }
                     .labelStyle(.iconOnly)
-                    .disabled(!model.canRetakeRecording)
+                    .disabled(!model.take.canRetake)
                     .help("Retake the last recording in the same timeline slot")
                     .accessibilityLabel("Retake the last recording in the same timeline slot")
                 }
@@ -579,20 +580,20 @@ struct EditorView: View {
                 relinkBanner
                 Spacer()
             }
-            if model.isRecording || model.isPaused {
-                Image(systemName: model.isPaused ? "pause.circle.fill" : "record.circle.fill")
-                    .foregroundStyle(model.isPaused ? .orange : .red)
+            if model.recorder.isRecording || model.recorder.isPaused {
+                Image(systemName: model.recorder.isPaused ? "pause.circle.fill" : "record.circle.fill")
+                    .foregroundStyle(model.recorder.isPaused ? .orange : .red)
                     .font(.caption)
                     .accessibilityHidden(true)
                 RecordingElapsedView(model: model)
-                Text("\(model.recordingSourceCount) source\(model.recordingSourceCount == 1 ? "" : "s")")
+                Text("\(model.recorder.sourceCount) source\(model.recorder.sourceCount == 1 ? "" : "s")")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                if model.recordingBackpressureCount > 0 {
+                if model.recorder.backpressureCount > 0 {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
-                        .accessibilityLabel("\(model.recordingBackpressureCount) backpressure warning\(model.recordingBackpressureCount == 1 ? "" : "s")")
+                        .accessibilityLabel("\(model.recorder.backpressureCount) backpressure warning\(model.recorder.backpressureCount == 1 ? "" : "s")")
                 }
                 if let recordingStatusMessage {
                     Text(recordingStatusMessage)
@@ -628,20 +629,20 @@ struct EditorView: View {
     }
 
     private var recordingStatusMessage: String? {
-        if model.recordingDiskWarning == .stop {
+        if model.recorder.diskWarning == .stop {
             return "Disk space critically low — stopping recording."
         }
-        if model.recordingDiskWarning == .warn {
+        if model.recorder.diskWarning == .warn {
             return "Low disk space — recording will stop at 5% free."
         }
-        if model.recordingBackpressureCount > 0 || model.statusMessage != "Recording…" {
+        if model.recorder.backpressureCount > 0 || model.statusMessage != "Recording…" {
             return model.statusMessage
         }
         return nil
     }
 
     private var recordingStatusColor: Color {
-        if model.recordingDiskWarning != nil || model.recordingBackpressureCount > 0 {
+        if model.recorder.diskWarning != nil || model.recorder.backpressureCount > 0 {
             return .orange
         }
         return .secondary
@@ -834,33 +835,33 @@ struct WindowConfigurator: NSViewRepresentable {
     }
 }
 
-/// Extracted view to isolate high-frequency observation of `model.recordingElapsedSeconds`.
+/// Extracted view to isolate high-frequency observation of `model.recorder.elapsedSeconds`.
 private struct RecordingElapsedView: View {
     let model: EditorModel
 
     var body: some View {
-        let elapsed = formatElapsed(model.recordingElapsedSeconds)
+        let elapsed = formatElapsed(model.recorder.elapsedSeconds)
         Text(elapsed)
             .font(.caption.monospacedDigit())
-            .foregroundStyle(model.isPaused ? .orange : .red)
-            .accessibilityLabel("\(model.isPaused ? "Paused" : "Recording") elapsed \(elapsed)")
+            .foregroundStyle(model.recorder.isPaused ? .orange : .red)
+            .accessibilityLabel("\(model.recorder.isPaused ? "Paused" : "Recording") elapsed \(elapsed)")
     }
 }
 
-/// Isolates observation of `model.recordingDiskFreeBytes` and `model.recordingDiskWarning`
+/// Isolates observation of `model.recorder.diskFreeBytes` and `model.recorder.diskWarning`
 /// so the parent view is not invalidated by disk-space polling.
 private struct RecordingDiskSpaceView: View {
     let model: EditorModel
 
     var body: some View {
-        if let free = model.recordingDiskFreeBytes {
+        if let free = model.recorder.diskFreeBytes {
             Text("|")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
             Text("\(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) free")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(model.recordingDiskWarning == .warn ? .orange : .secondary)
+                .foregroundStyle(model.recorder.diskWarning == .warn ? .orange : .secondary)
                 .accessibilityLabel("Disk free: \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file))")
         }
     }

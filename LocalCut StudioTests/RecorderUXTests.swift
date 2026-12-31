@@ -552,11 +552,11 @@ struct CountdownStateTests {
     @Test("Cancel countdown resets isCountdownActive")
     func cancelCountdown() {
         let model = EditorModel()
-        model.isCountdownActive = true
-        model.countdownRemaining = 3
-        model.cancelCountdown()
-        #expect(!model.isCountdownActive)
-        #expect(model.countdownRemaining == 0)
+        model.recorder.isCountdownActive = true
+        model.recorder.countdownRemaining = 3
+        model.recorder.cancelCountdown()
+        #expect(!model.recorder.isCountdownActive)
+        #expect(model.recorder.countdownRemaining == 0)
         #expect(model.statusMessage == "Countdown cancelled.")
     }
 }
@@ -572,11 +572,11 @@ struct ReplayBufferTimelineInsertionTests {
         let model = EditorModel()
         let manager = ReplayBufferManager(sessionUUID: UUID())
         try await manager.enable()
-        model.replayBufferManager = manager
+        model.replay.manager = manager
 
-        model.teardownReplayBuffer(manager)
+        model.replay.release(manager)
 
-        #expect(model.replayBufferManager == nil)
+        #expect(model.replay.manager == nil)
         #expect(!manager.isEnabled)
     }
 
@@ -599,7 +599,7 @@ struct ReplayBufferTimelineInsertionTests {
         let model = EditorModel()
         model.currentTime = 4
 
-        await model.insertReplayClips([
+        await model.replay.insert([
             ReplayBufferSavedClip(
                 url: screenURL,
                 duration: duration,
@@ -653,17 +653,16 @@ struct RecordingGapCollapseTests {
         let track = Track(name: "Screen", kind: .video)
         track.clips = [second, unrelated, first, third]
         model.project.videoTracks = [track]
-        model.lastRecordingSlots = [first, second, third].map { clip in
+        model.take.slots = [first, second, third].map { clip in
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,
                 clipID: clip.id,
                 timelineStart: clip.timelineStart)
         }
-        model.hasLastRecordingTake = true
-        #expect(model.canCollapseRecordingGaps)
+        #expect(model.take.canCollapseGaps)
 
-        model.collapseRecordingGap()
+        model.take.collapseGaps()
 
         let startsByID = Dictionary(uniqueKeysWithValues: track.clips.map { ($0.id, $0.timelineStart.seconds) })
         #expect(startsByID[first.id] == 0)
@@ -689,7 +688,7 @@ struct RecordingGapCollapseTests {
         let webcamTrack = Track(name: "Webcam", kind: .video)
         webcamTrack.clips = [webcamFirst, webcamSecond]
         model.project.videoTracks = [screenTrack, webcamTrack]
-        model.lastRecordingSlots = [
+        model.take.slots = [
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: screenTrack.id,
@@ -712,7 +711,7 @@ struct RecordingGapCollapseTests {
                 timelineStart: webcamSecond.timelineStart),
         ]
 
-        model.collapseRecordingGap()
+        model.take.collapseGaps()
 
         #expect(screenTrack.clips[1].timelineStart.seconds == 2)
         #expect(webcamTrack.clips[1].timelineStart.seconds == 2)
@@ -730,16 +729,15 @@ struct RecordingGapCollapseTests {
         let track = Track(name: "Screen", kind: .video)
         track.clips = [first, second]
         model.project.videoTracks = [track]
-        model.lastRecordingSlots = [first, second].map { clip in
+        model.take.slots = [first, second].map { clip in
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,
                 clipID: clip.id,
                 timelineStart: clip.timelineStart)
         }
-        model.hasLastRecordingTake = true
 
-        model.collapseRecordingGap()
+        model.take.collapseGaps()
 
         #expect(model.statusMessage == "No recording gaps to collapse.")
         #expect(!model.canUndo)
@@ -748,10 +746,14 @@ struct RecordingGapCollapseTests {
     @Test("Retake availability requires a stored request and idle recorder")
     func retakeAvailabilityRequiresRequestAndIdleRecorder() {
         let model = EditorModel()
-        model.hasLastRecordingTake = true
-        #expect(!model.canRetakeRecording)
+        model.take.slots = [RecordingSlot(
+            key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
+            trackID: UUID(),
+            clipID: UUID(),
+            timelineStart: .zero)]
+        #expect(!model.take.canRetake)
 
-        model.lastRecordingRequest = CaptureStartRequest(
+        model.take.request = CaptureStartRequest(
             target: nil,
             includeSystemAudio: true,
             webcamDeviceID: nil,
@@ -760,10 +762,10 @@ struct RecordingGapCollapseTests {
             frameRate: 30,
             fragmentInterval: CMTime(seconds: 2, preferredTimescale: 600),
             capabilities: Capabilities.current)
-        #expect(model.canRetakeRecording)
+        #expect(model.take.canRetake)
 
-        model.isStartingRecording = true
-        #expect(!model.canRetakeRecording)
+        model.recorder.isStarting = true
+        #expect(!model.take.canRetake)
     }
 
     @Test("Retake track indices are keyed per recording slot")
@@ -798,7 +800,7 @@ struct RecordingGapCollapseTests {
                 timelineStart: .zero),
         ]
 
-        let indices = model.currentTrackIndicesBySlot(slots)
+        let indices = model.take.trackIndices(of: slots)
 
         #expect(indices[slots[0].key] == 0)
         #expect(indices[slots[1].key] == 1)
@@ -831,18 +833,16 @@ struct RecordingGapCollapseTests {
             trackID: previousTrack.id,
             clipID: previousClip.id,
             timelineStart: previousStart)
-        model.lastRecordingSlots = [previousSlot]
-        model.hasLastRecordingTake = true
+        model.take.slots = [previousSlot]
         let beforeRetake = model.captureState()
 
         model.project.mediaItems = []
         model.project.videoTracks = []
-        model.lastRecordingSlots = []
-        model.hasLastRecordingTake = false
-        model.retakeUndoBefore = beforeRetake
-        model.retakePreviousSlots = [previousSlot]
-        model.retakeTimelinePositions = [key: previousStart]
-        model.retakeTrackIndices = [key: 0]
+        model.take.slots = []
+        model.take.retake = RecordedTake.Retake(
+            undoBefore: beforeRetake,
+            slots: [previousSlot],
+            trackIndices: [key: 0])
 
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("RetakeUndoRedo-\(UUID().uuidString)", isDirectory: true)
@@ -897,13 +897,13 @@ struct RecordingGapCollapseTests {
             manifest: manifest,
             wasRecovered: false)
 
-        let landed = await model.landCaptureSession(result)
+        let landed = await model.take.land(result)
 
         #expect(landed)
         #expect(model.statusMessage == "Retake added to timeline.")
         #expect(model.undoTitle.contains("Retake Recording"))
         let replacementMediaID = try #require(model.project.mediaItems.first?.id)
-        let replacementSlots = model.lastRecordingSlots
+        let replacementSlots = model.take.slots
         #expect(replacementSlots.count == 1)
         #expect(replacementSlots.first?.timelineStart == previousStart)
         #expect(model.project.videoTracks.first?.clips.first?.timelineStart == previousStart)
@@ -912,15 +912,15 @@ struct RecordingGapCollapseTests {
 
         #expect(model.project.mediaItems.map(\.id) == [previousMedia.id])
         #expect(model.project.videoTracks.first?.clips.map(\.id) == [previousClip.id])
-        #expect(model.lastRecordingSlots == [previousSlot])
-        #expect(model.hasLastRecordingTake)
+        #expect(model.take.slots == [previousSlot])
+        #expect(model.take.exists)
         #expect(model.canRedo)
 
         model.redo()
 
         #expect(model.project.mediaItems.map(\.id) == [replacementMediaID])
-        #expect(model.lastRecordingSlots == replacementSlots)
-        #expect(model.hasLastRecordingTake)
+        #expect(model.take.slots == replacementSlots)
+        #expect(model.take.exists)
         #expect(model.project.videoTracks.first?.clips.first?.timelineStart == previousStart)
     }
 }
@@ -948,60 +948,60 @@ struct RecordingTransportErrorHandlingTests {
     @Test("Pause error from stale coordinator state resets recording UI")
     func pauseErrorFromStaleCoordinatorStateResetsRecordingUI() async {
         let model = EditorModel()
-        model.isRecording = true
-        model.recordingMicLevel = 0.5
+        model.recorder.isRecording = true
+        model.recorder.micLevel = 0.5
 
-        await model.pauseRecording()
+        await model.recorder.pause()
 
-        #expect(!model.isRecording)
-        #expect(!model.isPaused)
-        #expect(!model.isPausingRecording)
-        #expect(model.recordingMicLevel == 0)
+        #expect(!model.recorder.isRecording)
+        #expect(!model.recorder.isPaused)
+        #expect(!model.recorder.isPausing)
+        #expect(model.recorder.micLevel == 0)
         #expect(model.statusMessage == "Could not pause: No recording is running. Try stopping and restarting the recording instead.")
     }
 
     @Test("Resume error is surfaced while keeping paused state retryable")
     func resumeErrorKeepsPausedStateRetryable() async {
         let model = EditorModel()
-        model.isPaused = true
+        model.recorder.isPaused = true
 
-        await model.resumeRecording()
+        await model.recorder.resume()
 
-        #expect(model.isPaused)
-        #expect(!model.isRecording)
-        #expect(!model.isStartingRecording)
+        #expect(model.recorder.isPaused)
+        #expect(!model.recorder.isRecording)
+        #expect(!model.recorder.isStarting)
         #expect(model.statusMessage == "Could not resume: Capture failed: No paused recording to resume. Try stopping and restarting the recording instead.")
     }
 
     @Test("Stop error clears stale recording UI state")
     func stopErrorClearsStaleRecordingUIState() async throws {
         let model = EditorModel()
-        model.isRecording = true
-        model.recordingStartedAt = Date()
-        model.recordingElapsedSeconds = 12
-        model.recordingDiskFreeBytes = 100
-        model.recordingDiskWarning = .warn
-        model.recordingSourceCount = 2
-        model.recordingBackpressureCount = 1
-        model.recordingIncludesMicrophone = true
-        model.recordingMicLevel = 0.8
+        model.recorder.isRecording = true
+        model.recorder.startedAt = Date()
+        model.recorder.elapsedSeconds = 12
+        model.recorder.diskFreeBytes = 100
+        model.recorder.diskWarning = .warn
+        model.recorder.sourceCount = 2
+        model.recorder.backpressureCount = 1
+        model.recorder.includesMicrophone = true
+        model.recorder.micLevel = 0.8
 
-        model.stopRecording()
-        for _ in 0..<50 where model.isStoppingRecording {
+        model.recorder.stop()
+        for _ in 0..<50 where model.recorder.isStopping {
             try await Task.sleep(for: .milliseconds(10))
         }
 
-        #expect(!model.isStoppingRecording)
-        #expect(!model.isRecording)
-        #expect(!model.isPaused)
-        #expect(model.recordingStartedAt == nil)
-        #expect(model.recordingElapsedSeconds == 0)
-        #expect(model.recordingDiskFreeBytes == nil)
-        #expect(model.recordingDiskWarning == nil)
-        #expect(model.recordingSourceCount == 0)
-        #expect(model.recordingBackpressureCount == 0)
-        #expect(!model.recordingIncludesMicrophone)
-        #expect(model.recordingMicLevel == 0)
+        #expect(!model.recorder.isStopping)
+        #expect(!model.recorder.isRecording)
+        #expect(!model.recorder.isPaused)
+        #expect(model.recorder.startedAt == nil)
+        #expect(model.recorder.elapsedSeconds == 0)
+        #expect(model.recorder.diskFreeBytes == nil)
+        #expect(model.recorder.diskWarning == nil)
+        #expect(model.recorder.sourceCount == 0)
+        #expect(model.recorder.backpressureCount == 0)
+        #expect(!model.recorder.includesMicrophone)
+        #expect(model.recorder.micLevel == 0)
         #expect(model.statusMessage == "No recording is running.")
     }
 }
@@ -1031,11 +1031,11 @@ struct RecordingDocumentCommandGuardTests {
 
         func setup(model: EditorModel) {
             switch self {
-            case .paused: model.isPaused = true
-            case .countdown: model.isCountdownActive = true
-            case .starting: model.isStartingRecording = true
-            case .pausing: model.isPausingRecording = true
-            case .stopping: model.isStoppingRecording = true
+            case .paused: model.recorder.isPaused = true
+            case .countdown: model.recorder.isCountdownActive = true
+            case .starting: model.recorder.isStarting = true
+            case .pausing: model.recorder.isPausing = true
+            case .stopping: model.recorder.isStopping = true
             }
         }
 
@@ -1063,7 +1063,7 @@ struct RecordingDocumentCommandGuardTests {
     @Test("New and Open never replace a paused recording project")
     func projectReplacementCommandsAreBlockedWhilePaused() async {
         let model = EditorModel()
-        model.isPaused = true
+        model.recorder.isPaused = true
         var confirmedNewProject = false
         var resetProject = false
 
@@ -1116,38 +1116,38 @@ struct FloatingPanelFallbackTests {
     @Test("Main-window recording state is independent of floating panel visibility")
     func mainWindowStateIndependentOfPanel() {
         let model = EditorModel()
-        model.isRecording = true
-        model.isPaused = false
-        model.floatingPanelController.hide()
-        #expect(model.isRecording)
-        #expect(!model.isPaused)
+        model.recorder.isRecording = true
+        model.recorder.isPaused = false
+        model.recorder.floatingPanel.hide()
+        #expect(model.recorder.isRecording)
+        #expect(!model.recorder.isPaused)
     }
 
     @Test("Hide-while-recording defaults to false")
     func hideWhileRecordingDefaultsToFalse() {
         let model = EditorModel()
-        #expect(!model.hideFloatingPanelWhileRecording)
+        #expect(!model.recorder.hidesFloatingPanel)
     }
 
     @Test("Floating panel show/hide/close lifecycle does not affect recording state")
     func panelLifecycleDoesNotAffectRecording() {
         let model = EditorModel()
-        model.isRecording = true
-        model.recordingSourceCount = 1
-        model.recordingMicLevel = 0.3
+        model.recorder.isRecording = true
+        model.recorder.sourceCount = 1
+        model.recorder.micLevel = 0.3
 
-        model.floatingPanelController.show(model: model)
-        #expect(model.floatingPanelController.isShown)
-        #expect(model.isRecording)
+        model.recorder.floatingPanel.show(model: model)
+        #expect(model.recorder.floatingPanel.isShown)
+        #expect(model.recorder.isRecording)
 
-        model.floatingPanelController.hide()
-        #expect(!model.floatingPanelController.isShown)
-        #expect(model.isRecording)
-        #expect(model.recordingSourceCount == 1)
-        #expect(model.recordingMicLevel == 0.3)
+        model.recorder.floatingPanel.hide()
+        #expect(!model.recorder.floatingPanel.isShown)
+        #expect(model.recorder.isRecording)
+        #expect(model.recorder.sourceCount == 1)
+        #expect(model.recorder.micLevel == 0.3)
 
-        model.floatingPanelController.close()
-        #expect(!model.floatingPanelController.isShown)
-        #expect(model.isRecording)
+        model.recorder.floatingPanel.close()
+        #expect(!model.recorder.floatingPanel.isShown)
+        #expect(model.recorder.isRecording)
     }
 }

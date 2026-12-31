@@ -182,7 +182,7 @@ struct ProgramRecoveryTests {
         try await writeOneSecond(of: microphone, in: directory)
         let model = EditorModel()
 
-        #expect(await model.landProgramRecovery(crashedSession(in: directory, sources: [screen, microphone])))
+        #expect(await model.take.landProgramRecovery(crashedSession(in: directory, sources: [screen, microphone])))
 
         #expect(model.project.mediaItems.count == 2)
         for item in model.project.mediaItems {
@@ -202,23 +202,23 @@ struct ProgramRecoveryTests {
         try await writeOneSecond(of: screen, in: directory)
         let session = crashedSession(in: directory, sources: [screen])
         let model = EditorModel()
-        model.recoveredCaptureSessions = [session]
+        model.take.recoveredSessions = [session]
         func finish() async throws {
-            while !model.importingRecoveredSessionIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            while !model.take.importingSessionIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         }
 
-        model.importRecoveredCaptureSession(session)
+        model.take.importRecovered(session)
         await Task.yield()
         model.sessionGeneration += 1
         try await finish()
         #expect(model.project.mediaItems.isEmpty)
-        #expect(model.recoveredCaptureSessions.count == 1, "it can still be added")
+        #expect(model.take.recoveredSessions.count == 1, "it can still be added")
 
-        model.importRecoveredCaptureSession(session)
-        model.importRecoveredCaptureSession(session)
+        model.take.importRecovered(session)
+        model.take.importRecovered(session)
         try await finish()
         #expect(model.project.mediaItems.count == 1)
-        #expect(model.recoveredCaptureSessions.isEmpty)
+        #expect(model.take.recoveredSessions.isEmpty)
     }
 
     @Test("A partly lost session lands the rest and names what is missing")
@@ -231,7 +231,7 @@ struct ProgramRecoveryTests {
         try await writeOneSecond(of: screen, in: directory)
         let model = EditorModel()
 
-        #expect(await model.landProgramRecovery(crashedSession(in: directory, sources: [screen, camera])))
+        #expect(await model.take.landProgramRecovery(crashedSession(in: directory, sources: [screen, camera])))
 
         #expect(model.project.mediaItems.count == 1)
         #expect(model.statusMessage.contains("Recovered 1 Program Mode source."))
@@ -249,7 +249,7 @@ struct ProgramRecoveryTests {
             atPath: directory.appendingPathComponent(screen.relativePath).path, contents: Data()))
         let model = EditorModel()
 
-        #expect(await !model.landProgramRecovery(crashedSession(in: directory, sources: [screen])))
+        #expect(await !model.take.landProgramRecovery(crashedSession(in: directory, sources: [screen])))
 
         #expect(model.project.mediaItems.isEmpty)
         #expect(model.project.layoutTracks.isEmpty)

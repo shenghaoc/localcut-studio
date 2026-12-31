@@ -70,6 +70,13 @@ final class EditorModel {
     /// Stored publish settings (endpoint, token, codec config).
     let publishSettings = PublishSettings()
 
+    // Each owner keeps its own state and reaches the project through the editor.
+    // An owner's async method holds the editor until it returns, because only
+    // the editor keeps the owner's `unowned` reference valid.
+    @ObservationIgnored private(set) lazy var recorder = Recorder(editor: self)
+    @ObservationIgnored private(set) lazy var take = RecordedTake(editor: self)
+    @ObservationIgnored private(set) lazy var replay = ReplayBuffer(editor: self)
+
     // Selection
     var selectedClipID: Clip.ID?
     var selectedMediaID: MediaItem.ID?
@@ -178,21 +185,6 @@ final class EditorModel {
     @ObservationIgnored private let previewRebuildCoordinator = PreviewRebuildCoordinator()
     @ObservationIgnored private let exportCoordinator = ExportCoordinator()
     @ObservationIgnored let documentController = DocumentController()
-    @ObservationIgnored let captureCoordinator = CaptureCoordinator()
-
-    // MARK: - Replay buffer (Phase 46)
-
-    /// The replay buffer manager for the current recording session, if any.
-    /// Ignored: UI only checks `!= nil` while observed `isRecording` is true.
-    /// Failed capture startup disables and releases it immediately, then clears
-    /// ring storage asynchronously.
-    @ObservationIgnored var replayBufferManager: ReplayBufferManager?
-    /// Whether the replay buffer is enabled for the current session.
-    var replayBufferEnabled: Bool = false
-    /// Current replay buffer duration setting.
-    var replayBufferDuration: ReplayBufferConfig.DurationOption = .seconds30
-    /// Whether a replay save is currently in progress.
-    var replaySaveInProgress: Bool = false
 
     // Skin smoothing debug
     var showSkinMask = false
@@ -226,73 +218,6 @@ final class EditorModel {
         didSet { syncDiagnosticsLifecycle() }
     }
     let diagnostics: DiagnosticsAgent
-
-    // Capture engine (Phase 41)
-    var isRecorderPresented = false
-    var isStartingRecording = false
-    var isRecording = false
-    var isPausingRecording = false
-    var isStoppingRecording = false
-    var hideFloatingPanelWhileRecording = false
-    var recordingStartedAt: Date?
-    var recordingElapsedSeconds: Double = 0
-    var recordingDiskFreeBytes: Int64?
-    var recordingDiskWarning: RecordingDiskWarning?
-    var recordingSourceCount: Int = 0
-    var recordingBackpressureCount: Int = 0
-    var recordingIncludesMicrophone = false
-    var recordingMicLevel: Float = 0
-    var recordingLiveMonitorLatencyMs: Double = 0
-    var recoveredCaptureSessions: [CaptureSessionResult] = []
-    /// The recovered sessions that are being added to the timeline.
-    var importingRecoveredSessionIDs: Set<UUID> = []
-    /// Security-scoped URL for the recordings folder. Owned by `EditorModel`;
-    /// updated on `@MainActor` recording setup/teardown and stopped in `deinit`.
-    @ObservationIgnored var recordingsFolderAccessURL: URL?
-    /// In-flight recording monitor task. Cancelled in `deinit` for cleanup.
-    @ObservationIgnored var recordingMonitorTask: Task<Void, Never>?
-    /// Accumulated wall-clock time spent paused, subtracted from elapsed display.
-    /// Ignored: consumed only by `recordingElapsedSeconds` computation; the
-    /// elapsed-seconds readout IS observed.
-    @ObservationIgnored var recordingPausedDuration: TimeInterval = 0
-    /// Wall-clock time when the current pause started, or nil if not paused.
-    @ObservationIgnored var pauseStartedAt: Date?
-
-    // Phase 42 — Recorder UX
-    var isCountdownActive = false
-    var countdownSeconds = 3
-    var countdownRemaining = 0
-    var isPaused = false
-    var hasLastRecordingTake = false
-    // Retake / recording-landing plumbing — ignored because the UI-facing flags
-    // (isRecording, isPaused, hasLastRecordingTake, activePiPPreset) are observed;
-    // these backing fields are only consumed by capture/retake logic.
-    /// Stored request for retake: replaces the most recent chunk-set in the same
-    /// timeline slot.
-    @ObservationIgnored var lastRecordingRequest: CaptureStartRequest?
-    /// Tracks the timeline slots occupied by the most recent recording landing,
-    /// so retake can replace them without touching unrelated tracks.
-    /// Ignored: consumed only by capture/retake logic; the UI reads
-    /// `hasLastRecordingTake` (observed) instead. (`RecorderUITestHarnessView`
-    /// reads `.isEmpty` directly, but that view is `#if DEBUG` only.)
-    @ObservationIgnored var lastRecordingSlots: [RecordingSlot] = []
-    /// When set, `landCaptureSession` uses these positions instead of capture PTS
-    /// so a retake lands in the original timeline slot.
-    @ObservationIgnored var retakeTimelinePositions: [RecordingSlotKey: CMTime] = [:]
-    /// Captured before a retake removes the old chunk set; landing registers one
-    /// undo step spanning both removal and replacement.
-    @ObservationIgnored var retakeUndoBefore: ProjectState?
-    @ObservationIgnored var retakePreviousSlots: [RecordingSlot] = []
-    /// Track indices from the original recording, keyed by source/chunk, so
-    /// retake can reinsert each replacement track at the same stack position.
-    @ObservationIgnored var retakeTrackIndices: [RecordingSlotKey: Int] = [:]
-    /// PiP preset applied to webcam tracks.
-    var activePiPPreset: PiPPreset?
-    /// Snapshot of the PiP preset from the last recording, for retake restores.
-    /// Ignored: backing field for retake logic; `activePiPPreset` IS observed.
-    @ObservationIgnored var lastRecordingPiPPreset: PiPPreset?
-    /// Floating control panel controller.
-    @ObservationIgnored let floatingPanelController = FloatingPanelController()
 
     /// AVPlayer time observer. Installed on `@MainActor`, removed in `deinit`.
     @ObservationIgnored private var timeObserver: Any?
@@ -466,7 +391,6 @@ final class EditorModel {
     isolated deinit {
         previewRebuildCoordinator.cancelAll()
         beatAnalysisTask?.cancel()
-        recordingMonitorTask?.cancel()
         silenceDetectionTask?.cancel()
         autoCaptionTask?.cancel()
         coalescedCommitTask?.cancel()
@@ -476,7 +400,6 @@ final class EditorModel {
         EffectCompositor.releaseOverlaySources(for: activeOverlaySourceRegistryID)
         for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
         bundleAccessURL?.stopAccessingSecurityScopedResource()
-        recordingsFolderAccessURL?.stopAccessingSecurityScopedResource()
     }
 
     /// Starts or stops the diagnostics agent to match the panel's visibility.

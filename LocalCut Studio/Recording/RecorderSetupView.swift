@@ -24,6 +24,8 @@ struct RecorderSetupView: View {
     @State private var selectedPiPPresetID: String? = PiPPreset.standardPresets.first?.id
 
     var body: some View {
+        @Bindable var recorder = model.recorder
+        @Bindable var replay = model.replay
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
@@ -102,13 +104,13 @@ struct RecorderSetupView: View {
                 }
 
                 Section("Replay Buffer") {
-                    Toggle("Enable replay buffer", isOn: $model.replayBufferEnabled)
-                    Picker("Duration", selection: $model.replayBufferDuration) {
+                    Toggle("Enable replay buffer", isOn: $replay.isEnabled)
+                    Picker("Duration", selection: $replay.duration) {
                         ForEach(ReplayBufferConfig.DurationOption.allCases) { option in
                             Text(option.displayName).tag(option)
                         }
                     }
-                    .disabled(!model.replayBufferEnabled)
+                    .disabled(!model.replay.isEnabled)
                     Text("Saves the last N seconds as a clip while recording continues.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -116,15 +118,15 @@ struct RecorderSetupView: View {
 
                 Section("Controls") {
                     Toggle("Hide floating controls while recording",
-                           isOn: $model.hideFloatingPanelWhileRecording)
+                           isOn: $recorder.hidesFloatingPanel)
                 }
 
                 Section("Storage") {
                     HStack {
-                        Text(model.recordingsFolderAccessURL?.lastPathComponent ?? "No folder selected")
-                            .foregroundStyle(model.recordingsFolderAccessURL == nil ? .secondary : .primary)
+                        Text(model.recorder.folderAccessURL?.lastPathComponent ?? "No folder selected")
+                            .foregroundStyle(model.recorder.folderAccessURL == nil ? .secondary : .primary)
                         Spacer()
-                        Button("Choose…") { _ = model.chooseRecordingsFolder() }
+                        Button("Choose…") { _ = model.recorder.chooseFolder() }
                             .accessibilityLabel("Choose recordings folder")
                             .accessibilityHint("Select where recordings are saved")
                     }
@@ -153,7 +155,7 @@ struct RecorderSetupView: View {
                 .font(.headline)
             Spacer()
             Button {
-                model.isRecorderPresented = false
+                model.recorder.isPresented = false
             } label: {
                 Image(systemName: "xmark")
             }
@@ -176,7 +178,7 @@ struct RecorderSetupView: View {
             }
             Spacer()
             Button("Cancel") {
-                model.isRecorderPresented = false
+                model.recorder.isPresented = false
             }
             Button {
                 start()
@@ -191,7 +193,7 @@ struct RecorderSetupView: View {
     }
 
     private var canStart: Bool {
-        if isLoadingSources || model.isRecording || model.isStartingRecording || model.isStoppingRecording { return false }
+        if isLoadingSources || model.recorder.isRecording || model.recorder.isStarting || model.recorder.isStopping { return false }
         if includeScreen && selectedScreenID != nil {
             return !includeRegionCapture || selectedRegion != nil
         }
@@ -254,7 +256,7 @@ struct RecorderSetupView: View {
             ? PiPPreset.standardPresets.first(where: { $0.id == selectedPiPPresetID })
             : nil
         Task { [weak model] in
-            await model?.startRecordingWithCountdown(
+            await model?.recorder.startWithCountdown(
                 countdownSeconds: countdownDuration,
                 target: target,
                 // Only capture system audio when a screen target actually
