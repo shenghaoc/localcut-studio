@@ -383,20 +383,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             let kfLocalTime = max(.zero, sourceTime - layer.clipSourceStart)
             let kfValue = layer.transformKeyframes.bezierValue(at: kfLocalTime)
             if kfValue != .identity {
-                let cx = renderSize.width / 2
-                let cy = renderSize.height / 2
-                // The keyframed transform is in normalised coordinates; scale
-                // translation to render-space pixels and compose with the
-                // centre-relative transform.
-                let tx = CGFloat(kfValue.tx) * renderSize.width
-                let ty = CGFloat(kfValue.ty) * renderSize.height
-                var t = CGAffineTransform(translationX: cx, y: cy)
-                t = t.concatenating(CGAffineTransform(
-                    a: CGFloat(kfValue.a), b: CGFloat(kfValue.b),
-                    c: CGFloat(kfValue.c), d: CGFloat(kfValue.d),
-                    tx: tx, ty: ty))
-                t = t.concatenating(CGAffineTransform(translationX: -cx, y: -cy))
-                image = image.transformed(by: t)
+                image = image.transformed(by: kfValue.pictureTransform(in: renderSize))
             }
         }
 
