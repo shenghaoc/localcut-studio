@@ -368,10 +368,13 @@ public actor WhipSession {
         let factory = RTCPeerConnectionFactory(
             audioDeviceModuleType: .audioEngine,
             bypassVoiceProcessing: true,
-            encoderFactory: nil,
+            encoderFactory: PublishEncoderFactory(keyframeInterval: config.keyframeInterval),
             decoderFactory: nil,
             audioProcessingModule: nil
         )
+        // The program mix is the only input, so WebRTC must not open the
+        // microphone or an output device.
+        _ = factory.audioDeviceModule.setManualRenderingMode(true)
         if let delegate = await audioBridge?.makeAudioDeviceModuleDelegate() {
             factory.audioDeviceModule.observer = delegate
             audioDeviceModuleDelegate = delegate
@@ -412,17 +415,19 @@ public actor WhipSession {
             trackId: "localcut-master-audio")
         audioTransceiver = pc.addTransceiver(with: audioTrack, init: sendOnly)
 
-        let h264 = factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
-            .filter { $0.name == "H264" }
-        if !h264.isEmpty { videoTransceiver?.codecPreferences = h264 }
+        limitBitrate(of: videoTransceiver, to: config.videoBitrate)
+        limitBitrate(of: audioTransceiver, to: config.audioBitrate)
+        // WebRTC starts at 300 kbit/s, which makes a 1080p picture small. The
+        // estimate goes down from here when the connection is slower.
+        pc.setBweMinBitrateBps(nil, currentBitrateBps: NSNumber(value: config.videoBitrate + config.audioBitrate),
+                               maxBitrateBps: nil)
+    }
 
-        // Apply bitrate limits to the video sender.
-        let params = videoTransceiver?.sender.parameters ?? RTCRtpParameters()
-        if let encoding = params.encodings.first {
-            encoding.maxBitrateBps = NSNumber(value: config.videoBitrate)
-            params.encodings = [encoding]
-        }
-        videoTransceiver?.sender.parameters = params
+    private func limitBitrate(of transceiver: RTCRtpTransceiver?, to bitrate: UInt) {
+        guard let sender = transceiver?.sender else { return }
+        let parameters = sender.parameters
+        parameters.encodings.first?.maxBitrateBps = NSNumber(value: bitrate)
+        sender.parameters = parameters
     }
 
     private func applyIceServers(_ servers: [ICEServerInfo]) throws {
