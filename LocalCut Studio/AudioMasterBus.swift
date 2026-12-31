@@ -502,9 +502,8 @@ final class AudioMasterBus {
     /// thread; it writes through the lock and never touches `@Observable`
     /// state directly to avoid SwiftUI re-entrancy on the audio thread.
     ///
-    /// Captures only the `Sendable` lock in the closure's capture list so the
-    /// tap callback is safely `@Sendable` and non-isolated, running on the
-    /// audio thread without any MainActor mismatch.
+    /// The closure must be marked `@Sendable`: without it, it inherits this
+    /// class's MainActor isolation and traps when the audio thread calls it.
     private func installMeterTap(on node: AVAudioMixerNode,
                                  format: AVAudioFormat,
                                  suspendsForOfflineMeter: Bool,
@@ -512,7 +511,7 @@ final class AudioMasterBus {
         let lock = meterLock
         let offlineActive = offlineMeterActiveLock
         let publishSinkLock = publishSampleSinkLock
-        node.installTap(onBus: 0, bufferSize: 1024, format: format) { [lock, offlineActive, publishSinkLock] buffer, _ in
+        node.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable [lock, offlineActive, publishSinkLock] buffer, _ in
             if suspendsForOfflineMeter && offlineActive.withLock({ $0 }) {
                 return
             }

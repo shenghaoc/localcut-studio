@@ -150,16 +150,19 @@ public actor WhipSession {
             await audioBridge?.stop()
             self.audioBridge = nil
             closeWebRTCResources(closeMediaTap: true)
-            releaseEncoderBudget()
+            await releaseEncoderBudget()
             resourceUrl = nil
             etag = nil
-            state = .failed(error.localizedDescription)
+            fail(error.localizedDescription)
             throw error
         }
     }
 
     public func stop() async {
         guard state != .ended else { return }
+        // Set first, so that a connect still waiting for the server gives up
+        // instead of going live after the stop.
+        state = .ended
         statsTask?.cancel()
         statsTask = nil
         if let url = resourceUrl {
@@ -168,10 +171,9 @@ public actor WhipSession {
         await audioBridge?.stop()
         audioBridge = nil
         closeWebRTCResources(closeMediaTap: true)
-        releaseEncoderBudget()
+        await releaseEncoderBudget()
         resourceUrl = nil
         etag = nil
-        state = .ended
     }
 
     func handleDisconnect() async {
@@ -237,17 +239,20 @@ public actor WhipSession {
     }
 
     private func connect(endpointURL: URL) async throws {
+        try checkNotStopped()
         currentEndpointConfig = (endpoint: endpointURL, authToken: authToken)
         try await configurePeerConnection()
         let offer = try await createOffer()
         let response = try await client.publish(endpoint: endpointURL, offerSdp: offer, authToken: authToken)
         resourceUrl = response.resourceUrl
         etag = response.etag
+        try checkNotStopped()
         reconnectController.updateETag(response.etag)
         iceServerUrls = response.iceServers
         reconnectController.updateIceServers(response.iceServers.map { $0.url.absoluteString })
         try applyIceServers(response.iceServers)
         try await applyAnswerSdp(response.answerSdp)
+        try checkNotStopped()
         state = .live
         startStatsPolling()
     }
@@ -275,9 +280,11 @@ public actor WhipSession {
                 let answer = RTCSessionDescription(type: .answer, sdp: response.answerSdp)
                 try await pc.setRemoteDescription(answer)
             }
+            guard state == .reconnecting else { return }
             state = .live
             startStatsPolling()
         } catch {
+            guard state == .reconnecting else { return }
             reconnectController.patchFailed()
             await attemptFullReconnect()
         }
@@ -311,15 +318,28 @@ public actor WhipSession {
         await audioBridge?.stop()
         audioBridge = nil
         closeWebRTCResources(closeMediaTap: true)
-        releaseEncoderBudget()
+        await releaseEncoderBudget()
         resourceUrl = nil
         etag = nil
         currentEndpointConfig = nil
+        fail(message)
+    }
+
+    /// A stop that arrived during the failing work wins.
+    private func fail(_ message: String) {
+        guard state != .ended else { return }
         state = .failed(message)
     }
 
-    private func releaseEncoderBudget() {
-        if let lease = encoderLease { lease.relinquish(); encoderLease = nil }
+    private func checkNotStopped() throws {
+        guard state != .ended else { throw CancellationError() }
+    }
+
+    /// Waits for the budget to see the release, so that a retry can acquire.
+    private func releaseEncoderBudget() async {
+        guard let lease = encoderLease else { return }
+        encoderLease = nil
+        await lease.relinquish(budget: budget)
     }
 
     private func closeWebRTCResources(closeMediaTap: Bool) {

@@ -125,6 +125,8 @@ public nonisolated final class ScreenCaptureSession: NSObject, CaptureRunningSes
                 }
             }
         }
+        videoWriter?.setSampleClock(stream.synchronizationClock)
+        audioWriter?.setSampleClock(stream.synchronizationClock)
         withLockedState {
             self.stream = stream
         }
@@ -414,6 +416,7 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
                 // startRunning() is fire-and-forget; if the device is busy or
                 // access was revoked the session silently fails to start.
                 if self.session.isRunning {
+                    self.writer.setSampleClock(self.session.synchronizationClock)
                     continuation.resume()
                 } else {
                     let kind = self.mediaType == .video ? "camera" : "microphone"

@@ -70,7 +70,7 @@ struct ProgramRecoveryTests {
     }
 
     @Test("Unresolvable scene yields recovery issue, not crash")
-    func unresolvableSceneNoCrash() {
+    func unresolvableSceneNoCrash() async {
         let sceneDoc = SceneDoc(scenes: []) // Empty — no scenes.
         let unknownId = UUID()
         let manifest = CaptureManifest(records: [
@@ -97,7 +97,7 @@ struct ProgramRecoveryTests {
             manifest: manifest,
             wasRecovered: true)
 
-        let recovery = ProgramRecovery.recover(from: result, rootURL: dir)
+        let recovery = await ProgramRecovery.recover(from: result)
         #expect(recovery != nil)
         #expect(recovery?.issues.count == 1)
         if case .unresolvableScene(let sceneId, _) = recovery?.issues.first {
@@ -136,5 +136,97 @@ struct ProgramRecoveryTests {
         #expect(clips?.count == 2)
         #expect(clips?[0].sceneSnapshot.name == "A")
         #expect(clips?[1].sceneSnapshot.name == "B")
+    }
+
+    // MARK: - Media that reached the disk
+
+    /// A session as a crash leaves it: a header, a scene, and no
+    /// `source-ended` or `finalize` record.
+    private func crashedSession(in directory: URL,
+                                sources: [CaptureSourceDescriptor]) -> CaptureSessionResult {
+        let scene = SceneDefinition(name: "Full", layers: [])
+        let startUs: Int64 = 1_000_000_000
+        let sessionID = UUID()
+        return CaptureSessionResult(
+            id: sessionID,
+            directoryURL: directory,
+            manifestURL: directory.appendingPathComponent("manifest.ndjson"),
+            manifest: CaptureManifest(records: [
+                .header(CaptureManifestHeader(
+                    sessionID: sessionID,
+                    createdAt: Date(),
+                    sessionStartHostTimeUs: startUs,
+                    sources: sources,
+                    encoders: [:])),
+                .sceneDoc(CaptureSceneDocRecord(atUs: startUs, scenes: SceneDoc(scenes: [scene]))),
+                .sceneSwitch(CaptureSceneSwitchRecord(sceneId: scene.id, atUs: startUs)),
+            ]),
+            wasRecovered: true)
+    }
+
+    private func writeOneSecond(of source: CaptureSourceDescriptor, in directory: URL) async throws {
+        let manifest = try CaptureManifestFileWriter(url: directory.appendingPathComponent("writer.ndjson"))
+        defer { manifest.close() }
+        let recording = try CaptureTestMedia.makeWriter(source: source, directory: directory, manifest: manifest)
+        let start = CMTime(value: 1_000, timescale: 1)
+        try await CaptureTestMedia.appendOneSecond(to: recording, from: start, isVideo: source.kind.isVideo)
+        _ = try await recording.writer.finish(at: start + CMTime(value: 1, timescale: 1))
+    }
+
+    @Test("A crashed session lands its media with the durations of the files")
+    @MainActor
+    func crashedSessionLandsMedia() async throws {
+        let directory = try CaptureTestMedia.temporaryDirectory("ProgramRecovery")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let screen = CaptureTestMedia.videoSource()
+        let microphone = CaptureTestMedia.audioSource()
+        try await writeOneSecond(of: screen, in: directory)
+        try await writeOneSecond(of: microphone, in: directory)
+        let model = EditorModel()
+
+        #expect(await model.landProgramRecovery(crashedSession(in: directory, sources: [screen, microphone])))
+
+        #expect(model.project.mediaItems.count == 2)
+        for item in model.project.mediaItems {
+            #expect(abs(item.duration.seconds - 1) < 0.1)
+        }
+        let layout = try #require(model.project.layoutTracks.last?.clips.first)
+        #expect(abs(layout.duration.cmTime.seconds - 1) < 0.1)
+        #expect(model.statusMessage == "Recovered 2 Program Mode sources.")
+    }
+
+    @Test("A partly lost session lands the rest and names what is missing")
+    @MainActor
+    func partlyLostSession() async throws {
+        let directory = try CaptureTestMedia.temporaryDirectory("ProgramRecovery")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let screen = CaptureTestMedia.videoSource()
+        let camera = CaptureTestMedia.videoSource(kind: .webcam, relativePath: "camera.mov")
+        try await writeOneSecond(of: screen, in: directory)
+        let model = EditorModel()
+
+        #expect(await model.landProgramRecovery(crashedSession(in: directory, sources: [screen, camera])))
+
+        #expect(model.project.mediaItems.count == 1)
+        #expect(model.statusMessage.contains("Recovered 1 Program Mode source."))
+        #expect(model.statusMessage.contains("\(camera.displayName): the file is missing."))
+    }
+
+    @Test("A session without usable media reports failure and changes nothing")
+    @MainActor
+    func sessionWithoutMediaFails() async throws {
+        let directory = try CaptureTestMedia.temporaryDirectory("ProgramRecovery")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let screen = CaptureTestMedia.videoSource()
+        // A crash before the first fragment leaves a file with no movie header.
+        #expect(FileManager.default.createFile(
+            atPath: directory.appendingPathComponent(screen.relativePath).path, contents: Data()))
+        let model = EditorModel()
+
+        #expect(await !model.landProgramRecovery(crashedSession(in: directory, sources: [screen])))
+
+        #expect(model.project.mediaItems.isEmpty)
+        #expect(model.project.layoutTracks.isEmpty)
+        #expect(model.statusMessage.hasPrefix("Could not recover the Program Mode recording."))
     }
 }
