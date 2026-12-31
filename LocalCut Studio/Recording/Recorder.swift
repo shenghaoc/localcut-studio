@@ -177,7 +177,7 @@ final class Recorder {
         editor.take.activePiPPreset = pipPreset
         editor.take.lastPiPPreset = pipPreset
 
-        let replayManager = await editor.replay.begin()
+        let replayManager = await editor.replay.begin(in: root)
 
         do {
             let encoderWarning = try await coordinator.start(request, encoderBudget: editor.encoderBudget, onStreamStopped: { [weak self] error in

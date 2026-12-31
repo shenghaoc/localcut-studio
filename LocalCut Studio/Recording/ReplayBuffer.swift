@@ -20,13 +20,14 @@ final class ReplayBuffer {
     }
 
     /// Starts the buffer for a new recording, if it is switched on.
-    func begin() async -> ReplayBufferManager? {
+    func begin(in recordingsFolder: URL) async -> ReplayBufferManager? {
         let editor = editor
         defer { withExtendedLifetime(editor) {} }
         manager = nil
         guard isEnabled else { return nil }
         let started = ReplayBufferManager(
             sessionUUID: UUID(),
+            recordingsFolder: recordingsFolder,
             config: ReplayBufferConfig(durationOption: duration),
             onClipsSaved: { [weak self] clips in
                 Task { @MainActor in
@@ -190,6 +191,9 @@ final class ReplayBuffer {
             mediaItem.preferredTransform = (try? await videoTrack.load(.preferredTransform))?.sanitized ?? .identity
         }
         mediaItem.hasAudio = (try? await !asset.loadTracks(withMediaType: .audio).isEmpty) ?? false
+        mediaItem.bookmark = try? savedClip.url.bookmarkData(options: .withSecurityScope,
+                                                             includingResourceValuesForKeys: nil,
+                                                             relativeTo: nil)
         return mediaItem
     }
 
