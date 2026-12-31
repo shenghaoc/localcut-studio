@@ -3,7 +3,6 @@ import AVFoundation
 import CoreGraphics
 import Observation
 import LocalCutCore
-import LocalCutDomain
 import LocalCutPlatform
 
 /// The single source of truth driving the editor UI: it owns the project, the

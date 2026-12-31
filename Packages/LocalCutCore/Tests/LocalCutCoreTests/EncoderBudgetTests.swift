@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import LocalCutDomain
+@testable import LocalCutCore
 
 @Suite("EncoderBudget")
 struct EncoderBudgetTests {

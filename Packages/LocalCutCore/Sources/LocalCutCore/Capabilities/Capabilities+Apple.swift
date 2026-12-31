@@ -1,9 +1,8 @@
 import Foundation
 import VideoToolbox
-import LocalCutDomain
 
-/// Apple-only capability discovery. The portable `Capabilities` value and its
-/// decision policy live in LocalCutDomain; this adapter supplies macOS sysctl
+/// Apple-only capability discovery. The `Capabilities` value and its
+/// decision policy live in Capabilities.swift; this adapter supplies macOS sysctl
 /// and VideoToolbox facts at the package boundary.
 extension Capabilities {
     public static var current: Capabilities { AppleCapabilityProbe.current }

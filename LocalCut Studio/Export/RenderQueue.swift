@@ -6,7 +6,6 @@ import Observation
 import os
 import LocalCutCore
 import LocalCutPlatform
-import LocalCutDomain
 
 nonisolated struct BookmarkResolution: Equatable, Sendable {
     let url: URL

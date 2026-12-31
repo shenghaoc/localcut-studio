@@ -1,5 +1,4 @@
 import Testing
-import LocalCutDomain
 import LocalCutCore
 
 @Test("Apple capability snapshot is stable across repeated calls")

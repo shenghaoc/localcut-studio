@@ -1,7 +1,6 @@
 import SwiftUI
 import CoreMedia
 import LocalCutCore
-import LocalCutDomain
 
 /// Sheet for reviewing transcribed lines before they are added to the project.
 struct AutoCaptionReviewView: View {

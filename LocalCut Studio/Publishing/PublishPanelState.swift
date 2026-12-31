@@ -1,6 +1,5 @@
 import SwiftUI
 import LocalCutCore
-import LocalCutDomain
 import LocalCutPlatform
 
 enum PublishStateDisplay: String, Sendable {
