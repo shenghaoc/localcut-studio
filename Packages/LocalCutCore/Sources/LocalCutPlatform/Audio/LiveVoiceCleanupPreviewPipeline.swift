@@ -76,7 +76,7 @@ public struct LiveGainReduction: Sendable, Equatable {
     }
 }
 
-public struct BypassRampState: Sendable {
+struct BypassRampState: Sendable {
     var denoiserBypass: Float = 1.0
     var gateBypass: Float = 1.0
     var compressorBypass: Float = 1.0
@@ -110,9 +110,9 @@ public struct BypassRampState: Sendable {
             rampFrames: rampFrames)
     }
 
-    public init() {}
+    init() {}
 
-    public nonisolated mutating func snapshotAndAdvance(settings: VoiceCleanupSettings,
+    nonisolated mutating func snapshotAndAdvance(settings: VoiceCleanupSettings,
                                                         frameCount: Int,
                                                         rampFrames: Int) -> VoiceCleanupInsertBypassRamp {
         let targetDenoiser: Float = settings.denoiser.bypass ? 1.0 : 0.0

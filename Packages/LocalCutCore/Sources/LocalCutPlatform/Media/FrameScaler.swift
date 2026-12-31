@@ -9,7 +9,7 @@ import Metal
 /// Instances are owned by one `ScreenCaptureSession` and used only from that
 /// session's serial output queue; `CIContext` supports concurrent rendering, but
 /// queue affinity keeps the buffer-pool use ordered.
-public nonisolated final class FrameScaler {
+nonisolated final class FrameScaler {
     private let ciContext: CIContext
     private let targetWidth: Int
     private let targetHeight: Int
@@ -20,7 +20,7 @@ public nonisolated final class FrameScaler {
     /// Lanzcos scale transform filter, cached and reused per instance.
     private static let filterName = "CILanczosScaleTransform"
 
-    public init(targetWidth: Int, targetHeight: Int, pixelFormat: OSType = kCVPixelFormatType_32BGRA) {
+    init(targetWidth: Int, targetHeight: Int, pixelFormat: OSType = kCVPixelFormatType_32BGRA) {
         self.targetWidth = targetWidth
         self.targetHeight = targetHeight
         self.pixelFormat = pixelFormat
@@ -48,7 +48,7 @@ public nonisolated final class FrameScaler {
     /// Scale a pixel buffer to the target dimensions. Returns `nil` if scaling
     /// fails (e.g. incompatible pixel format). The returned buffer is suitable
     /// for appending to the `AVAssetWriter`.
-    public func scale(_ sourceBuffer: CVPixelBuffer) -> CVPixelBuffer? {
+    func scale(_ sourceBuffer: CVPixelBuffer) -> CVPixelBuffer? {
         let sourceWidth = CVPixelBufferGetWidth(sourceBuffer)
         let sourceHeight = CVPixelBufferGetHeight(sourceBuffer)
 
@@ -98,7 +98,7 @@ public nonisolated final class FrameScaler {
         return output
     }
 
-    public static func centerCropRect(forScaledExtent extent: CGRect,
+    static func centerCropRect(forScaledExtent extent: CGRect,
                                       targetWidth: Int,
                                       targetHeight: Int) -> CGRect {
         CGRect(

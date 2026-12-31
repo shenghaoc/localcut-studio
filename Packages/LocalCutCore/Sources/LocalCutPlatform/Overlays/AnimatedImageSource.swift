@@ -9,13 +9,10 @@ import LocalCutCore
 
 /// Decodes frames from animated image files (WebP, GIF, APNG) using ImageIO.
 /// Frames are decoded on demand and cached in a sliding window to bound memory.
-public nonisolated final class AnimatedImageSource: OverlayFrameSource {
-    public nonisolated let naturalSize: CGSize
+nonisolated final class AnimatedImageSource: OverlayFrameSource {
+    nonisolated let naturalSize: CGSize
     private let url: URL
-    private let frameCount: Int
     private let totalDuration: TimeInterval
-    /// Per-frame durations extracted at init time.
-    private let frameDurations: [TimeInterval]
     /// Cumulative start time for each frame.
     private let frameStarts: [TimeInterval]
     /// Sliding-window cache: index → CIImage. Protected by lock.
@@ -25,7 +22,7 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource {
     private let cacheState = Mutex(CacheState())
     private let maxCachedFrames = 8
 
-    public init?(url: URL) {
+    init?(url: URL) {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -59,9 +56,7 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource {
               w > 0, h > 0 else { return nil }
 
         self.url = url
-        self.frameCount = count
         self.naturalSize = CGSize(width: w, height: h)
-        self.frameDurations = durations
         self.totalDuration = durations.reduce(0, +)
 
         // Build cumulative starts.
@@ -72,7 +67,7 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource {
         self.frameStarts = starts
     }
 
-    public nonisolated func frame(at time: CMTime, endAction: OverlayEndAction) async -> CIImage? {
+    nonisolated func frame(at time: CMTime, endAction: OverlayEndAction) async -> CIImage? {
         let t = time.seconds
         guard t >= 0 else { return nil }
 
@@ -130,7 +125,7 @@ public nonisolated final class AnimatedImageSource: OverlayFrameSource {
         cacheState.withLock { $0.cache.count }
     }
 
-    public nonisolated func purgeCachedFrames() {
+    nonisolated func purgeCachedFrames() {
         cacheState.withLock { $0.cache.removeAll() }
     }
 }
