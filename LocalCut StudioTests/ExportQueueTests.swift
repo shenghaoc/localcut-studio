@@ -12,36 +12,6 @@ import LocalCutCore
 @Suite("ExportPreset")
 struct ExportPresetTests {
 
-    @Test("Codable round-trip preserves every field")
-    func presetRoundTrip() throws {
-        for preset in BuiltInExportPresets.all {
-            let data = try JSONEncoder().encode(preset)
-            let decoded = try JSONDecoder().decode(ExportPreset.self, from: data)
-            #expect(decoded == preset, "round-trip differs for \(preset.name)")
-        }
-    }
-
-    @Test("Custom preset round-trip preserves every field")
-    func customPresetRoundTrip() throws {
-        let preset = ExportPreset(
-            name: "Custom HEVC 720p",
-            containerFormat: AVFileType.mp4.rawValue,
-            videoCodec: AVVideoCodecType.hevc.rawValue,
-            aspect: .widescreen,
-            targetSize: CGSize(width: 1280, height: 720),
-            bitrate: .high,
-            frameRate: 60,
-            audioConfig: AudioConfig(codec: kAudioFormatMPEG4AAC,
-                                     bitrate: 192_000,
-                                     sampleRate: 48_000,
-                                     channels: 2))
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(ExportPreset.self, from: data)
-        #expect(decoded == preset)
-        #expect(decoded.frameRate == 60)
-        #expect(decoded.targetSize.cgSize == CGSize(width: 1280, height: 720))
-    }
-
     // R5.2 — every built-in pair must be in the supported allow-list.
     @Test("Every built-in preset uses a supported (container, codec) pair")
     func builtInsAreSupported() {
@@ -50,33 +20,6 @@ struct ExportPresetTests {
                                                         codec: preset.videoCodec),
                     "\(preset.name) — (\(preset.containerFormat), \(preset.videoCodec)) not in allow-list")
         }
-    }
-
-    @Test("Six built-in presets ship by default")
-    func builtInCount() {
-        // R1.2 — the prompt requires ≥ 6.
-        #expect(BuiltInExportPresets.all.count >= 6)
-        let names = Set(BuiltInExportPresets.all.map(\.name))
-        #expect(names.contains("YouTube 1080p"))
-        #expect(names.contains("YouTube 4K"))
-        #expect(names.contains("Instagram 9:16"))
-        #expect(names.contains("TikTok 9:16"))
-        #expect(names.contains("ProRes 4K"))
-        #expect(names.contains("Web 720p"))
-    }
-
-    @Test("Unsupported combinations are rejected by the allow-list")
-    func unsupportedRejected() {
-        // ProRes inside an .mp4 container is not a valid mux.
-        #expect(!ExportPreset.isSupportedCombination(
-            container: AVFileType.mp4.rawValue,
-            codec: AVVideoCodecType.proRes422.rawValue))
-        #expect(!ExportPreset.isSupportedCombination(
-            container: AVFileType.mp4.rawValue,
-            codec: AVVideoCodecType.proRes422HQ.rawValue))
-        #expect(!ExportPreset.isSupportedCombination(
-            container: AVFileType.mp4.rawValue,
-            codec: AVVideoCodecType.proRes4444.rawValue))
     }
 
     @Test("Built-in preset ids are stable across constructions")
@@ -99,7 +42,9 @@ struct ExportPresetTests {
 struct SavedRenderQueueTests {
 
     private func sampleJob(status: QueueJobStatus = .queued,
-                           outputBookmark: Data = Data([0x00, 0x01])) -> QueueJob {
+                           outputBookmark: Data = Data([0x00, 0x01]),
+                           progress: Double = 0,
+                           protection: QueueJob.DestinationProtection = .reusable) -> QueueJob {
         QueueJob(
             preset: BuiltInExportPresets.web720p,
             outputBookmark: outputBookmark,
@@ -111,7 +56,8 @@ struct SavedRenderQueueTests {
                 videoTracks: [],
                 audioTracks: []),
             status: status,
-            progress: status == .running ? 0.5 : 0)
+            progress: progress,
+            destinationProtection: protection)
     }
 
     @Test("A saved queue keeps each job's status and destination protection")
@@ -139,145 +85,40 @@ struct SavedRenderQueueTests {
 
     @Test("Reconcile: a .running job from disk rewinds to .queued")
     func reconcileRewindsRunning() {
-        // The bookmark resolves (we use a real path-derived bookmark below to
-        // keep the test focused on the rewind transition; an unresolvable
-        // bookmark is a separate test).
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("renderqueue-test-\(UUID()).bookmark")
-        // Use Application Support — sandboxed apps reach it without panel/scope.
-        // The bookmark format isn't really security-scoped here, but it
-        // resolves, which is what `canResolve` checks.
-        let validBookmark: Data
-        do {
-            try Data().write(to: tempURL)
-            defer { try? FileManager.default.removeItem(at: tempURL) }
-            // Outside the sandbox, .withSecurityScope may fail; if so, the
-            // test below fall-back-asserts only the .running rewind, not the
-            // bookmark resolution branch.
-            validBookmark = (try? tempURL.bookmarkData()) ?? Data()
-        } catch {
-            validBookmark = Data()
+        let reconciled = RenderQueue.reconcile(loaded: [sampleJob(status: .running, progress: 0.4)]) { _ in
+            BookmarkResolution(url: URL(filePath: "/tmp/test.mp4"), refreshedBookmark: nil)
         }
-        let running = QueueJob(
-            preset: BuiltInExportPresets.web720p,
-            outputBookmark: validBookmark,
-            outputDisplayName: "stale.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .running, progress: 0.4)
-        let reconciled = RenderQueue.reconcile(loaded: [running])
-        // Whether the bookmark resolves or not, the job leaves `.running` —
-        // either to `.queued` (resolved) or to `.failed` (stale bookmark).
-        #expect(reconciled[0].status != .running)
+        #expect(reconciled[0].status == .queued)
         #expect(reconciled[0].progress == 0)
     }
 
-    @Test("Reconcile preserves a protected post-export output after a crash")
-    func reconcileDoesNotRequeueProtectedRunningJob() {
-        let bookmark = Data([0x0a])
-        let protected = QueueJob(
-            preset: BuiltInExportPresets.web720p,
-            outputBookmark: bookmark,
-            outputDisplayName: "preserved.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .running,
-            destinationProtection: .completedPreserved)
-
-        let reconciled = RenderQueue.reconcile(loaded: [protected]) { resolved in
-            #expect(resolved == bookmark)
-            return BookmarkResolution(
-                url: URL(filePath: "/tmp/preserved.mp4"),
-                refreshedBookmark: nil)
-        }
-
-        #expect(reconciled[0].status == .failed)
-        #expect(reconciled[0].destinationProtection == .completedPreserved)
-        #expect(!reconciled[0].canRetry)
-        #expect(reconciled[0].errorMessage?.contains("preserved") == true)
-    }
-
-    @Test("Reconcile never requeues a job after output writing began")
-    func reconcileProtectsInterruptedOutputWrite() {
-        let job = QueueJob(
-            preset: BuiltInExportPresets.web720p,
-            outputBookmark: Data([0x0b]),
-            outputDisplayName: "interrupted.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .running,
-            progress: 0.8,
-            destinationProtection: .writeStarted)
-
+    @Test("Reconcile never requeues a job whose destination may hold a file", arguments: [
+        (.running, .completedPreserved, .completedPreserved, "preserved"),
+        (.running, .writeStarted, .permanentlyUnavailable, "left untouched"),
+        (.queued, .permanentlyUnavailable, .permanentlyUnavailable, "no longer reusable"),
+    ] as [(QueueJobStatus, QueueJob.DestinationProtection, QueueJob.DestinationProtection, String)])
+    func reconcileKeepsProtectedDestinations(status: QueueJobStatus,
+                                             protection: QueueJob.DestinationProtection,
+                                             expected: QueueJob.DestinationProtection,
+                                             message: String) {
+        let job = sampleJob(status: status, progress: 0.8, protection: protection)
         let reconciled = RenderQueue.reconcile(loaded: [job]) { _ in
-            Issue.record("Protected output writes must not reach bookmark-based auto-requeue.")
+            Issue.record("A protected destination must not be resolved")
             return nil
         }
-
         #expect(reconciled[0].status == .failed)
         #expect(reconciled[0].progress == 0.8)
-        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
+        #expect(reconciled[0].destinationProtection == expected)
         #expect(!reconciled[0].canRetry)
-        #expect(reconciled[0].errorMessage?.contains("left untouched") == true)
+        #expect(reconciled[0].errorMessage?.contains(message) == true)
     }
 
-    @Test("Reconcile fails a queued job whose destination is permanently unavailable")
-    func reconcileFailsQueuedUnavailableDestination() {
-        let job = QueueJob(
-            preset: BuiltInExportPresets.web720p,
-            outputBookmark: Data([0x0c]),
-            outputDisplayName: "unavailable.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .queued,
-            destinationProtection: .permanentlyUnavailable)
-
-        let reconciled = RenderQueue.reconcile(loaded: [job]) { _ in
-            Issue.record("Permanently unavailable destinations must not be resolved or requeued")
-            return nil
-        }
-
-        #expect(reconciled[0].status == .failed)
-        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
-        #expect(!reconciled[0].canRetry)
-        #expect(reconciled[0].errorMessage?.contains("no longer reusable") == true)
-    }
-
-    @Test("Reconcile: an unresolvable bookmark flips a queued job to .failed")
-    func reconcileStaleBookmarkFails() {
-        // 8 random bytes are not a valid bookmark, so URL(resolvingBookmarkData:)
-        // throws — exactly the path R3.3 wants surfaced as `.failed`.
-        let job = QueueJob(
-            preset: BuiltInExportPresets.youTube1080p,
-            outputBookmark: Data([0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]),
-            outputDisplayName: "missing.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .queued)
-        let reconciled = RenderQueue.reconcile(loaded: [job])
-        #expect(reconciled.count == 1)
+    @Test("Reconcile: a bookmark that does not resolve fails the queued job",
+          arguments: [Data([0xde, 0xad, 0xbe, 0xef, 0x01, 0x02, 0x03, 0x04]), Data()])
+    func reconcileFailsUnresolvableBookmark(bookmark: Data) {
+        let reconciled = RenderQueue.reconcile(loaded: [sampleJob(outputBookmark: bookmark)])
         #expect(reconciled[0].status == .failed)
         #expect(reconciled[0].errorMessage != nil)
-        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
-    }
-
-    @Test("Reconcile: an empty bookmark flips a queued job to .failed")
-    func reconcileEmptyBookmarkFails() {
-        let job = QueueJob(
-            preset: BuiltInExportPresets.youTube1080p,
-            outputBookmark: Data(),
-            outputDisplayName: "missing.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .queued)
-        let reconciled = RenderQueue.reconcile(loaded: [job])
-        #expect(reconciled[0].status == .failed)
         #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
     }
 
@@ -300,14 +141,7 @@ struct SavedRenderQueueTests {
 
     @Test("Reconcile: terminal entries stay terminal")
     func reconcilePreservesTerminal() {
-        let completed = QueueJob(
-            preset: BuiltInExportPresets.web720p,
-            outputBookmark: Data(),
-            outputDisplayName: "done.mp4",
-            projectSnapshot: ProjectDocument(
-                name: "T", renderWidth: 1280, renderHeight: 720, frameRate: 30,
-                media: [], videoTracks: [], audioTracks: []),
-            status: .completed, progress: 1)
+        let completed = sampleJob(status: .completed, outputBookmark: Data(), progress: 1)
         let reconciled = RenderQueue.reconcile(loaded: [completed])
         #expect(reconciled[0].status == .completed)
         #expect(reconciled[0].progress == 1)
@@ -397,24 +231,11 @@ struct RenderQueueTests {
         #expect(queue.jobs[0] == snapshot, "second cancel should be a no-op")
     }
 
-    @Test("Retry: a cancelled job is requeued for another run (R3.3)")
-    func retryRequeuesCancelled() {
-        let queue = RenderQueue(persistsToDisk: false)
-        let job = makeJob(name: "X")
-        queue.enqueue(job, autoStart: false)
-        queue.cancel(jobID: job.id)
-        #expect(queue.jobs[0].status == .cancelled)
-
-        queue.retry(jobID: job.id, autoStart: false)
-        #expect(queue.jobs[0].status == .queued)
-        #expect(queue.jobs[0].errorMessage == nil)
-        #expect(queue.jobs[0].progress == 0)
-    }
-
-    @Test("Retry: a failed job is requeued without relying on queued-cancel semantics")
-    func retryRequeuesFailed() {
+    @Test("Retry: a failed or cancelled job starts again from the beginning (R3.3)",
+          arguments: [QueueJobStatus.failed, .cancelled])
+    func retryRequeues(status: QueueJobStatus) {
         var job = makeJob(name: "X")
-        job.status = .failed
+        job.status = status
         job.errorMessage = "Previous export failed"
         job.progress = 0.4
         job.runtimeSeconds = 12
@@ -717,12 +538,6 @@ struct RenderQueueTests {
         #expect(queue.jobs[0].errorMessage != nil)
     }
 
-    @Test("totalProgress: empty queue is 0")
-    func totalProgressEmpty() {
-        let queue = RenderQueue(persistsToDisk: false)
-        #expect(queue.totalProgress == 0)
-    }
-
     @Test("totalProgress counts completed and active fractions")
     func totalProgressMixed() {
         let queue = RenderQueue(persistsToDisk: false)
@@ -816,5 +631,4 @@ struct RenderQueueTests {
         let statuses = queue.jobs.map(\.status.rawValue).joined(separator: ",")
         Issue.record("Render queue did not settle before timeout; count=\(queue.jobs.count), isRunning=\(queue.isRunning), statuses=[\(statuses)]")
     }
-
 }

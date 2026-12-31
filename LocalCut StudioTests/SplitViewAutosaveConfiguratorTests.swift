@@ -12,9 +12,9 @@ import AppKit
 @Suite("SplitViewAutosaveConfigurator")
 struct SplitViewAutosaveConfiguratorTests {
 
-    private static func makeHostedSplitView(isVertical: Bool) -> (NSSplitView, SplitViewAutosaveConfigurator.ConfiguringView) {
+    private static func makeHostedSplitView() -> (NSSplitView, SplitViewAutosaveConfigurator.ConfiguringView) {
         let split = NSSplitView()
-        split.isVertical = isVertical
+        split.isVertical = true
         // Two arranged subviews so NSSplitView behaves like a real one.
         split.addArrangedSubview(NSView())
         split.addArrangedSubview(NSView())
@@ -22,45 +22,25 @@ struct SplitViewAutosaveConfiguratorTests {
         split.arrangedSubviews.first?.addSubview(inner)
         let configurator = SplitViewAutosaveConfigurator.ConfiguringView(
             autosaveName: "test.editor.workspace",
-            isVertical: isVertical,
+            isVertical: true,
             isEnabled: true)
         inner.addSubview(configurator)
         return (split, configurator)
     }
 
-    @Test("Sets identifier + autosaveName when enabled")
-    func enabledArmsAutosave() {
-        let (split, view) = Self.makeHostedSplitView(isVertical: true)
-
-        view.configureSplitView()
-
-        #expect(split.identifier?.rawValue == "test.editor.workspace")
-        #expect(split.autosaveName == "test.editor.workspace")
-    }
-
-    @Test("Setting isEnabled=false clears autosaveName but keeps the identifier")
-    func disabledClearsAutosaveOnly() {
-        let (split, view) = Self.makeHostedSplitView(isVertical: true)
+    @Test("Autosave stops while disabled, keeps the identifier, and starts again")
+    func autosaveFollowsIsEnabled() {
+        let (split, view) = Self.makeHostedSplitView()
         view.configureSplitView()
         #expect(split.autosaveName == "test.editor.workspace")
 
         view.isEnabled = false
         view.configureSplitView()
-
         // autosaveName is the only signal AppKit reads to decide whether to
         // write the divider state — nil pauses autosaving without disturbing
         // the identifier (which would otherwise force a layout pass).
         #expect(split.autosaveName == nil)
         #expect(split.identifier?.rawValue == "test.editor.workspace")
-    }
-
-    @Test("Re-enabling restores autosaveName so subsequent drags persist again")
-    func reEnableRestoresAutosave() {
-        let (split, view) = Self.makeHostedSplitView(isVertical: true)
-        view.configureSplitView()
-        view.isEnabled = false
-        view.configureSplitView()
-        #expect(split.autosaveName == nil)
 
         view.isEnabled = true
         view.configureSplitView()

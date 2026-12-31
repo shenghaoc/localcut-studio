@@ -36,22 +36,20 @@ struct CaptureWriterFinishTests {
         #expect(abs(result.ended.duration.seconds - 6) < 0.05)
     }
 
-    @Test("A camera or microphone that ended early is not stretched")
-    func continuousSourcesEndAtTheirLastSample() async throws {
-        for source in [CaptureTestMedia.videoSource(kind: .webcam), CaptureTestMedia.audioSource()] {
-            let result = try await record(source, stop: CMTime(value: 6, timescale: 1))
-            #expect(abs(result.seconds - 1) < 0.1, "\(source.kind) lasts \(result.seconds) s")
-            #expect(abs(result.ended.duration.seconds - 1) < 0.05)
-        }
+    @Test("A camera or microphone that ended early is not stretched",
+          arguments: [CaptureTestMedia.videoSource(kind: .webcam), CaptureTestMedia.audioSource()])
+    func continuousSourcesEndAtTheirLastSample(source: CaptureSourceDescriptor) async throws {
+        let result = try await record(source, stop: CMTime(value: 6, timescale: 1))
+        #expect(abs(result.seconds - 1) < 0.1, "\(source.kind) lasts \(result.seconds) s")
+        #expect(abs(result.ended.duration.seconds - 1) < 0.05)
     }
 
-    @Test("Samples after the stop time are trimmed from every source")
-    func samplesAfterStopAreTrimmed() async throws {
-        for source in [CaptureTestMedia.videoSource(), CaptureTestMedia.audioSource()] {
-            let result = try await record(source, stop: CMTime(value: 1, timescale: 2))
-            #expect(abs(result.seconds - 0.5) < 0.05, "\(source.kind) lasts \(result.seconds) s")
-            #expect(abs(result.ended.duration.seconds - 0.5) < 0.05)
-        }
+    @Test("Samples after the stop time are trimmed from every source",
+          arguments: [CaptureTestMedia.videoSource(), CaptureTestMedia.audioSource()])
+    func samplesAfterStopAreTrimmed(source: CaptureSourceDescriptor) async throws {
+        let result = try await record(source, stop: CMTime(value: 1, timescale: 2))
+        #expect(abs(result.seconds - 0.5) < 0.05, "\(source.kind) lasts \(result.seconds) s")
+        #expect(abs(result.ended.duration.seconds - 0.5) < 0.05)
     }
 
     @Test("A stop on an unrelated clock falls back to the last sample")

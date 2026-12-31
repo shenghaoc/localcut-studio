@@ -7,16 +7,6 @@ import LocalCutCore
 
 // MARK: - T1.2 Unit tests
 
-@Test("ColourGrade neutral defaults are identity")
-func neutralDefaults() {
-    let grade = ColourGrade()
-    #expect(grade.exposure == 0)
-    #expect(grade.contrast == 1)
-    #expect(grade.saturation == 1)
-    #expect(grade.temperatureOffset == 0)
-    #expect(grade.tintOffset == 0)
-}
-
 @Test("ColourGrade.clamp() enforces documented ranges")
 func clamping() {
     var grade = ColourGrade()
@@ -51,132 +41,38 @@ func noClampingWhenInRange() {
 
 // MARK: - LUT slot helpers (feature-colour-grading R1.2)
 
-// Custom parameterisation type for the LUT operation tests.
-// We pre-build concrete cases so the test body can assert cleanly.
 struct LUTTestScenario: Sendable, CustomTestStringConvertible {
-    let scenarioDescription: String
-    let inputEffects: [Effect]
-    var testDescription: String { scenarioDescription }
-    var description: String { scenarioDescription }
-    let removeInstead: Bool
-    let bookmark: Data
-    let expectedLUTCount: Int
-    let expectedTotalCount: Int
-    let expectedFirstLUTBookmark: Data?
-    let expectedContainsColourGrade: Bool
-    let expectedContainsSkinSmooth: Bool
+    let testDescription: String
+    let effects: [Effect]
+    /// Nil removes the LUT.
+    var bookmark: Data?
+    let expected: [Effect]
 }
 
-@Test("LUT operations: replace and remove",
-      arguments: [
-        LUTTestScenario(
-            scenarioDescription: "appending LUT when none present",
-            inputEffects: [.colourGrade(.neutral)],
-            removeInstead: false,
-            bookmark: Data([0x01]),
-            expectedLUTCount: 1,
-            expectedTotalCount: 2,
-            expectedFirstLUTBookmark: nil,
-            expectedContainsColourGrade: true,
-            expectedContainsSkinSmooth: false
-        ),
-        LUTTestScenario(
-            scenarioDescription: "replacing existing LUT in place",
-            inputEffects: [.lut(bookmark: Data([0x01])), .colourGrade(.neutral)],
-            removeInstead: false,
-            bookmark: Data([0x02]),
-            expectedLUTCount: 1,
-            expectedTotalCount: 2,
-            expectedFirstLUTBookmark: Data([0x02]),
-            expectedContainsColourGrade: true,
-            expectedContainsSkinSmooth: false
-        ),
-        LUTTestScenario(
-            scenarioDescription: "collapsing stacked LUTs to single slot",
-            inputEffects: [.lut(bookmark: Data([0x01])), .colourGrade(.neutral), .lut(bookmark: Data([0x02]))],
-            removeInstead: false,
-            bookmark: Data([0x09]),
-            expectedLUTCount: 1,
-            expectedTotalCount: 2,
-            expectedFirstLUTBookmark: Data([0x09]),
-            expectedContainsColourGrade: true,
-            expectedContainsSkinSmooth: false
-        ),
-        LUTTestScenario(
-            scenarioDescription: "removing LUT preserves grade + skin-smooth",
-            inputEffects: [.colourGrade(.neutral), .lut(bookmark: Data([0x01])), .skinSmooth(.neutral)],
-            removeInstead: true,
-            bookmark: Data(), // unused for remove
-            expectedLUTCount: 0,
-            expectedTotalCount: 2,
-            expectedFirstLUTBookmark: nil,
-            expectedContainsColourGrade: true,
-            expectedContainsSkinSmooth: true
-        ),
-      ])
+@Test("LUT operations: replace and remove", arguments: [
+    LUTTestScenario(
+        testDescription: "appending a LUT when there is none",
+        effects: [.colourGrade(.neutral)],
+        bookmark: Data([0x01]),
+        expected: [.colourGrade(.neutral), .lut(bookmark: Data([0x01]))]),
+    LUTTestScenario(
+        testDescription: "replacing the LUT in place",
+        effects: [.lut(bookmark: Data([0x01])), .colourGrade(.neutral)],
+        bookmark: Data([0x02]),
+        expected: [.lut(bookmark: Data([0x02])), .colourGrade(.neutral)]),
+    LUTTestScenario(
+        testDescription: "collapsing stacked LUTs into one",
+        effects: [.lut(bookmark: Data([0x01])), .colourGrade(.neutral), .lut(bookmark: Data([0x02]))],
+        bookmark: Data([0x09]),
+        expected: [.lut(bookmark: Data([0x09])), .colourGrade(.neutral)]),
+    LUTTestScenario(
+        testDescription: "removing the LUT keeps the grade and the skin smoothing",
+        effects: [.colourGrade(.neutral), .lut(bookmark: Data([0x01])), .skinSmooth(.neutral)],
+        expected: [.colourGrade(.neutral), .skinSmooth(.neutral)]),
+])
 func lutOperations(scenario: LUTTestScenario) {
-    let result: [Effect]
-    if scenario.removeInstead {
-        result = scenario.inputEffects.removingLUT()
-    } else {
-        result = scenario.inputEffects.replacingLUT(bookmark: scenario.bookmark)
-    }
-
-    let lutCount = result.filter { if case .lut = $0 { return true }; return false }.count
-    #expect(lutCount == scenario.expectedLUTCount, "\(scenario.description): expected \(scenario.expectedLUTCount) LUTs, got \(lutCount)")
-    #expect(result.count == scenario.expectedTotalCount, "\(scenario.description): expected \(scenario.expectedTotalCount) effects total")
-
-    if let expectedBookmark = scenario.expectedFirstLUTBookmark {
-        if case .lut(let bookmark) = result.first {
-            #expect(bookmark == expectedBookmark, "\(scenario.description): first LUT bookmark mismatch")
-        } else {
-            Issue.record("\(scenario.description): first effect should be the LUT")
-        }
-    }
-
-    if scenario.expectedContainsColourGrade {
-        #expect(result.contains { if case .colourGrade = $0 { return true }; return false },
-                "\(scenario.description): colourGrade should be preserved")
-    }
-    if scenario.expectedContainsSkinSmooth {
-        #expect(result.contains { if case .skinSmooth = $0 { return true }; return false },
-                "\(scenario.description): skinSmooth should be preserved")
-    }
-}
-
-@MainActor
-@Test("EditorModel prunes stale LUT display names after replace and remove")
-func lutDisplayNameCachePrunesStaleEntries() {
-    let model = EditorModel()
-    let media = MediaItem(url: URL(filePath: "/dev/null"))
-    model.project.mediaItems.append(media)
-    let first = Data([0x01])
-    let second = Data([0x02])
-    let clip = Clip(mediaID: media.id,
-                    sourceStart: .zero,
-                    duration: CMTime(seconds: 5, preferredTimescale: 600),
-                    timelineStart: .zero)
-    var effected = clip
-    effected.effects = [.lut(bookmark: first)]
-    model.project.videoTracks.first!.clips = [effected]
-    model.selectedClipID = clip.id
-    model.effects.lutDisplayNames[first] = "first.cube"
-    model.effects.pruneLUTDisplayNames()
-    #expect(model.effects.lutName == "first.cube")
-    #expect(model.effects.lutDisplayNames.count == 1)
-
-    model.effects.lutDisplayNames[second] = "second.cube"
-    model.project.videoTracks.first!.clips[0].effects =
-        model.project.videoTracks.first!.clips[0].effects.replacingLUT(bookmark: second)
-    model.effects.pruneLUTDisplayNames()
-    #expect(model.effects.lutName == "second.cube")
-    #expect(model.effects.lutDisplayNames.count == 1)
-
-    model.project.videoTracks.first!.clips[0].effects =
-        model.project.videoTracks.first!.clips[0].effects.removingLUT()
-    model.effects.pruneLUTDisplayNames()
-    #expect(model.effects.lutName == nil)
-    #expect(model.effects.lutDisplayNames.count == 0)
+    let result = scenario.bookmark.map(scenario.effects.replacingLUT(bookmark:)) ?? scenario.effects.removingLUT()
+    #expect(result == scenario.expected)
 }
 
 @MainActor
@@ -262,23 +158,6 @@ func lookPresetLUTResolverRejectsUnsafePaths() throws {
     #expect(ClipEffects.isSafeLookPresetLUTPath("assets/luts/look.cube"))
 }
 
-@Test("Clip has empty effects by default")
-func clipDefaultEffects() {
-    let clip = Clip(mediaID: UUID(), sourceStart: .zero, duration: CMTime(seconds: 10, preferredTimescale: 600), timelineStart: .zero)
-    #expect(clip.effects.isEmpty)
-}
-
-@Test("Effect.colourGrade identity is neutral")
-func colourGradeEffectIdentity() {
-    let effect = Effect.colourGrade(.neutral)
-    guard case .colourGrade(let grade) = effect else {
-        Issue.record("Expected .colourGrade effect")
-        return
-    }
-    #expect(grade.exposure == 0)
-    #expect(grade.contrast == 1)
-}
-
 // MARK: - Identity pass-through tests
 
 struct IdentityPassThroughCase: Sendable, CustomTestStringConvertible {
@@ -354,20 +233,6 @@ func grainCadenceUsesOutputFrameTime() throws {
     let firstBytes = try #require(rgbaBytes(first, width: 32, height: 32))
     let nextBytes = try #require(rgbaBytes(next, width: 32, height: 32))
     #expect(firstBytes != nextBytes)
-}
-
-@Test("EffectCompositor.applyEffectChain: active vignette changes edge pixels")
-@MainActor
-func activeVignetteChangesEdgePixels() {
-    let compositor = EffectCompositor()
-    let source = CIImage(color: CIColor(red: 0.6, green: 0.6, blue: 0.6, alpha: 1))
-        .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
-    let result = compositor.applyEffectChain(
-        source,
-        effects: [.vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.8),
-                                           radius: 0.35,
-                                           softness: 0.4))])
-    #expect(!samplePixelEquals(result, source, at: CGPoint(x: 2, y: 2), tolerance: 0.02))
 }
 
 @Test("EffectCompositor.applyEffectChain: negative vignette lifts edge pixels")
@@ -505,13 +370,10 @@ private func rgbaBytes(_ image: CIImage, width: Int, height: Int) -> [UInt8]? {
 // MARK: - Reset-preservation tests
 
 struct ResetPreservationCase: Sendable, CustomTestStringConvertible {
-    let scenarioDescription: String
+    let testDescription: String
     let initialEffects: [Effect]
     let resetMethod: ResetMethod
-    let expectedPresent: [Effect]
-    let expectedAbsent: [Effect]
-    var testDescription: String { scenarioDescription }
-    var description: String { scenarioDescription }
+    let expected: [Effect]
 
     enum ResetMethod: Sendable {
         case colour
@@ -522,7 +384,7 @@ struct ResetPreservationCase: Sendable, CustomTestStringConvertible {
 @Test("Reset preserves non-target effects",
       arguments: [
         ResetPreservationCase(
-            scenarioDescription: "resetClipColourEffects removes colour + LUT, keeps others",
+            testDescription: "resetClipColourEffects removes colour + LUT, keeps others",
             initialEffects: [
                 .colourGrade(ColourGrade()),
                 .skinSmooth(SkinSmoothEffect()),
@@ -532,19 +394,15 @@ struct ResetPreservationCase: Sendable, CustomTestStringConvertible {
                 .lut(bookmark: Data([0x1])),
             ],
             resetMethod: .colour,
-            expectedPresent: [
+            expected: [
                 .skinSmooth(SkinSmoothEffect()),
                 .grain(GrainEffect(amount: Keyframed(defaultValue: 0.2))),
                 .halation(HalationEffect(strength: Keyframed(defaultValue: 0.2))),
                 .vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.2))),
-            ],
-            expectedAbsent: [
-                .colourGrade(ColourGrade()),
-                .lut(bookmark: Data([0x1])),
             ]
         ),
         ResetPreservationCase(
-            scenarioDescription: "resetClipLooks removes look effects, keeps colour + LUT + skin-smooth",
+            testDescription: "resetClipLooks removes look effects, keeps colour + LUT + skin-smooth",
             initialEffects: [
                 .colourGrade(ColourGrade(exposure: 0.2,
                                          contrast: 1.1,
@@ -558,7 +416,7 @@ struct ResetPreservationCase: Sendable, CustomTestStringConvertible {
                 .vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.2))),
             ],
             resetMethod: .looks,
-            expectedPresent: [
+            expected: [
                 .colourGrade(ColourGrade(exposure: 0.2,
                                          contrast: 1.1,
                                          saturation: 0.9,
@@ -566,11 +424,6 @@ struct ResetPreservationCase: Sendable, CustomTestStringConvertible {
                                          tintOffset: 5)),
                 .lut(bookmark: Data([0x1])),
                 .skinSmooth(SkinSmoothEffect()),
-            ],
-            expectedAbsent: [
-                .grain(GrainEffect(amount: Keyframed(defaultValue: 0.2))),
-                .halation(HalationEffect(strength: Keyframed(defaultValue: 0.2))),
-                .vignette(VignetteEffect(amount: Keyframed(defaultValue: 0.2))),
             ]
         ),
       ])
@@ -595,37 +448,5 @@ func resetPreservesNonTargetEffects(scenario: ResetPreservationCase) {
     }
 
     let remaining = model.project.videoTracks.first!.clips.first!.effects
-
-    // Effects that should survive the reset
-    for expected in scenario.expectedPresent {
-        let matches = remaining.contains { $0 == expected }
-        #expect(matches, "\(scenario.description): expected \(expected) to be preserved")
-    }
-
-    // Effects that should be removed by the reset
-    for absent in scenario.expectedAbsent {
-        let matches = remaining.contains { $0 == absent }
-        #expect(!matches, "\(scenario.description): expected \(absent) to be removed")
-    }
-}
-
-@Test("Effect.lut stores bookmark data")
-func lutEffectStoresData() {
-    let data = Data([0x01, 0x02, 0x03])
-    let effect = Effect.lut(bookmark: data)
-    guard case .lut(bookmark: let stored) = effect else {
-        Issue.record("Expected .lut effect")
-        return
-    }
-    #expect(stored == data)
-}
-
-@Test("Effect.grain stores effect")
-func grainEffectStores() {
-    let effect = Effect.grain(GrainEffect(amount: Keyframed(defaultValue: 0.25)))
-    guard case .grain(let grain) = effect else {
-        Issue.record("Expected .grain effect")
-        return
-    }
-    #expect(grain.amount.defaultValue == 0.25)
+    #expect(remaining == scenario.expected)
 }

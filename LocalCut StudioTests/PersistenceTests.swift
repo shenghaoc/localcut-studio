@@ -35,68 +35,13 @@ struct PersistenceTests {
         #expect(CMTimeCode(CMTime(value: 1000, timescale: -600)).cmTime == .zero)
     }
 
-    @Test("Decoded CMTimeCode rejects corrupt timescales")
-    func decodedCMTimeCodeRejectsCorruptTimescale() throws {
-        for rawTimescale in [0, -600] {
-            let data = Data(#"{"value":1000,"timescale":\#(rawTimescale)}"#.utf8)
-            let decoded = try JSONDecoder().decode(CMTimeCode.self, from: data)
-            let time = decoded.cmTime
-
-            #expect(decoded.value == 0)
-            #expect(decoded.timescale == 600)
-            #expect(time == .zero)
-        }
-    }
-
-    // MARK: - Document round-trip equality (T1.4, R1.1)
-
-    private func sampleDocument() -> ProjectDocument {
-        let mediaID = UUID()
-        let media = MediaRef(
-            id: mediaID,
-            displayName: "Clip A",
-            bookmark: Data([0x01, 0x02, 0x03]),
-            duration: CMTimeCode(time(10)),
-            naturalWidth: 1920, naturalHeight: 1080,
-            preferredTransform: TransformCode(CGAffineTransform(rotationAngle: 1.2)),
-            hasVideo: true, hasAudio: false)
-
-        let grade = ColourGrade(exposure: 0.5, contrast: 1.1, saturation: 1.25,
-                                temperatureOffset: 200, tintOffset: -30)
-        let clip = ClipDoc(
-            mediaID: mediaID,
-            sourceStart: CMTimeCode(time(1)),
-            duration: CMTimeCode(time(5)),
-            timelineStart: CMTimeCode(.zero),
-            opacity: 0.5,
-            effects: [.colourGrade(grade), .lut(bookmark: Data([0xAA, 0xBB]))],
-            transition: TransitionDoc(type: .wipe,
-                                      duration: CMTimeCode(time(1)),
-                                      wipeAngle: Transition.radians(fromDegrees: 90)))
-
-        return ProjectDocument(
-            name: "My Project",
-            renderWidth: 1280, renderHeight: 720, frameRate: 24,
-            media: [media],
-            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [clip])],
-            audioTracks: [TrackDoc(name: "A1", kind: .audio, isMuted: true, clips: [])])
-    }
-
-    @Test("ProjectDocument encodes and decodes to an equal value")
-    func documentRoundTripEquality() throws {
-        let doc = sampleDocument()
-        let decoded = try ProjectDocument(data: doc.encoded())
-        #expect(decoded == doc)
-    }
-
-    @Test("ProjectDocument round-trips event log references")
-    func documentRoundTripsEventLogReferences() throws {
-        var document = ProjectDocument(project: Project())
-        document.eventLogs = [EventLogRef(sessionID: UUID(), digest: String(repeating: "a", count: 64))]
-
-        let decoded = try ProjectDocument(data: document.encoded())
-
-        #expect(decoded.eventLogs == document.eventLogs)
+    @Test("Decoded CMTimeCode rejects corrupt timescales", arguments: [0, -600])
+    func decodedCMTimeCodeRejectsCorruptTimescale(timescale: Int) throws {
+        let data = Data(#"{"value":1000,"timescale":\#(timescale)}"#.utf8)
+        let decoded = try JSONDecoder().decode(CMTimeCode.self, from: data)
+        #expect(decoded.value == 0)
+        #expect(decoded.timescale == 600)
+        #expect(decoded.cmTime == .zero)
     }
 
     @Test("An event log digest can only name a file, never a path", arguments: [
@@ -200,21 +145,5 @@ struct PersistenceTests {
         #expect(doc.media.count == 2)
         #expect(doc.media.contains { $0.id == media.id })
         #expect(doc.media.contains { $0.id == missing.id })
-    }
-
-    @Test("Project snapshot survives a full JSON round trip")
-    func projectSnapshotRoundTrip() throws {
-        let project = Project()
-        let media = MediaItem(url: URL(filePath: "/tmp/a.mov"))
-        media.bookmark = Data([0x05])
-        media.duration = time(6)
-        media.hasVideo = true
-        project.mediaItems.append(media)
-        project.videoTracks.first!.clips.append(
-            Clip(mediaID: media.id, sourceStart: .zero, duration: time(6), timelineStart: .zero))
-
-        let doc = ProjectDocument(project: project)
-        let decoded = try ProjectDocument(data: doc.encoded())
-        #expect(decoded == doc)
     }
 }

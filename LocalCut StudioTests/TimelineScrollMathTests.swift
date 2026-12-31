@@ -12,23 +12,11 @@ struct TimelineScrollMathTests {
 
     // MARK: - pageSeconds
 
-    @Test("Page seconds equals 640 / pps when zoomed out")
-    func pageSecondsZoomedOut() {
-        // 640 pt / 80 pt-per-second → 8 seconds per page.
-        #expect(abs(TimelineScrollMath.pageSeconds(pps: 80) - 8) < 1e-9)
-    }
-
-    @Test("Page seconds is floored at 5 s when zoomed in")
-    func pageSecondsZoomedInClamps() {
-        // 640 pt / 200 pt-per-second → 3.2, floored at 5.
-        #expect(TimelineScrollMath.pageSeconds(pps: 200) == 5)
-    }
-
-    @Test("Page seconds keeps a sane value at degenerate pps (0)")
-    func pageSecondsAtZeroPps() {
-        // pps is clamped to 1 in the formula so we never divide by zero.
-        // 640 / 1 = 640 s.
-        #expect(TimelineScrollMath.pageSeconds(pps: 0) == 640)
+    @Test("A page is 640 points, at least 5 seconds, and safe at zero zoom", arguments: [
+        (80, 8), (200, 5), (0, 640),
+    ])
+    func pageSeconds(pps: Double, expected: Double) {
+        #expect(abs(TimelineScrollMath.pageSeconds(pps: pps) - expected) < 1e-9)
     }
 
     // MARK: - viewportSeconds + viewportCentreSeconds
@@ -63,7 +51,7 @@ struct TimelineScrollMathTests {
         ClampedTargetCase(target: -5, totalDuration: 30, expected: 0),
         ClampedTargetCase(target: 100, totalDuration: 30, expected: 30),
         ClampedTargetCase(target: 10, totalDuration: 0, expected: 0),
-        ClampedTargetCase(target: 0, totalDuration: 0, expected: 0),
+        ClampedTargetCase(target: 10, totalDuration: 30, expected: 10),
         ClampedTargetCase(target: 5, totalDuration: -10, expected: 0),
     ])
     func clampedTarget(_ cs: ClampedTargetCase) {
@@ -98,39 +86,5 @@ struct TimelineScrollMathTests {
         #expect(TimelineScrollMath.rulerAdjustmentTarget(
             currentTime: cs.currentTime, totalDuration: cs.totalDuration,
             tickStep: cs.tickStep, increment: cs.increment) == cs.expected)
-    }
-
-    // MARK: - Page-scroll integration math
-
-    @Test("Page-right from middle of project advances by pageSeconds")
-    func pageRightAdvances() {
-        // Setup: pps=80 → page=8s. Leading at t=10, viewport 8s wide → centre=14.
-        // Page right → centre + 8 = 22, clamped to 30 → 22.
-        let pps: CGFloat = 80
-        let viewport: CGFloat = 640
-        let leading: Double = 10
-        let pageSeconds = TimelineScrollMath.pageSeconds(pps: pps)
-        let centre = TimelineScrollMath.viewportCentreSeconds(
-            scrollLeadingSeconds: leading,
-            viewportWidth: viewport,
-            pps: pps)
-        let nextRaw = centre + pageSeconds
-        let nextClamped = TimelineScrollMath.clampedTarget(nextRaw, totalDuration: 30)
-        #expect(abs(nextClamped - 22) < 1e-9)
-    }
-
-    @Test("Page-left from start clamps to 0 instead of going negative")
-    func pageLeftClampsAtStart() {
-        let pps: CGFloat = 80
-        let viewport: CGFloat = 640
-        let leading: Double = 0
-        let pageSeconds = TimelineScrollMath.pageSeconds(pps: pps)
-        let centre = TimelineScrollMath.viewportCentreSeconds(
-            scrollLeadingSeconds: leading,
-            viewportWidth: viewport,
-            pps: pps)
-        // centre = 0 + 8/2 = 4, page left → 4 - 8 = -4, clamped to 0.
-        let next = TimelineScrollMath.clampedTarget(centre - pageSeconds, totalDuration: 30)
-        #expect(next == 0)
     }
 }

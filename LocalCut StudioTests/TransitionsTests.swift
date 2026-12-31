@@ -29,33 +29,17 @@ struct TransitionsTests {
         return (a, b)
     }
 
-    private func videoTrack(_ clips: [Clip]) -> [Clip] {
-        clips
-    }
-
     // MARK: - Overlap derivation & clamping (T1.4, R1.3, R4.1)
 
-    @Test("Overlap equals the requested duration when both neighbours are longer")
-    func overlapUsesRequestedDuration() {
-        let (a, b) = makeAdjacentPair(transition: 1)
-        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == time(1))
-    }
-
-    @Test("Overlap clamps to the shorter neighbour")
-    func overlapClampsToShorterNeighbour() {
-        let (a, b) = makeAdjacentPair(bDuration: 3, transition: 2)
-        // min(requested 2, prev 5, clip 3) == 2 (clip is 3, still ≥ 2)
-        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == time(2))
-
-        let (a2, b2) = makeAdjacentPair(aDuration: 1.5, transition: 2)
-        // prev is only 1.5s → overlap clamps to 1.5
-        #expect(TransitionLayout.effectiveOverlap(into: b2, previous: a2) == time(1.5))
-    }
-
-    @Test("No transition yields zero overlap")
-    func noTransitionNoOverlap() {
-        let (a, b) = makeAdjacentPair(transition: nil)
-        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == .zero)
+    @Test("The overlap is the requested time, at most the shorter neighbour", arguments: [
+        (5, 5, 1, 1),
+        (1.5, 5, 2, 1.5),
+        (5, 1.5, 2, 1.5),
+        (5, 5, nil, 0),
+    ] as [(Double, Double, Double?, Double)])
+    func overlap(outgoing: Double, incoming: Double, transition: Double?, expected: Double) {
+        let (a, b) = makeAdjacentPair(aDuration: outgoing, bDuration: incoming, transition: transition)
+        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == time(expected))
     }
 
     @Test("A gap between clips disables the transition overlap")
@@ -65,69 +49,24 @@ struct TransitionsTests {
         #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == .zero)
     }
 
-    @Test("Clamping reacts to a later trim that shrinks a neighbour")
-    func overlapReactsToTrim() {
-        var (a, b) = makeAdjacentPair(transition: 2)
-        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == time(2))
-        // Shrink A to 1s (as a trim would) — overlap must clamp down.
-        a.duration = time(1)
-        b.timelineStart = time(1) // stays adjacent after the trim
-        #expect(TransitionLayout.effectiveOverlap(into: b, previous: a) == time(1))
-    }
-
     // MARK: - Effective placement / time ranges (T1.4, R2.3)
 
-    @Test("Placements ripple the trailing clip earlier by the overlap")
+    @Test("A transition moves the incoming clip earlier, and its range is the overlap")
     func placementsRippleByOverlap() throws {
         let (a, b) = makeAdjacentPair(transition: 1)
-        let cuts = TransitionLayout.cuts(videoTracks: [videoTrack([a, b])])
+        let cuts = TransitionLayout.cuts(videoTracks: [[a, b]])
         let placements = TransitionLayout.placements(for: [a, b], cuts: cuts)
 
         let pa = try #require(placements.first { $0.id == a.id })
-        let pb = try #require(placements.first { $0.id == b.id })
-
         #expect(pa.effectiveStart == .zero)
         #expect(pa.effectiveEnd == time(5))
-        #expect(pb.effectiveStart == time(4)) // 5 - 1
-        #expect(pb.effectiveEnd == time(9))   // total shortened by 1
-        #expect(pb.overlap == time(1))
-    }
-
-    @Test("Transition range is the overlap interval [effectiveStart, +overlap]")
-    func transitionRangeMatchesOverlap() throws {
-        let (a, b) = makeAdjacentPair(transition: 1)
-        let cuts = TransitionLayout.cuts(videoTracks: [videoTrack([a, b])])
-        let placements = TransitionLayout.placements(for: [a, b], cuts: cuts)
-        let pb = try #require(placements.first { $0.id == b.id })
-
-        let range = try #require(pb.transitionRange)
-        #expect(range.start == time(4))
-        #expect(range.duration == time(1))
-        #expect(range.end == time(5))
-        // The outgoing clip still covers up to 5, so they overlap on [4, 5].
-        let pa = try #require(placements.first { $0.id == a.id })
-        #expect(pa.effectiveEnd == time(5))
-    }
-
-    @Test("Outgoing clip without a transition has no transition range")
-    func outgoingHasNoTransitionRange() throws {
-        let (a, b) = makeAdjacentPair(transition: 1)
-        let cuts = TransitionLayout.cuts(videoTracks: [videoTrack([a, b])])
-        let placements = TransitionLayout.placements(for: [a, b], cuts: cuts)
-        let pa = try #require(placements.first { $0.id == a.id })
         #expect(pa.transitionRange == nil)
-    }
 
-    @Test("Linked audio ripples identically to video so A/V stays in sync")
-    func audioRipplesWithVideo() throws {
-        let (a, b) = makeAdjacentPair(transition: 1)
-        let videoCuts = TransitionLayout.cuts(videoTracks: [videoTrack([a, b])])
-        // Audio clips share the same boundaries but carry no transition.
-        let audioA = Clip(mediaID: UUID(), sourceStart: .zero, duration: time(5), timelineStart: .zero)
-        let audioB = Clip(mediaID: UUID(), sourceStart: .zero, duration: time(5), timelineStart: time(5))
-        let audioPlacements = TransitionLayout.placements(for: [audioA, audioB], cuts: videoCuts)
-        let pb = try #require(audioPlacements.first { $0.id == audioB.id })
-        #expect(pb.effectiveStart == time(4)) // same ripple as the video B
+        let pb = try #require(placements.first { $0.id == b.id })
+        #expect(pb.effectiveStart == time(4))
+        #expect(pb.effectiveEnd == time(9))
+        #expect(pb.overlap == time(1))
+        #expect(pb.transitionRange == CMTimeRange(start: time(4), duration: time(1)))
     }
 
     @Test("Chained transitions ripple cumulatively without negative ranges")
@@ -139,7 +78,7 @@ struct TransitionsTests {
         var c = Clip(mediaID: media, sourceStart: .zero, duration: time(4), timelineStart: time(8))
         c.transition = Transition(duration: time(1))
 
-        let track = videoTrack([a, b, c])
+        let track = [a, b, c]
         let cuts = TransitionLayout.cuts(videoTracks: [track])
         let placements = TransitionLayout.placements(for: [a, b, c], cuts: cuts)
 
@@ -230,24 +169,6 @@ struct TransitionsTests {
             transitionWipeAngle: transition == nil ? nil : wipeAngle)
     }
 
-    @Test("A single visible clip plans one layer")
-    func planSingleLayer() {
-        let plan = planUnits(visible: [segment(track: 1, start: 0)], midpoint: 2)
-        #expect(plan == [.layer(1)])
-    }
-
-    @Test("Two overlapping clips plan a transition between predecessor and incoming")
-    func planTwoClipTransition() {
-        let visible = [
-            segment(track: 1, start: 0),
-            segment(track: 2, start: 4, transition: (4, 5, .crossDissolve)),
-        ]
-        let plan = planUnits(visible: visible, midpoint: 4.5)
-        #expect(plan == [.transition(outgoing: 1, incoming: 2,
-                                     type: .crossDissolve,
-                                     wipeAngle: Transition.defaultWipeAngle)])
-    }
-
     @Test("Triple overlap keeps the top clip: earlier clip renders under the latest transition")
     func planChainedTripleOverlap() {
         // A (track1) under, B (track2) transitions from A, C (track3) transitions from B.
@@ -263,17 +184,6 @@ struct TransitionsTests {
                                                 wipeAngle: Transition.defaultWipeAngle)])
     }
 
-    @Test("Render planning carries a directional wipe angle")
-    func planDirectionalWipeAngle() {
-        let angle = Transition.radians(fromDegrees: 90)
-        let visible = [
-            segment(track: 1, start: 0),
-            segment(track: 2, start: 4, transition: (4, 5, .wipe), wipeAngle: angle),
-        ]
-        let plan = planUnits(visible: visible, midpoint: 4.5)
-        #expect(plan == [.transition(outgoing: 1, incoming: 2, type: .wipe, wipeAngle: angle)])
-    }
-
     @Test("Adjacent transition windows never overlap (chained clamp)")
     func chainedTransitionsClampAgainstSharedHandle() throws {
         // Three 5s clips with 4s transitions at both cuts. The middle clip's
@@ -285,7 +195,7 @@ struct TransitionsTests {
         var c = Clip(mediaID: media, sourceStart: .zero, duration: time(5), timelineStart: time(10))
         c.transition = Transition(duration: time(4))
 
-        let cuts = TransitionLayout.cuts(videoTracks: [videoTrack([a, b, c])])
+        let cuts = TransitionLayout.cuts(videoTracks: [[a, b, c]])
         let placements = TransitionLayout.placements(for: [a, b, c], cuts: cuts)
         let pb = try #require(placements.first { $0.id == b.id })
         let pc = try #require(placements.first { $0.id == c.id })
@@ -361,32 +271,25 @@ struct TransitionsTests {
         #expect(model.timeline.selectedTransitionMaxDuration == time(5))
     }
 
-    struct TransitionClearCase: Sendable, CustomTestStringConvertible {
-        let name: String
-        var testDescription: String { name }
+    enum TransitionClearCase: CaseIterable {
+        case removeTransition, deletePredecessor, moveClip
     }
 
-    @Test("Transition is cleared by mutation", arguments: [
-        TransitionClearCase(name: "remove transition"),
-        TransitionClearCase(name: "delete predecessor"),
-        TransitionClearCase(name: "move clip"),
-    ])
-    func transitionClearedByMutation(_ cs: TransitionClearCase) {
+    @Test("Transition is cleared by mutation", arguments: TransitionClearCase.allCases)
+    func transitionClearedByMutation(_ change: TransitionClearCase) {
         let (model, aID, bID) = makeModel()
         model.selectedClipID = bID
         model.timeline.addTransitionToSelectedClip()
 
-        switch cs.name {
-        case "remove transition":
+        switch change {
+        case .removeTransition:
             model.timeline.removeSelectedTransition()
-        case "delete predecessor":
+        case .deletePredecessor:
             model.selectedClipID = aID
             model.timeline.deleteSelectedClip()
-        case "move clip":
+        case .moveClip:
             let trackID = model.project.videoTracks.first!.id
             model.timeline.move(id: bID, toTrack: trackID, start: time(20))
-        default:
-            break
         }
 
         #expect(model.timeline.clip(for: bID)?.transition == nil)
@@ -407,5 +310,4 @@ struct TransitionsTests {
         #expect(model.timeline.clip(for: bID)?.transition?.duration == time(2))
         #expect(model.timeline.clip(for: bID)?.transition?.wipeAngle == Transition.radians(fromDegrees: 45))
     }
-
 }

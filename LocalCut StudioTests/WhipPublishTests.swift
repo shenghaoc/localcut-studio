@@ -75,14 +75,6 @@ struct WhipPublishTests {
         return URLSession(configuration: configuration)
     }
 
-    private func makeTestBuffer(width: Int = 16, height: Int = 16) throws -> CVReadOnlyPixelBuffer {
-        var attributes = CVPixelBufferCreationAttributes(
-            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
-            size: CVImageSize(width: width, height: height))
-        attributes.backing = .ioSurface
-        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
-    }
-
     @Test("Ring buffer copies into caller-owned audio storage")
     func ringBufferCopiesWithoutAllocatingAResultArray() {
         let ring = RingBuffer(capacity: 4)
@@ -160,27 +152,27 @@ struct WhipPublishTests {
     }
 
     @Test("Publish rejects HTTP endpoint with auth token on non-localhost")
-    func publishRejectsInsecureEndpoint() async {
+    func publishRejectsInsecureEndpoint() async throws {
+        // No handler: the client throws before it makes a request.
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
-        let endpoint = try! #require(URL(string: "http://evil.example.test/whip"))
-        // No handler needed — the client should throw before making a request.
+        let endpoint = try #require(URL(string: "http://evil.example.test/whip"))
         let client = WhipClientImpl(session: session())
-        do {
-            _ = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: "secret")
-            Issue.record("Expected insecureConnection error but none was thrown")
-        } catch let error as WhipError {
-            #expect(error == .insecureConnection)
-        } catch {
-            Issue.record("Unexpected error type: \(error)")
+        await #expect(throws: WhipError.insecureConnection) {
+            try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: "secret")
         }
     }
 
-    @Test("Publish allows HTTP endpoint without auth token (no token to protect)")
-    func publishAllowsHttpWithoutToken() async throws {
+    @Test("Publish allows HTTP without a token to protect, and with one on this Mac", arguments: [
+        ("http://example.test/whip", nil),
+        ("http://localhost:8080/whip", "secret"),
+        ("http://127.0.0.1:8080/whip", "secret"),
+        ("http://[::1]:8080/whip", "secret"),
+    ] as [(String, String?)])
+    func publishAllowsHttp(address: String, token: String?) async throws {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
-        let endpoint = try #require(URL(string: "http://example.test/whip"))
+        let endpoint = try #require(URL(string: address))
         URLProtocolStub.respond { _ in
             let response = HTTPURLResponse(
                 url: endpoint,
@@ -190,81 +182,22 @@ struct WhipPublishTests {
             return (response, Data("answer".utf8))
         }
         let client = WhipClientImpl(session: session())
-        let result = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: nil)
-        #expect(result.answerSdp == "answer")
-    }
-
-    @Test("Publish allows HTTP endpoint with auth token on localhost")
-    func publishAllowsHttpOnLocalhost() async throws {
-        URLProtocolStub.reset()
-        defer { URLProtocolStub.reset() }
-        let endpoint = try #require(URL(string: "http://localhost:8080/whip"))
-        URLProtocolStub.respond { _ in
-            let response = HTTPURLResponse(
-                url: endpoint,
-                statusCode: 201,
-                httpVersion: nil,
-                headerFields: ["Location": "/whip/resource"])!
-            return (response, Data("answer".utf8))
-        }
-        let client = WhipClientImpl(session: session())
-        let result = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: "secret")
-        #expect(result.answerSdp == "answer")
-    }
-
-    @Test("Publish allows HTTP endpoint with auth token on 127.0.0.1")
-    func publishAllowsHttpOnIPv4Loopback() async throws {
-        URLProtocolStub.reset()
-        defer { URLProtocolStub.reset() }
-        let endpoint = try #require(URL(string: "http://127.0.0.1:8080/whip"))
-        URLProtocolStub.respond { _ in
-            let response = HTTPURLResponse(
-                url: endpoint,
-                statusCode: 201,
-                httpVersion: nil,
-                headerFields: ["Location": "/whip/resource"])!
-            return (response, Data("answer".utf8))
-        }
-        let client = WhipClientImpl(session: session())
-        let result = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: "secret")
-        #expect(result.answerSdp == "answer")
-    }
-
-    @Test("Publish allows HTTP endpoint with auth token on ::1 (IPv6 loopback)")
-    func publishAllowsHttpOnIPv6Loopback() async throws {
-        URLProtocolStub.reset()
-        defer { URLProtocolStub.reset() }
-        let endpoint = try #require(URL(string: "http://[::1]:8080/whip"))
-        URLProtocolStub.respond { _ in
-            let response = HTTPURLResponse(
-                url: endpoint,
-                statusCode: 201,
-                httpVersion: nil,
-                headerFields: ["Location": "/whip/resource"])!
-            return (response, Data("answer".utf8))
-        }
-        let client = WhipClientImpl(session: session())
-        let result = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: "secret")
+        let result = try await client.publish(endpoint: endpoint, offerSdp: "offer", authToken: token)
         #expect(result.answerSdp == "answer")
     }
 
     @Test("PATCH ICE restart rejects HTTP endpoint with auth token on non-localhost")
-    func patchRejectsInsecureEndpoint() async {
+    func patchRejectsInsecureEndpoint() async throws {
         URLProtocolStub.reset()
         defer { URLProtocolStub.reset() }
-        let resource = try! #require(URL(string: "http://evil.example.test/whip/resource"))
+        let resource = try #require(URL(string: "http://evil.example.test/whip/resource"))
         let client = WhipClientImpl(session: session())
-        do {
-            _ = try await client.patchIceRestart(
+        await #expect(throws: WhipError.insecureConnection) {
+            try await client.patchIceRestart(
                 resourceUrl: resource,
                 sdpFragment: "fragment",
                 etag: "etag",
                 authToken: "secret")
-            Issue.record("Expected insecureConnection error but none was thrown")
-        } catch let error as WhipError {
-            #expect(error == .insecureConnection)
-        } catch {
-            Issue.record("Unexpected error type: \(error)")
         }
     }
 

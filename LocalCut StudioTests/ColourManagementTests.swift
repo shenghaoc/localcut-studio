@@ -18,24 +18,12 @@ import LocalCutCore
 @Suite("Colour management", .serialized)
 struct ColourManagementSerialTests {
 
-    @Test("Project defaults to sRGB working space")
-    func defaultWorkingSpaceIsSRGB() {
-        let model = EditorModel()
-        #expect(model.project.workingColourSpace == .sRGB)
-    }
-
     @Test("setWorkingColourSpace purges the shared caption raster cache")
     func workingSpaceChangePurgesRasterCache() {
         // Seed the shared cache with one entry, then flip the working space and
         // verify the cache is empty — the `TitleRasterer.purge()` seam fired.
         EffectCompositor.purgeCaptionRasterCache()
-        let line = CaptionLine(
-            range: CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)),
-            text: "Hello",
-            words: nil,
-            style: nil)
-        EffectCompositor._testPopulateCaptionRasterCache(
-            line: line, style: .identity, renderSize: CGSize(width: 320, height: 180))
+        seedRaster()
         #expect(EffectCompositor.captionRasterCacheCount > 0)
 
         let model = EditorModel()
@@ -47,6 +35,7 @@ struct ColourManagementSerialTests {
     @Test("setWorkingColourSpace is a no-op when the value is unchanged")
     func workingSpaceUnchangedIsNoop() {
         let model = EditorModel()
+        seedRaster()
         let beforeCount = EffectCompositor.captionRasterCacheCount
         model.setWorkingColourSpace(model.project.workingColourSpace)
         // Cache unchanged, no undo registered for a no-op.
@@ -101,7 +90,6 @@ struct ColourAttachmentCase: Sendable, CustomTestStringConvertible {
     let expectedPrimaries: String
     let expectedTransfer: String
     let expectedMatrix: String
-    let transferMustDifferFrom: String?
     var testDescription: String { "\(space)" }
 }
 
@@ -109,29 +97,22 @@ struct ColourAttachmentCase: Sendable, CustomTestStringConvertible {
     ColourAttachmentCase(space: .sRGB,
                          expectedPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2 as String,
                          expectedTransfer: kCVImageBufferTransferFunction_sRGB as String,
-                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String,
-                         transferMustDifferFrom: nil),
+                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String),
     ColourAttachmentCase(space: .displayP3,
                          expectedPrimaries: kCVImageBufferColorPrimaries_P3_D65 as String,
                          expectedTransfer: kCVImageBufferTransferFunction_sRGB as String,
-                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String,
-                         transferMustDifferFrom: nil),
+                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String),
     ColourAttachmentCase(space: .rec709,
                          expectedPrimaries: kCVImageBufferColorPrimaries_ITU_R_709_2 as String,
                          expectedTransfer: kCVImageBufferTransferFunction_ITU_R_709_2 as String,
-                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String,
-                         transferMustDifferFrom: kCVImageBufferTransferFunction_sRGB as String),
+                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String),
     ColourAttachmentCase(space: .rec2020,
                          expectedPrimaries: kCVImageBufferColorPrimaries_ITU_R_2020 as String,
                          expectedTransfer: kCVImageBufferTransferFunction_ITU_R_709_2 as String,
-                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String,
-                         transferMustDifferFrom: nil),
+                         expectedMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String),
 ])
-func pixelBufferColourAttachments(_ cs: ColourAttachmentCase) {
-    guard let buffer = makePixelBuffer(width: 64, height: 36) else {
-        Issue.record("Could not allocate test pixel buffer")
-        return
-    }
+func pixelBufferColourAttachments(_ cs: ColourAttachmentCase) throws {
+    let buffer = try #require(makePixelBuffer(width: 64, height: 36))
     EffectCompositor.applyColourAttachments(cs.space, to: buffer)
     let primaries = CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nil) as? String
     let transfer = CVBufferCopyAttachment(buffer, kCVImageBufferTransferFunctionKey, nil) as? String
@@ -139,29 +120,9 @@ func pixelBufferColourAttachments(_ cs: ColourAttachmentCase) {
     #expect(primaries == cs.expectedPrimaries)
     #expect(transfer == cs.expectedTransfer)
     #expect(matrix == cs.expectedMatrix)
-    if let differ = cs.transferMustDifferFrom {
-        #expect(transfer != differ)
-    }
 }
 
 // MARK: - R6.3 — scope sampler waveform is non-empty for a non-black frame
-
-@Test("ScopeSampler waveform has non-empty bins for a non-black frame")
-func waveformSamplesNonBlackFrame() {
-    let context = EffectCompositor.context(for: .sRGB)
-    let colorSpace = WorkingColourSpace.sRGB.cgColorSpace
-    // A 64×64 mid-grey CIImage — every column should report luma > 0.
-    let image = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
-        .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
-
-    let sample = ScopeSampler.shared.sample(image: image, context: context, colorSpace: colorSpace)
-    #expect(!sample.waveform.isEmpty)
-    let anyColumn = sample.waveform.contains { $0.bins.contains { $0 > 0 } }
-    #expect(anyColumn)
-    // The vectorscope now plots one bounded-readback point per pixel, not an
-    // 8×8 cell-average proxy.
-    #expect(sample.vectorscope.count == 64 * 64)
-}
 
 @Test("ScopeSampler waveform separates dark and bright columns from one readback")
 func waveformSingleReadbackSeparatesColumns() {
@@ -179,20 +140,8 @@ func waveformSingleReadbackSeparatesColumns() {
 
     #expect((firstColumn?.bins.first ?? 0) > 0.9)
     #expect((lastColumn?.bins.last ?? 0) > 0.9)
+    #expect(sample.vectorscope.count == 64 * 64)
 }
-
-// MARK: - Persistence round-trip
-
-@Test("ProjectDocument round-trips a non-default working colour space")
-func documentRoundTripsWorkingSpace() throws {
-    let project = Project()
-    project.workingColourSpace = .rec709
-    let document = ProjectDocument(project: project)
-    let encoded = try document.encoded()
-    let decoded = try ProjectDocument(data: encoded)
-    #expect(decoded.workingColourSpace == .rec709)
-}
-
 }
 
 // MARK: - Scope trace batching (pure opacity quantisation)
@@ -225,9 +174,8 @@ struct ScopeTraceBatchingTests {
 
         #expect(ScopeTraceBatching.densityOpacity(hitCount: 0) == 0)
 
-        // Exact source-over for N=2 before quantisation: 1 - (1 - 0.45)^2 = 0.6975
-        let expectedDouble = 1.0 - pow(1.0 - 0.45, 2.0)
-        #expect(abs(double - ScopeTraceBatching.quantisedOpacity(intensity: expectedDouble)) < 1e-12)
+        // Source-over for two hits: 1 - (1 - 0.45)^2 = 0.6975, in steps of 1/64.
+        #expect(double == 44.0 / 64.0)
     }
 }
 

@@ -4,27 +4,15 @@ import Testing
 
 @Suite("User-facing failure messages")
 struct UserFacingFailureTests {
-    @Test("File importer keeps cancellation silent")
-    func fileImporterCancellationIsSilent() {
+    @Test("File importer keeps cancellation silent", arguments: [
+        CancellationError(),
+        CocoaError(.userCancelled),
+        URLError(.cancelled),
+    ] as [any Error])
+    func fileImporterCancellationIsSilent(error: any Error) {
         #expect(FileImporterErrorPresentation.statusMessage(
             summary: "Could not open event log",
-            error: CancellationError(),
-            recoverySuggestion: "Choose a readable JSON event log and try again.") == nil)
-
-        let cocoaCancellation = NSError(
-            domain: NSCocoaErrorDomain,
-            code: CocoaError.Code.userCancelled.rawValue)
-        #expect(FileImporterErrorPresentation.statusMessage(
-            summary: "Could not open event log",
-            error: cocoaCancellation,
-            recoverySuggestion: "Choose a readable JSON event log and try again.") == nil)
-
-        let urlCancellation = NSError(
-            domain: NSURLErrorDomain,
-            code: URLError.Code.cancelled.rawValue)
-        #expect(FileImporterErrorPresentation.statusMessage(
-            summary: "Could not open event log",
-            error: urlCancellation,
+            error: error,
             recoverySuggestion: "Choose a readable JSON event log and try again.") == nil)
     }
 

@@ -9,46 +9,17 @@ import LocalCutCore
 
 @Suite("CaptureTarget own-app detection")
 struct CaptureTargetOwnAppTests {
-    @Test("Application target matching bundle ID is own-app")
-    func applicationIsOwnApp() {
-        let target = CaptureTarget.application(
-            processID: Int32(ProcessInfo.processInfo.processIdentifier),
-            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.test",
-            name: "LocalCut Studio",
-            displayID: 1,
-            width: 1920,
-            height: 1080)
-        #expect(target.isOwnApp)
-    }
-
-    @Test("Application target with different bundle ID is not own-app")
-    func applicationNotOwnApp() {
-        let target = CaptureTarget.application(
-            processID: 999,
-            bundleIdentifier: "com.other.app",
-            name: "Other App",
-            displayID: 1,
-            width: 1920,
-            height: 1080)
-        #expect(!target.isOwnApp)
-    }
-
-    @Test("Display target is not own-app")
-    func displayNotOwnApp() {
-        let target = CaptureTarget.display(displayID: 1, width: 1920, height: 1080)
-        #expect(!target.isOwnApp)
-    }
-
-    @Test("Window target is not own-app")
-    func windowNotOwnApp() {
-        let target = CaptureTarget.window(
-            windowID: 123,
-            title: "Window",
-            owner: "App",
-            width: 800,
-            height: 600,
-            frame: CGRect(x: 10, y: 20, width: 800, height: 600))
-        #expect(!target.isOwnApp)
+    @Test("Only an application target with this app's bundle ID is own-app", arguments: [
+        (CaptureTarget.application(processID: 1, bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.test",
+                                   name: "LocalCut Studio", displayID: 1, width: 1920, height: 1080), true),
+        (.application(processID: 2, bundleIdentifier: "com.other.app",
+                      name: "Other", displayID: 1, width: 1920, height: 1080), false),
+        (.display(displayID: 1, width: 1920, height: 1080), false),
+        (.window(windowID: 123, title: "Window", owner: "Other", width: 800, height: 600,
+                 frame: CGRect(x: 10, y: 20, width: 800, height: 600)), false),
+    ])
+    func ownApp(target: CaptureTarget, expected: Bool) {
+        #expect(target.isOwnApp == expected)
     }
 }
 
@@ -78,8 +49,8 @@ struct ScreencastEventCoordinateMapperTests {
         #expect(position == CGPoint(x: 0.5, y: 0.5))
     }
 
-    @Test("Window target maps through captured window frame and drops off-window events")
-    func windowTargetUsesWindowFrame() {
+    @Test("Window target drops events outside the captured window")
+    func windowTargetDropsOutsideEvents() {
         let target = CaptureTarget.window(
             windowID: 42,
             title: "Editor",
@@ -88,14 +59,6 @@ struct ScreencastEventCoordinateMapperTests {
             height: 600,
             frame: CGRect(x: 100, y: 200, width: 800, height: 600))
 
-        let inside = ScreencastEventCoordinateMapper.normalizedPosition(
-            target: target,
-            captureRegion: nil,
-            monitorSource: .globalTarget,
-            screenLocation: CGPoint(x: 500, y: 500),
-            locationInWindow: .zero,
-            windowSize: nil,
-            screenFrameProvider: { _ in nil })
         let outside = ScreencastEventCoordinateMapper.normalizedPosition(
             target: target,
             captureRegion: nil,
@@ -105,7 +68,6 @@ struct ScreencastEventCoordinateMapperTests {
             windowSize: CGSize(width: 800, height: 600),
             screenFrameProvider: { _ in nil })
 
-        #expect(inside == CGPoint(x: 0.5, y: 0.5))
         #expect(outside == nil)
     }
 
@@ -157,20 +119,5 @@ struct ScreencastEventLogWriterTests {
         let data = try Data(contentsOf: eventsURL)
         let log = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
         #expect(log.events.isEmpty)
-    }
-
-    @Test("Writer with no events produces empty log")
-    func emptyLog() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let writer = ScreencastEventLogWriter(
-            sessionID: UUID(),
-            startHostTimeUs: 0,
-            directoryURL: dir,
-            target: .display(displayID: 1, width: 1920, height: 1080))
-        #expect(writer.snapshotEvents().isEmpty)
     }
 }

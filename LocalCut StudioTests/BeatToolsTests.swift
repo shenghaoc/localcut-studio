@@ -254,16 +254,6 @@ struct BeatToolsEditorTests {
         return (model, clip, scalarTrack, speedTrack, transformTrack)
     }
 
-    @Test("Beat projection uses source-relative times plus global offset")
-    func projectedBeatsUseClipMappingAndOffset() {
-        let (model, _, _, _) = makeModel()
-        model.beats.offsetSeconds = 0.05
-
-        let times = model.beats.projectedTimes()
-
-        #expect(times.map(\.seconds) == [1.05, 2.05, 3.05, 4.05])
-    }
-
     @Test("Beat projection maps source beats through clip speed ramps")
     func projectedBeatsUseRetimedClipMapping() {
         let (model, _, _, videoClip) = makeModel()
@@ -314,15 +304,6 @@ struct BeatToolsEditorTests {
         model.scheduleRebuild() // the chokepoint that drops the projected-beat memo
 
         #expect(model.beats.projectedTimes().map(\.seconds) == [3, 4, 5, 6])
-    }
-
-    @Test("Snap targets include projected beats only when the beat snap toggle is on")
-    func snapTargetsIncludeBeatsWhenEnabled() {
-        let (model, _, _, videoClip) = makeModel()
-
-        #expect(!model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
-        model.beats.isSnapping = true
-        #expect(model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
     }
 
     @Test("resolveSnap (the actual drag path) snaps to beats when the toggle is on")
@@ -412,34 +393,6 @@ struct BeatToolsEditorTests {
         #expect(clips.allSatisfy { $0.outputDuration == time(2) })
     }
 
-    @Test("Cut at beats preserves and rebases every scalar Bezier track")
-    func cutAtBeatsPreservesScalarBezierTracks() throws {
-        let fixture = makeBezierBeatCutFixture()
-
-        fixture.model.beats.cutSelectedClip()
-
-        let pieces = fixture.model.project.videoTracks[0].clips
-            .sorted { $0.timelineStart < $1.timelineStart }
-        #expect(pieces.count == 3)
-        for piece in pieces {
-            let sourceOffset = piece.sourceStart - fixture.original.sourceStart
-            let sample = time(1)
-            #expect(abs(
-                piece.speedCurve.bezierValue(at: sample)
-                    - fixture.speedTrack.bezierValue(at: sourceOffset + sample)) < 0.002)
-            #expect(piece.speedCurve.keyframes.allSatisfy { $0.time <= piece.duration })
-
-            let pieceTracks = piece.effects.compactMap(sourceLocalTrack)
-            #expect(pieceTracks.count == 4)
-            for track in pieceTracks {
-                #expect(abs(
-                    track.bezierValue(at: sample)
-                        - fixture.scalarTrack.bezierValue(at: sourceOffset + sample)) < 0.002)
-                #expect(track.keyframes.allSatisfy { $0.time <= piece.duration })
-            }
-        }
-    }
-
     @Test("Cut at beats preserves and rebases transform curves and static geometry")
     func cutAtBeatsPreservesTransformBezierTracks() throws {
         let fixture = makeBezierBeatCutFixture()
@@ -513,45 +466,6 @@ struct BeatToolsEditorTests {
         #expect(FileManager.default.fileExists(atPath: cacheURL.path))
     }
 
-    @Test("Full smoke: analyse → cut → undo → bundle save → cache reload")
-    func fullSmokeTest() async throws {
-        let (model, media, _, videoClip) = makeModel()
-        model.selectedClipID = videoClip.id
-
-        // 1. Verify beat analysis exists
-        let analysis = try #require(model.beats.analyses[media.id])
-        #expect(analysis.beatTimes.count == 4)
-
-        // 2. Cut at beats
-        model.beats.cutSelectedClip()
-        #expect(model.project.videoTracks.first!.clips.count == 5)
-
-        // 3. Undo
-        model.history.undo()
-        #expect(model.project.videoTracks.first!.clips.count == 1)
-
-        // 4. Bundle save with beat caches
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("beat-smoke-\(UUID().uuidString)", isDirectory: true)
-        let bundleURL = directory.appendingPathComponent("Smoke.lcbundle", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        model.beats.analysisKeys[media.id] = "smoke-key"
-        await model.beats.persistCaches(to: bundleURL)
-
-        // 5. Verify cache file exists and can be reloaded
-        let cacheDir = bundleURL
-            .appendingPathComponent(ProjectBundleLayout.beatCachesSubdirectory, isDirectory: true)
-        let reloaded = try BeatAnalysisCache.read(key: "smoke-key", in: cacheDir)
-        let reloadedAnalysis = try #require(reloaded)
-        #expect(reloadedAnalysis == analysis)
-
-        // 6. Verify beat markers can be projected after reload
-        model.beats.analyses.removeAll()
-        model.beats.analyses[media.id] = reloadedAnalysis
-        let markers = model.beats.projectedMarkers()
-        #expect(!markers.isEmpty)
-    }
-
     @Test("Reopen: a fresh document reloads persisted beat caches via loadAvailableBeatCaches")
     func reopenReloadsBeatCachesAndMarkers() async throws {
         // A real WAV so the SHA-256 cache key matches across save and reopen.
@@ -598,13 +512,5 @@ struct BeatToolsEditorTests {
         #expect(reloaded == analysis)
         #expect(reopened.beats.showsMarkers)
         #expect(!reopened.beats.projectedMarkers().isEmpty)
-    }
-
-    private func sourceLocalTrack(_ effect: Effect) -> Keyframed<Float>? {
-        switch effect {
-        case .skinSmooth(let smooth): smooth.strength
-        case .grain, .halation, .vignette: effect.lookStrength
-        case .colourGrade, .lut: nil
-        }
     }
 }

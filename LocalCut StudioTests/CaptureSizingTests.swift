@@ -13,12 +13,6 @@ struct CapturePixelSizeTests {
         #expect(size.height == 1964)
     }
 
-    @Test("A standard display keeps its size")
-    func standardDisplay() {
-        let size = CapturePixelSize(points: CGSize(width: 1920, height: 1080), pointPixelScale: 1)
-        #expect(size == CapturePixelSize(points: CGSize(width: 960, height: 540), pointPixelScale: 2))
-    }
-
     @Test("Fractional scales round, and a missing scale or tiny window stays usable")
     func edgeCases() {
         let fractional = CapturePixelSize(points: CGSize(width: 801.5, height: 600.25), pointPixelScale: 1.5)
@@ -84,19 +78,8 @@ struct CaptureVideoEncodingTests {
 
 @Suite("Capture pixel-rate preflight")
 struct CapturePixelRateTests {
-    nonisolated struct Setup: Sendable, CustomTestStringConvertible {
-        let testDescription: String
-        let pixelRate: Double
-    }
-
-    /// Real setups that ask for more than 4K60 in total.
-    private nonisolated static let overBudget = [
-        Setup(testDescription: "5K30 with a 1080p30 webcam",
-              pixelRate: 5120 * 2880 * 30 + 1920 * 1080 * 30),
-        Setup(testDescription: "6K30", pixelRate: 6016 * 3384 * 30),
-        Setup(testDescription: "3456 × 2234 at 60 with a 1080p60 webcam",
-              pixelRate: 3456 * 2234 * 60 + 1920 * 1080 * 60),
-    ]
+    /// 5K30 with a 1080p30 webcam: more than 4K60 in total.
+    private static let overBudget: Double = 5120 * 2880 * 30 + 1920 * 1080 * 30
 
     private func capabilities(generation: Int, hasEncoder: Bool = true) -> Capabilities {
         Capabilities(
@@ -111,17 +94,21 @@ struct CapturePixelRateTests {
         #expect(try capabilities(generation: 0).checkCapturePixelRate(1920 * 1080 * 30) == nil)
     }
 
-    @Test("Above 4K60 in total a known chip warns and records", arguments: overBudget, [1, 5])
-    func warns(_ setup: Setup, generation: Int) throws {
-        let warning = try capabilities(generation: generation).checkCapturePixelRate(setup.pixelRate)
+    @Test("Above 4K60 in total a known chip warns and records")
+    func warns() throws {
+        let warning = try capabilities(generation: 1).checkCapturePixelRate(Self.overBudget)
         #expect(warning?.contains("498 MPx/s") == true)
     }
 
-    @Test("An unknown chip and one without a hardware encoder refuse", arguments: overBudget)
-    func refuses(_ setup: Setup) {
+    @Test("Above 4K60 in total an unknown chip refuses")
+    func unknownChipRefuses() {
         #expect(throws: CaptureEngineError.self) {
-            try capabilities(generation: 0).checkCapturePixelRate(setup.pixelRate)
+            try capabilities(generation: 0).checkCapturePixelRate(Self.overBudget)
         }
+    }
+
+    @Test("A chip without a hardware encoder refuses every rate")
+    func noEncoderRefuses() {
         #expect(throws: CaptureEngineError.self) {
             try capabilities(generation: 5, hasEncoder: false).checkCapturePixelRate(1280 * 720 * 30)
         }

@@ -35,7 +35,7 @@ enum CaptureTestMedia {
         return directory
     }
 
-    static func videoSource(kind: CaptureSourceKind = .display,
+    nonisolated static func videoSource(kind: CaptureSourceKind = .display,
                             relativePath: String = "screen.mov") -> CaptureSourceDescriptor {
         CaptureSourceDescriptor(
             kind: kind,
@@ -46,7 +46,7 @@ enum CaptureTestMedia {
             frameRate: 30)
     }
 
-    static func audioSource(relativePath: String = "microphone.mov") -> CaptureSourceDescriptor {
+    nonisolated static func audioSource(relativePath: String = "microphone.mov") -> CaptureSourceDescriptor {
         CaptureSourceDescriptor(
             kind: .microphone,
             displayName: "Test microphone",
@@ -104,7 +104,8 @@ enum CaptureTestMedia {
         return try #require(sample)
     }
 
-    static func audioSample(at time: CMTime, frames: Int = 1_600) throws -> CMSampleBuffer {
+    static func audioSample(at time: CMTime) throws -> CMSampleBuffer {
+        let frames = 1_600
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let buffer = try #require(AVAudioPCMBuffer(
             pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
