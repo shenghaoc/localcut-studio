@@ -52,6 +52,7 @@ final class EditorModel {
     @ObservationIgnored private(set) lazy var beats = BeatTools(editor: self)
     @ObservationIgnored private(set) lazy var silence = SilenceRemoval(editor: self)
     @ObservationIgnored private(set) lazy var autoCaptions = AutoCaptions(editor: self)
+    @ObservationIgnored private(set) lazy var languageTools = LanguageTools(editor: self)
     @ObservationIgnored private(set) lazy var reframe = SmartReframe(editor: self)
 
     // Selection
