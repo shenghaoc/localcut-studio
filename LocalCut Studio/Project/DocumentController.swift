@@ -429,15 +429,8 @@ final class DocumentController {
         }
     }
 
-    func releaseAccessIfUnused(_ url: URL) {
-        guard !editor.project.mediaItems.contains(where: { $0.url == url }) else { return }
-        if accessedURLs.remove(url) != nil {
-            url.stopAccessingSecurityScopedResource()
-        }
-    }
-
-    /// Keeps retained security-scoped access aligned with the restored media set:
-    /// releases files an undo dropped, and re-acquires files a redo brought back
+    /// Keeps retained security-scoped access aligned with the media and overlays:
+    /// releases files an edit or undo dropped, and re-acquires files a redo brought back
     /// (the restored items hold the same security-scoped URLs, which support
     /// repeated start/stop), so undo neither leaks tokens nor breaks redo.
     func reconcileAccess() {
