@@ -7,8 +7,7 @@ import LocalCutCore
 
 /// Background actor that decodes an audio asset to mono `Float` samples and
 /// runs the pure, deterministic `SilenceDetectionCore` analysis over them.
-/// Mirrors the `BeatAnalyzer` pattern: AVFoundation decode in the app target,
-/// pure DSP in LocalCutCore.
+/// The AVFoundation decode stays in the app target, the pure DSP in LocalCutCore.
 actor SilenceDetector {
     private let targetSampleRate: Double = 22_050
     /// Practical decode budget: long enough for tutorial cuts, short enough to

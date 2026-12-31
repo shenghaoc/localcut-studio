@@ -10,15 +10,16 @@ import CoreMedia
 public struct BeatAnalysis: Equatable, Codable, Sendable {
     public var tempoBPM: Double
     public var beatTimes: [CMTime]
-    public var confidence: Float
 
-    public init(tempoBPM: Double, beatTimes: [CMTime], confidence: Float) {
+    /// Timescale beat times are stored in, shared with the rest of the timeline.
+    public static let timescale: CMTimeScale = 600
+
+    public init(tempoBPM: Double, beatTimes: [CMTime]) {
         self.tempoBPM = tempoBPM
         self.beatTimes = beatTimes
-        self.confidence = confidence
     }
 
-    private enum CodingKeys: String, CodingKey { case tempoBPM, beatTimes, confidence }
+    private enum CodingKeys: String, CodingKey { case tempoBPM, beatTimes }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -28,15 +29,12 @@ public struct BeatAnalysis: Equatable, Codable, Sendable {
         beatTimes = try c.decode([CMTimeCode].self, forKey: .beatTimes)
             .map(\.cmTime)
             .filter { $0.isValid && $0.isNumeric && $0 >= .zero }
-        let rawConfidence = try c.decode(Float.self, forKey: .confidence)
-        confidence = rawConfidence.isFinite ? max(0, min(1, rawConfidence)) : 0
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(tempoBPM, forKey: .tempoBPM)
         try c.encode(beatTimes.map(CMTimeCode.init), forKey: .beatTimes)
-        try c.encode(confidence, forKey: .confidence)
     }
 }
 
@@ -53,25 +51,20 @@ public struct ProjectedBeatMarker: Identifiable, Hashable, Sendable {
 
 // MARK: - Errors
 
-/// Errors raised while decoding an asset or running beat detection. The decode
-/// cases originate in the app's AVFoundation `BeatAnalyzer`; `.insufficientSamples`
-/// is also raised by the pure `BeatDetectionCore`.
+/// Reasons a beat analysis can fail, worded for the status line.
 public enum BeatAnalysisError: LocalizedError, Sendable {
     case noAudioTrack
-    case readerConfigurationFailed
-    case readerFailed(String)
-    case insufficientSamples
+    case protectedContent
+    case analysisFailed(String)
 
     public var errorDescription: String? {
         switch self {
         case .noAudioTrack:
             return "No audio track was found."
-        case .readerConfigurationFailed:
-            return "Could not configure the audio reader."
-        case .readerFailed(let reason):
-            return "Audio decode failed: \(reason)"
-        case .insufficientSamples:
-            return "The audio is too short to analyse."
+        case .protectedContent:
+            return "The audio is copy-protected."
+        case .analysisFailed(let reason):
+            return "The audio could not be analysed (\(reason))."
         }
     }
 }
