@@ -51,6 +51,36 @@ struct EffectRenderingTests {
         #expect(pixel.red > 130, "\(pixel)")  // 139, and 121 from converted frames
     }
 
+    // MARK: - Zoom
+
+    @Test("A zoom magnifies the picture around its target")
+    func zoomKeepsTarget() async throws {
+        // A red square around a quarter of the way from the left and the top.
+        let url = try await makeVideoFixture(seconds: 1, codec: .proRes4444) { context, size in
+            context.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+            context.fill([CGRect(origin: .zero, size: size)])
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            context.fill([CGRect(x: size.width * 0.15, y: size.height * 0.65,
+                                 width: size.width * 0.2, height: size.height * 0.2)])
+        }
+        defer { try? FileManager.default.removeItem(at: url) }
+        let preset = ZoomPanPreset(kind: .snapZoomOnClick, targetPoint: CGPoint(x: 0.25, y: 0.25), endScale: 2)
+        let project = try await makeProject(of: url) { clip in
+            clip.transformKeyframes = Keyframed(
+                keyframes: ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clip.duration),
+                defaultValue: .identity)
+        }
+
+        let frame = try #require(try await frames(of: project).dropFirst(12).first)
+        // Twice as wide and high, with the same centre: from 0.05 to 0.45.
+        for (x, y) in [(0.25, 0.25), (0.1, 0.1), (0.4, 0.4)] {
+            #expect(frame.pixel(x: x, y: y).green < 60, "not red at \(x), \(y)")
+        }
+        for (x, y) in [(0.52, 0.25), (0.25, 0.52), (0.75, 0.75)] {
+            #expect(frame.pixel(x: x, y: y).green > 90, "red at \(x), \(y)")
+        }
+    }
+
     // MARK: - Animation on a source that doesn't change
 
     /// AVFoundation renders one frame and repeats it for as long as the source

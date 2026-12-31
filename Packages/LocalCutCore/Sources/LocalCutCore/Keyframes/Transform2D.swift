@@ -52,6 +52,23 @@ public struct Transform2D: Hashable, Codable, Sendable {
     }
 }
 
+extension Transform2D {
+    /// The transform for a picture of `size` in Core Image coordinates.
+    ///
+    /// Scale and rotation go around the centre. The translation is a fraction of
+    /// the picture, and points down, like the target points and the callouts.
+    public func pictureTransform(in size: CGSize) -> CGAffineTransform {
+        let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        return flip
+            .concatenating(CGAffineTransform(translationX: -centre.x, y: -centre.y))
+            .concatenating(CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d),
+                                             tx: centre.x + CGFloat(tx) * size.width,
+                                             ty: centre.y + CGFloat(ty) * size.height))
+            .concatenating(flip)
+    }
+}
+
 extension Transform2D: Interpolatable {
     public static func lerp(_ lhs: Transform2D, _ rhs: Transform2D, t: Float) -> Transform2D {
         Transform2D(a: lhs.a + (rhs.a - lhs.a) * t,
