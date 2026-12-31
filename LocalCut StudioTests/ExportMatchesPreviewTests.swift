@@ -51,6 +51,28 @@ struct ExportMatchesPreviewTests {
         }
     }
 
+    /// Vision finds no person in the pattern, so the whole picture is blurred.
+    @Test("A portrait matte exports the way it previews, in its place on the canvas",
+          .enabled("Vision can't find people here") { await PersonMatte.isAvailable() }, .timeLimit(.minutes(2)))
+    func portraitMatte() async throws {
+        let folder = try TemporaryFolder()
+        let item = try await media(at: makeVideoFixture(
+            seconds: 1, size: CGSize(width: 640, height: 480), codec: .proRes422HQ, in: folder.url, draw: drawBars))
+        let project = Project()
+        project.mediaItems = [item]
+        var clip = Clip(mediaID: item.id, sourceStart: .zero, duration: time(1), timelineStart: .zero)
+        clip.effects = [.portraitMatte(PortraitMatteEffect(mode: .blur, blur: 1))]
+        project.videoTracks[0].clips = [clip]
+        let blurred = try await previewFrame(of: project, at: 0.5)
+        project.videoTracks[0].clips[0].effects = []
+        #expect(compare(try await previewFrame(of: project, at: 0.5), blurred).mean > 2, "the picture is blurred")
+        project.videoTracks[0].clips = [clip]
+
+        let movie = try await export(project, preset: writerPreset(size: CGSize(width: 3840, height: 2160)), to: folder.url)
+        let difference = compare(try await frame(of: AVURLAsset(url: movie), at: 0.5), blurred)
+        #expect(difference.isMatch, "\(difference)")
+    }
+
     @Test("A preset with another aspect ratio shows the whole canvas, centred on black",
           .timeLimit(.minutes(5)))
     func differentAspect() async throws {

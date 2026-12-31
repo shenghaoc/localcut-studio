@@ -146,9 +146,23 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             }
         }
 
+        // A frame without its mask would show what the user wanted hidden, so an
+        // export has to stop here.
+        let masks: [CMPersistentTrackID: CIImage]
+        do {
+            masks = try await personMasks(for: instruction.units, request: request)
+        } catch {
+            finishPendingRequest(requestID) { request.finish(with: error) }
+            return
+        }
+        if Task.isCancelled {
+            finishCancelledRequest(requestID, request: request)
+            return
+        }
+
         var foregroundResult: CIImage?
         for unit in instruction.units {
-            guard let image = renderedImage(for: unit, request: request,
+            guard let image = renderedImage(for: unit, request: request, masks: masks,
                                             renderSize: renderSize, pixelScale: pixelScale,
                                             frameRate: instruction.frameRate) else { continue }
             if paddedBackgroundImage != nil {
@@ -288,13 +302,14 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for unit: RenderUnit,
         request: AVAsynchronousVideoCompositionRequest,
+        masks: [CMPersistentTrackID: CIImage],
         renderSize: CGSize,
         pixelScale: CGFloat,
         frameRate: Double = 24) -> CIImage? {
 
         switch unit {
         case .layer(let layer):
-            return renderedImage(for: layer, request: request,
+            return renderedImage(for: layer, request: request, mask: masks[layer.trackID],
                                  renderSize: renderSize, pixelScale: pixelScale,
                                  frameRate: frameRate)
 
@@ -302,10 +317,10 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
             return renderedImage(for: layer, renderSize: renderSize)
 
         case .transition(let outgoing, let incoming, let type, let wipeAngle, let overlap):
-            let out = renderedImage(for: outgoing, request: request,
+            let out = renderedImage(for: outgoing, request: request, mask: masks[outgoing.trackID],
                                     renderSize: renderSize, pixelScale: pixelScale,
                                     frameRate: frameRate)
-            let into = renderedImage(for: incoming, request: request,
+            let into = renderedImage(for: incoming, request: request, mask: masks[incoming.trackID],
                                      renderSize: renderSize, pixelScale: pixelScale,
                                      frameRate: frameRate)
             // If a source frame is missing, fall back to whichever is available.
@@ -341,6 +356,7 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
     nonisolated private func renderedImage(
         for layer: CompositorLayer,
         request: AVAsynchronousVideoCompositionRequest,
+        mask personMask: CIImage?,
         renderSize: CGSize,
         pixelScale: CGFloat,
         frameRate: Double = 24) -> CIImage? {
@@ -374,6 +390,9 @@ final class EffectCompositor: NSObject, AVVideoCompositing {
         }
 
         image = image.transformed(by: layer.transform)
+        if let personMask, let matte = layer.effects.portraitMatte {
+            image = applyMatte(matte, mask: personMask, to: image)
+        }
 
         // Phase 43: apply keyframed transform (zoom-n-pan) relative to the
         // clip's static geometry transform. Keyframes are authored in
