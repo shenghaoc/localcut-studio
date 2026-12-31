@@ -375,7 +375,7 @@ struct Phase44TutorialFinishingTests {
         switch effect {
         case .skinSmooth(let smooth): smooth.strength
         case .grain, .halation, .vignette: effect.lookStrength
-        case .colourGrade, .lut: nil
+        case .colourGrade, .lut, .portraitMatte: nil
         }
     }
 

@@ -216,6 +216,7 @@ public enum Effect: Hashable, Codable, Sendable {
     case grain(GrainEffect)
     case halation(HalationEffect)
     case vignette(VignetteEffect)
+    case portraitMatte(PortraitMatteEffect)
 
     public static func == (lhs: Effect, rhs: Effect) -> Bool {
         switch (lhs, rhs) {
@@ -225,6 +226,7 @@ public enum Effect: Hashable, Codable, Sendable {
         case (.grain(let a), .grain(let b)): a == b
         case (.halation(let a), .halation(let b)): a == b
         case (.vignette(let a), .vignette(let b)): a == b
+        case (.portraitMatte(let a), .portraitMatte(let b)): a == b
         default: false
         }
     }
@@ -237,6 +239,7 @@ public enum Effect: Hashable, Codable, Sendable {
         case .grain(let g): hasher.combine(3); hasher.combine(g)
         case .halation(let h): hasher.combine(4); hasher.combine(h)
         case .vignette(let v): hasher.combine(5); hasher.combine(v)
+        case .portraitMatte(let m): hasher.combine(6); hasher.combine(m)
         }
     }
 }
@@ -269,7 +272,7 @@ extension Effect {
         case .grain: .grain
         case .halation: .halation
         case .vignette: .vignette
-        case .colourGrade, .lut, .skinSmooth: nil
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte: nil
         }
     }
 
@@ -290,6 +293,7 @@ extension Effect {
         case .grain: "Grain"
         case .halation: "Halation"
         case .vignette: "Vignette"
+        case .portraitMatte: "Portrait Matte"
         }
     }
 
@@ -301,7 +305,7 @@ extension Effect {
         case .grain(let g): g.amount
         case .halation(let h): h.strength
         case .vignette(let v): v.amount
-        case .colourGrade, .lut, .skinSmooth: nil
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte: nil
         }
     }
 
@@ -319,7 +323,7 @@ extension Effect {
         case .vignette(let vignette):
             return time.map(vignette.amount(at:))
                 ?? clamped(vignette.amount.defaultValue, to: -1...1)
-        case .colourGrade, .lut, .skinSmooth:
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte:
             return nil
         }
     }
@@ -331,7 +335,7 @@ extension Effect {
         case .grain(var g): g.amount = track; g.clamp(); return .grain(g)
         case .halation(var h): h.strength = track; h.clamp(); return .halation(h)
         case .vignette(var v): v.amount = track; v.clamp(); return .vignette(v)
-        case .colourGrade, .lut, .skinSmooth: return self
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte: return self
         }
     }
 
@@ -339,7 +343,8 @@ extension Effect {
     /// the order in which inspector controls happened to be used. Colour grade and
     /// LUT come first, then skin smoothing, then the look-pack nodes in their
     /// documented order (halation → vignette → grain, so grain is laid down last
-    /// and is not blurred or reshaped by the glow/shading passes).
+    /// and is not blurred or reshaped by the glow/shading passes). The matte cuts
+    /// out the finished picture.
     public var pipelineOrder: Int {
         switch self {
         case .colourGrade: 0
@@ -348,6 +353,7 @@ extension Effect {
         case .halation: 3
         case .vignette: 4
         case .grain: 5
+        case .portraitMatte: 6
         }
     }
 }

@@ -620,6 +620,17 @@ private func serializeEffects(_ effects: [Effect]) -> [[String: Any]] {
                 "radius": v.radius,
                 "softness": v.softness,
             ] as [String: Any]
+        case .portraitMatte(let matte):
+            var dict: [String: Any] = [
+                "type": "portraitMatte",
+                "mode": matte.mode.rawValue,
+                "quality": matte.quality.rawValue,
+                "blur": matte.blur,
+                "colour": ["r": matte.colour.red, "g": matte.colour.green,
+                           "b": matte.colour.blue, "a": matte.colour.alpha],
+            ]
+            dict["backgroundClipID"] = matte.backgroundClipID?.uuidString
+            return dict
         }
     }
 }

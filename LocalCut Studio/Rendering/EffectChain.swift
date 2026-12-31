@@ -44,6 +44,9 @@ extension EffectCompositor {
                 result = applyGrain(result, params: params, at: time,
                                     cadenceTime: grainCadenceTime ?? time,
                                     frameRate: frameRate)
+            case .portraitMatte:
+                // Needs the frame's mask; the compositor applies it to the upright picture.
+                break
             }
         }
         return result
