@@ -74,6 +74,19 @@ struct ExportMatchesPreviewTests {
         }
     }
 
+    @Test("A ProRes export session keeps the size of the canvas", .timeLimit(.minutes(5)))
+    func proResSessionSize() async throws {
+        let folder = try TemporaryFolder()
+        let project = try await everyFeatureProject(in: folder.url)
+        let preset = writerPreset(size: CGSize(width: 1080, height: 1350), codec: .proRes422)
+        try #require(preset.assetExportSessionPresetName != nil)
+
+        let movie = try await export(project, preset: preset, to: folder.url)
+
+        let track = try #require(try await AVURLAsset(url: movie).loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.naturalSize) == CGSize(width: 1080, height: 1350))
+    }
+
     @Test("A minute of audio and video exports through the writer", .timeLimit(.minutes(3)))
     func longExport() async throws {
         let folder = try TemporaryFolder()
