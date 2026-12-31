@@ -1,5 +1,6 @@
 import Foundation
 import CoreMedia
+import CryptoKit
 import CoreGraphics
 
 // MARK: - Screencast Event Log
@@ -152,25 +153,14 @@ public struct ZoomPanProposal: Hashable, Identifiable, Sendable {
         targetPoint: CGPoint,
         clickCount: Int
     ) -> UUID {
-        var hasher = Hasher()
-        hasher.combine(timeRange.start.seconds)
-        hasher.combine(timeRange.duration.seconds)
-        hasher.combine(targetPoint.x)
-        hasher.combine(targetPoint.y)
-        hasher.combine(clickCount)
-        let hash = hasher.finalize()
-        // Construct a UUIDv5-like deterministic UUID from the hash.
-        let bytes = (0..<8).map { UInt8(truncatingIfNeeded: hash >> (56 - 8 * $0)) }
-        // Pad to 16 bytes.
-        var uuidBytes = [UInt8](repeating: 0, count: 16)
-        for i in 0..<min(bytes.count, 16) { uuidBytes[i] = bytes[i] }
-        // Set version 4 bits and variant bits for valid UUID format.
-        uuidBytes[6] = (uuidBytes[6] & 0x0F) | 0x40
-        uuidBytes[8] = (uuidBytes[8] & 0x3F) | 0x80
-        return UUID(uuid: (
-            uuidBytes[0], uuidBytes[1], uuidBytes[2], uuidBytes[3],
-            uuidBytes[4], uuidBytes[5], uuidBytes[6], uuidBytes[7],
-            uuidBytes[8], uuidBytes[9], uuidBytes[10], uuidBytes[11],
-            uuidBytes[12], uuidBytes[13], uuidBytes[14], uuidBytes[15]))
+        // `Hasher` starts from a new random seed on each launch.
+        let values = [timeRange.start.seconds, timeRange.duration.seconds,
+                      Double(targetPoint.x), Double(targetPoint.y), Double(clickCount)]
+        var b = Array(SHA256.hash(data: Data(values.map(\.description).joined(separator: ",").utf8)))
+        // Version 8 is for UUIDs that hold a custom value.
+        b[6] = (b[6] & 0x0F) | 0x80
+        b[8] = (b[8] & 0x3F) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                           b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 }

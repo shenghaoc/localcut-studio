@@ -343,21 +343,23 @@ struct AutoZoomProposalGeneratorTests {
         #expect(proposals.allSatisfy { $0.keyframes.count == 4 })
     }
 
-    @Test("Deterministic output for same fixture log")
-    func determinism() {
-        let events = [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
-            ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.51, y: 0.51)),
-            ScreencastEvent(time: CMTime(seconds: 1.4, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.505, y: 0.505)),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log)
-        let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals1.count == 1)
-        #expect(proposals1.map(\.id) == proposals2.map(\.id))
+    @Test("A proposal has the same ID on every launch")
+    func stableID() {
+        let id = ZoomPanProposal.deterministicID(
+            timeRange: CMTimeRange(start: CMTime(value: 1, timescale: 1), duration: CMTime(value: 2, timescale: 1)),
+            targetPoint: CGPoint(x: 0.5, y: 0.25), clickCount: 3)
+        #expect(id.uuidString == "184A2957-8DA6-8FDF-8FC2-43C4EF7BFAE0")
+    }
+
+    @Test("A proposal zooms in at once")
+    func proposalSnaps() throws {
+        let clicks = [1.0, 1.2].map {
+            ScreencastEvent(time: CMTime(seconds: $0, preferredTimescale: 600),
+                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5))
+        }
+        let proposal = try #require(AutoZoomProposalGenerator.generateProposals(
+            from: ScreencastEventLog(sessionID: UUID(), events: clicks)).first)
+        #expect(proposal.keyframes.map(\.value.decomposedScale) == [1, 2, 2, 1])
     }
 }
 
