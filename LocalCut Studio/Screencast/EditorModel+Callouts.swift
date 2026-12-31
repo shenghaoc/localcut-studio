@@ -77,7 +77,7 @@ extension EditorModel {
         guard let callout = selectedCallout else { return .identity }
         guard let localTime = selectedCalloutLocalPlayheadTime,
               callout.transformKeyframes.isAnimated else {
-            return staticTransform(for: callout)
+            return callout.staticTransform(in: project.renderSize)
         }
         return callout.transformKeyframes.bezierValue(at: localTime)
     }
@@ -128,7 +128,7 @@ extension EditorModel {
         let wasAnimated = callout.transformKeyframes.isAnimated
         let value = wasAnimated
             ? callout.transformKeyframes.bezierValue(at: localTime)
-            : staticTransform(for: callout)
+            : callout.staticTransform(in: project.renderSize)
 
         history.perform(existingID == nil ? "Add Callout Keyframe" : "Update Callout Keyframe") {
             if let existingID {
@@ -197,16 +197,5 @@ extension EditorModel {
     private var selectedCallout: CalloutClip? {
         guard let selectedCalloutID else { return nil }
         return callout(for: selectedCalloutID)
-    }
-
-    private func staticTransform(for callout: CalloutClip) -> Transform2D {
-        let renderSize = project.renderSize
-        let width = max(1, Float(renderSize.width))
-        let height = max(1, Float(renderSize.height))
-        return Transform2D(
-            translateX: Float(callout.positionOffset.width) / width,
-            translateY: Float(callout.positionOffset.height) / height,
-            scale: callout.scale,
-            rotation: callout.rotation)
     }
 }

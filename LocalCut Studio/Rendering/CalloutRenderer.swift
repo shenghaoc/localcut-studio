@@ -220,6 +220,7 @@ nonisolated enum CalloutRenderer {
     static func renderSpotlight(
         style: SpotlightCalloutStyle,
         centre: CGPoint,
+        transform: CGAffineTransform = .identity,
         sourceImage: CIImage,
         renderSize: CGSize
     ) -> CIImage? {
@@ -241,7 +242,7 @@ nonisolated enum CalloutRenderer {
                                 forKey: "inputColor1")
 
         guard let gradientImage = gradientFilter.outputImage else { return nil }
-        let croppedGradient = gradientImage.cropped(to: CGRect(origin: .zero, size: renderSize))
+        let croppedGradient = gradientImage.transformed(by: transform).cropped(to: CGRect(origin: .zero, size: renderSize))
 
         return croppedGradient.composited(over: sourceImage)
     }
@@ -254,6 +255,7 @@ nonisolated enum CalloutRenderer {
     static func renderBlurRegion(
         style: BlurRegionCalloutStyle,
         rect: CGRect,
+        transform: CGAffineTransform = .identity,
         sourceImage: CIImage,
         renderSize: CGSize
     ) -> CIImage? {
@@ -266,7 +268,10 @@ nonisolated enum CalloutRenderer {
         // Crop the source to the blur region, clamp edges to prevent
         // transparent fade, then blur. Without clamping, GaussianBlur
         // extends beyond the crop boundary and fades to transparent black.
-        let cropped = sourceImage.cropped(to: blurRect)
+        let canvas = CGRect(origin: .zero, size: renderSize)
+        let blurBounds = blurRect.applying(transform).intersection(canvas)
+        guard !blurBounds.isEmpty else { return sourceImage }
+        let cropped = sourceImage.cropped(to: blurBounds)
             .clampedToExtent()
 
         guard let blurFilter = CIFilter(name: "CIGaussianBlur") else { return nil }
@@ -280,6 +285,8 @@ nonisolated enum CalloutRenderer {
             rect: blurRect,
             cornerRadius: CGFloat(style.cornerRadius),
             renderSize: renderSize)
+            .transformed(by: transform)
+            .composited(over: CIImage(color: .black).cropped(to: canvas))
 
         // Composite: where mask is white, use blurred; where black, use original.
         guard let blendFilter = CIFilter(name: "CIBlendWithMask") else { return nil }
