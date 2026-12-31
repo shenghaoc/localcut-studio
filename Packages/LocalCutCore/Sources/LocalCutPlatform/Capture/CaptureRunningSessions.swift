@@ -352,13 +352,13 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     }
 
     public func start() async throws {
+        guard let device = AVCaptureDevice(uniqueID: deviceID) else {
+            throw mediaType == .video ? CaptureEngineError.cameraUnavailable : CaptureEngineError.microphoneUnavailable
+        }
         guard await CapturePermissionAuthorizer.requestDeviceAccess(for: mediaType) else {
             throw mediaType == .video
                 ? CaptureEngineError.cameraPermissionDenied
                 : CaptureEngineError.microphonePermissionDenied
-        }
-        guard let device = AVCaptureDevice(uniqueID: deviceID) else {
-            throw mediaType == .video ? CaptureEngineError.cameraUnavailable : CaptureEngineError.microphoneUnavailable
         }
         let input = try AVCaptureDeviceInput(device: device)
         session.beginConfiguration()
