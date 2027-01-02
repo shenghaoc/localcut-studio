@@ -265,15 +265,17 @@ final class AudioMasterBus {
         let gainReductionStore = liveGainReductionStore
         liveSchedulingTask = Task(priority: .userInitiated) { [weak self] in
             do {
-                try await LiveVoiceCleanupPreviewPipeline.decodeProcessAndSchedule(
-                    composition: comp,
-                    audioMix: mix,
-                    startTime: startTime,
-                    settingsStore: settingsStore,
-                    queuedFrames: queuedFrames,
-                    gainReductionStore: gainReductionStore
-                ) { buffer, frames in
-                    self?.scheduleLiveBuffer(buffer, frameCount: frames)
+                try await withTaskExecutorPreference(MediaReadExecutor()) {
+                    try await LiveVoiceCleanupPreviewPipeline.decodeProcessAndSchedule(
+                        composition: comp,
+                        audioMix: mix,
+                        startTime: startTime,
+                        settingsStore: settingsStore,
+                        queuedFrames: queuedFrames,
+                        gainReductionStore: gainReductionStore
+                    ) { buffer, frames in
+                        self?.scheduleLiveBuffer(buffer, frameCount: frames)
+                    }
                 }
             } catch is CancellationError {
                 queuedFrames.reset()

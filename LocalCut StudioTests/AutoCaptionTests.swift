@@ -294,7 +294,9 @@ struct AutoCaptionWorkflowTests {
         let model = makeModel(FakeTranscriber { _, onProgress in
             onProgress(.installingModel(0.5))
             startedSignal.yield()
-            while !Task.isCancelled { await Task.yield() }
+            // Not a `Task.yield()` loop: it keeps a shared thread from every task
+            // with a lower priority, this test among them.
+            try? await Task.sleep(for: .seconds(60))
             onProgress(.transcribing(1))
             return ClipTranscript(locale: Locale(identifier: "en_US"), results: Self.results)
         })

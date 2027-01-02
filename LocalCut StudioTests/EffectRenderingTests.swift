@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import Foundation
 import LocalCutCore
+import LocalCutPlatform
 import Testing
 @testable import LocalCut_Studio
 
@@ -34,8 +35,23 @@ struct EffectRenderingTests {
                 && abs(expected.blue - actual.blue) <= 2, "\(actual) instead of \(expected)")
     }
 
-    // MARK: - Animation on a source that doesn't change
+    /// Frames that AVFoundation converts to the project's colours first lose the
+    /// part of the red that Rec. 709 can't hold, and come out darker.
+    @Test("An effect in a Rec. 709 project gets the footage's own colours")
+    func effectsGetSourceColours() async throws {
+        let url = try await makeClip(seconds: 0.5, fps: 30, red: true)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let project = try await makeProject(of: url) { clip in
+            var grade = ColourGrade.neutral
+            grade.exposure = -1
+            clip.effects = [.colourGrade(grade)]
+        }
 
+        let pixel = try #require(try await frames(of: project).first).pixel(x: 0.5, y: 0.5)
+        #expect(pixel.red > 130, "\(pixel)")  // 139, and 121 from converted frames
+    }
+
+    // MARK: - Animation on a source that doesn't change
 
     /// AVFoundation renders one frame and repeats it for as long as the source
     /// stays the same, unless the instruction says that it tweens.
@@ -163,25 +179,28 @@ struct EffectRenderingTests {
             videoTracks: built.composition.tracks(withMediaType: .video),
             videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)])
         output.videoComposition = built.videoComposition
-        let provider = reader.outputProvider(for: output)
+        // Nothing else uses the provider.
+        nonisolated(unsafe) let provider = reader.outputProvider(for: output)
         try reader.start()
-        var frames: [Frame] = []
-        while let sample = try await provider.next() {
-            frames.append(try sample.withUnsafeSampleBuffer { sample in
-                let buffer = try #require(sample.imageBuffer)
-                CVPixelBufferLockBaseAddress(buffer, .readOnly)
-                defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-                let base = try #require(CVPixelBufferGetBaseAddress(buffer))
-                let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
-                var bytes: [UInt8] = []
-                for row in 0..<height {
-                    bytes += UnsafeRawBufferPointer(
-                        start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
-                }
-                return Frame(width: width, height: height, bytes: bytes)
-            })
+        return try await withTaskExecutorPreference(MediaReadExecutor()) {
+            var frames: [Frame] = []
+            while let sample = try await provider.next() {
+                frames.append(try sample.withUnsafeSampleBuffer { sample in
+                    let buffer = try #require(sample.imageBuffer)
+                    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+                    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+                    let base = try #require(CVPixelBufferGetBaseAddress(buffer))
+                    let (width, height) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
+                    var bytes: [UInt8] = []
+                    for row in 0..<height {
+                        bytes += UnsafeRawBufferPointer(
+                            start: base + row * CVPixelBufferGetBytesPerRow(buffer), count: width * 4)
+                    }
+                    return Frame(width: width, height: height, bytes: bytes)
+                })
+            }
+            return frames
         }
-        return frames
     }
 
     // MARK: - Fixtures

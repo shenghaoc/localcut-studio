@@ -78,16 +78,18 @@ public enum VoiceCleanupAudioProcessing: Sendable {
         var state = VoiceCleanupProcessorState()
         var analyser = EBUR128LoudnessAnalyser(sampleRate: 48_000, channels: 2)
 
-        while let sample = try await provider.next() {
-            try Task.checkCancellation()
-            guard var block = sample.withUnsafeSampleBuffer({ floatBlock(from: $0) }) else { continue }
-            VoiceCleanupDSP.processInterleaved(
-                &block.samples,
-                channels: block.channels,
-                sampleRate: block.sampleRate,
-                settings: analysisSettings,
-                state: &state)
-            analyser.feedInterleaved(block.samples, channels: block.channels)
+        try await withTaskExecutorPreference(MediaReadExecutor()) {
+            while let sample = try await provider.next() {
+                try Task.checkCancellation()
+                guard var block = sample.withUnsafeSampleBuffer({ floatBlock(from: $0) }) else { continue }
+                VoiceCleanupDSP.processInterleaved(
+                    &block.samples,
+                    channels: block.channels,
+                    sampleRate: block.sampleRate,
+                    settings: analysisSettings,
+                    state: &state)
+                analyser.feedInterleaved(block.samples, channels: block.channels)
+            }
         }
 
         let measured = analyser.integratedLoudness()

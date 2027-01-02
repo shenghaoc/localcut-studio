@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import LocalCutCore
+import LocalCutPlatform
 import Testing
 @testable import LocalCut_Studio
 
@@ -184,15 +185,18 @@ struct ClipCuttingTests {
             AVLinearPCMIsNonInterleaved: false,
         ])
         output.audioMix = built.audioMix
-        let provider = reader.outputProvider(for: output)
+        // Nothing else uses the provider.
+        nonisolated(unsafe) let provider = reader.outputProvider(for: output)
         try reader.start()
-        var levels: [Float] = []
-        while let sample = try await provider.next() {
-            levels += try sample.withUnsafeSampleBuffer { sample in
-                let data = try #require(sample.dataBuffer).dataBytes()
-                return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        return try await withTaskExecutorPreference(MediaReadExecutor()) {
+            var levels: [Float] = []
+            while let sample = try await provider.next() {
+                levels += try sample.withUnsafeSampleBuffer { sample in
+                    let data = try #require(sample.dataBuffer).dataBytes()
+                    return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+                }
             }
+            return levels
         }
-        return levels
     }
 }

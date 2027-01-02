@@ -75,8 +75,10 @@ public nonisolated final class AlphaVideoSource: OverlayFrameSource {
         var frameStarts: [TimeInterval] = []
         do {
             try reader.start()
-            while let sample = try await provider.next() {
-                frameStarts.append(sample.presentationTimeStamp.sanitized.seconds)
+            try await withTaskExecutorPreference(MediaReadExecutor()) {
+                while let sample = try await provider.next() {
+                    frameStarts.append(sample.presentationTimeStamp.sanitized.seconds)
+                }
             }
         } catch {
             return nil

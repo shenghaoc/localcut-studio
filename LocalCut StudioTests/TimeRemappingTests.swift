@@ -2,6 +2,7 @@ import Testing
 import AVFoundation
 import CoreImage
 import LocalCutCore
+import LocalCutPlatform
 @testable import LocalCut_Studio
 
 private func trTime(_ seconds: Double) -> CMTime {
@@ -36,23 +37,26 @@ private func audioSignature(asset: AVAsset,
         output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: settings)
     }
     guard reader.canAdd(output) else { return (0, 0) }
-    let provider = reader.outputProvider(for: output)
+    // Nothing else uses the provider.
+    nonisolated(unsafe) let provider = reader.outputProvider(for: output)
     try reader.start()
 
-    var sampleCount = 0
-    var peak: Float = 0
-    while sampleCount < 8_192, let sampleBuffer = try await provider.next() {
-        let samples: [Int16] = sampleBuffer.withUnsafeSampleBuffer { buffer in
-            guard let blockBuffer = CMSampleBufferGetDataBuffer(buffer),
-                  let data = try? blockBuffer.dataBytes() else { return [] }
-            return data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+    return try await withTaskExecutorPreference(MediaReadExecutor()) {
+        var sampleCount = 0
+        var peak: Float = 0
+        while sampleCount < 8_192, let sampleBuffer = try await provider.next() {
+            let samples: [Int16] = sampleBuffer.withUnsafeSampleBuffer { buffer in
+                guard let blockBuffer = CMSampleBufferGetDataBuffer(buffer),
+                      let data = try? blockBuffer.dataBytes() else { return [] }
+                return data.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+            }
+            for sample in samples {
+                peak = max(peak, abs(Float(sample) / Float(Int16.max)))
+            }
+            sampleCount += samples.count
         }
-        for sample in samples {
-            peak = max(peak, abs(Float(sample) / Float(Int16.max)))
-        }
-        sampleCount += samples.count
+        return (sampleCount, peak)
     }
-    return (sampleCount, peak)
 }
 
 @Test("TimeRemapping: constant speed changes output duration")
