@@ -76,8 +76,7 @@ struct Phase44TutorialFinishingTests {
             TimelineMarker(time: time(20), name: "Wrap", kind: .chapter),
         ]
         let chapters = YouTubeChapterValidator.chapters(
-            from: model.project.markers,
-            projectDuration: model.project.duration)
+            from: model.project.markers)
         #expect(YouTubeChapterValidator.validate(chapters, projectDuration: model.project.duration).isEmpty)
         #expect(ChapterExporter.chapterTimedMetadataGroups(
             from: model.project.markers,

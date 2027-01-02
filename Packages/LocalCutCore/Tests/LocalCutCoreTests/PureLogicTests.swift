@@ -53,22 +53,6 @@ func keyframedFloatSortedInterpolationAndReplacement() {
     #expect(approximatelyEqual(Double(value.value(at: time(3))), 0.25))
 }
 
-@Test("Keyframed<Float>: shifting rebases at the split and drops negative keys")
-func keyframedFloatShiftRebasesAtSplit() {
-    let value = Keyframed<Float>(
-        keyframes: [
-            Keyframe(time: time(0), value: 0),
-            Keyframe(time: time(10), value: 10),
-        ],
-        defaultValue: 0)
-
-    let shifted = value.shifted(by: time(5))
-
-    #expect(shifted.defaultValue == 5)
-    #expect(shifted.keyframes.map { $0.time } == [time(0), time(5)])
-    #expect(shifted.keyframes.map { $0.value } == [5, 10])
-}
-
 @Test("Keyframed<Float>: Bezier-preserving shift keeps the surviving curve")
 func keyframedFloatBezierShiftPreservesCurve() {
     let track = Keyframed<Float>(
@@ -587,7 +571,7 @@ func chapterMergeRepairRemovesFollowingBoundary() {
         from: markers,
         projectDuration: time(45),
         strategy: .merge)
-    let chapters = YouTubeChapterValidator.chapters(from: repaired, projectDuration: time(45))
+    let chapters = YouTubeChapterValidator.chapters(from: repaired)
 
     #expect(!repaired.contains { $0.id == shortBoundaryID })
     #expect(chapters.map(\.title) == ["Intro", "Demo", "Wrap"])
@@ -612,7 +596,7 @@ func chapterDropRepairRemovesShortChapter() {
         from: markers,
         projectDuration: time(50),
         strategy: .drop)
-    let chapters = YouTubeChapterValidator.chapters(from: repaired, projectDuration: time(50))
+    let chapters = YouTubeChapterValidator.chapters(from: repaired)
 
     #expect(!repaired.contains { $0.id == shortChapterID })
     #expect(chapters.map(\.title) == ["Intro", "Demo", "Wrap"])

@@ -7,16 +7,6 @@ import LocalCutCore
 
 extension EditorModel {
 
-    /// Inserts a saved replay clip into the timeline at the current playhead.
-    func insertReplayClip(url: URL, duration: CMTime) async {
-        await insertReplayClips([
-            ReplayBufferSavedClip(
-                url: url,
-                duration: duration,
-                sourceFileURL: url)
-        ])
-    }
-
     /// Inserts saved replay sources into the timeline at the current playhead.
     func insertReplayClips(_ savedClips: [ReplayBufferSavedClip]) async {
         let validClips = savedClips.filter { clip in

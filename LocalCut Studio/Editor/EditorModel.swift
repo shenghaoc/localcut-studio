@@ -720,19 +720,20 @@ final class EditorModel {
 
     var selectedClipSpeedKeyframeAtPlayhead: Keyframe<Float>? {
         guard let time = selectedClipSourceLocalPlayheadTime else { return nil }
-        return nearestSpeedKeyframe(to: time)
+        return selectedClip?.speedCurve.keyframes.nearest(
+            to: time, tolerance: keyframeTolerance, at: \.time)
     }
 
     var hasPreviousSelectedClipSpeedKeyframe: Bool {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime else { return false }
-        return previousSelectedClipSpeedKeyframe(in: clip, before: localTime) != nil
+        return clip.speedCurve.keyframes.last(before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     var hasNextSelectedClipSpeedKeyframe: Bool {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime else { return false }
-        return nextSelectedClipSpeedKeyframe(in: clip, after: localTime) != nil
+        return clip.speedCurve.keyframes.first(after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     /// Source-local time at the playhead for the selected clip, or nil when the
@@ -809,21 +810,17 @@ final class EditorModel {
     func seekToPreviousSelectedClipSpeedKeyframe() {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime,
-              let previous = previousSelectedClipSpeedKeyframe(
-                in: clip,
-                before: localTime) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: previous.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+              let previous = clip.speedCurve.keyframes.last(
+                before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: previous.time, in: clip)
     }
 
     func seekToNextSelectedClipSpeedKeyframe() {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime,
-              let next = nextSelectedClipSpeedKeyframe(
-                in: clip,
-                after: localTime) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: next.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+              let next = clip.speedCurve.keyframes.first(
+                after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: next.time, in: clip)
     }
 
     func resetSelectedClipSpeed() {
@@ -834,46 +831,9 @@ final class EditorModel {
         }
     }
 
-    private var speedKeyframeHitToleranceSeconds: Double {
-        0.5 / max(1, project.frameRate)
-    }
-
-    private func previousSelectedClipSpeedKeyframe(
-        in clip: Clip,
-        before localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = speedKeyframeHitToleranceSeconds
-        return clip.speedCurve.keyframes.last {
-            $0.time.seconds < localTime.seconds - tolerance
-        }
-    }
-
-    private func nextSelectedClipSpeedKeyframe(
-        in clip: Clip,
-        after localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = speedKeyframeHitToleranceSeconds
-        return clip.speedCurve.keyframes.first {
-            $0.time.seconds > localTime.seconds + tolerance
-        }
-    }
-
-    private func nearestSpeedKeyframe(to time: CMTime) -> Keyframe<Float>? {
-        guard let curve = selectedClip?.speedCurve else { return nil }
-        return nearestSpeedKeyframe(in: curve, to: time)
-    }
-
-    private func nearestSpeedKeyframe(in curve: Keyframed<Float>, to time: CMTime) -> Keyframe<Float>? {
-        let tolerance = speedKeyframeHitToleranceSeconds
-        return curve.keyframes
-            .map { keyframe in (keyframe, abs((keyframe.time - time).seconds)) }
-            .filter { $0.1 <= tolerance }
-            .min { $0.1 < $1.1 }?
-            .0
-    }
-
     private func upsertSpeedKeyframe(on clip: inout Clip, at time: CMTime, value: Float) {
-        if let existing = nearestSpeedKeyframe(in: clip.speedCurve, to: time) {
+        if let existing = clip.speedCurve.keyframes.nearest(
+            to: time, tolerance: keyframeTolerance, at: \.time) {
             clip.speedCurve.updateKeyframe(id: existing.id, time: time, value: value)
         } else {
             clip.speedCurve.addKeyframe(at: time, value: value)
@@ -882,7 +842,8 @@ final class EditorModel {
     }
 
     private func removeSpeedKeyframe(on clip: inout Clip, near time: CMTime) {
-        guard let existing = nearestSpeedKeyframe(in: clip.speedCurve, to: time) else { return }
+        guard let existing = clip.speedCurve.keyframes.nearest(
+            to: time, tolerance: keyframeTolerance, at: \.time) else { return }
         clip.speedCurve.removeKeyframe(id: existing.id)
         clip.clampTimeRemap()
     }
@@ -1037,17 +998,19 @@ final class EditorModel {
 
     var selectedClipSkinSmoothStrengthKeyframeAtPlayhead: Keyframe<Float>? {
         guard let time = selectedClipSourceLocalPlayheadTime else { return nil }
-        return nearestSkinSmoothStrengthKeyframe(to: time)
+        return selectedClipSkinSmooth.strength.keyframes.nearest(to: time, tolerance: keyframeTolerance, at: \.time)
     }
 
     var hasPreviousSelectedClipSkinSmoothStrengthKeyframe: Bool {
         guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
-        return previousSelectedClipSkinSmoothStrengthKeyframe(before: localTime) != nil
+        return selectedClipSkinSmooth.strength.keyframes.last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     var hasNextSelectedClipSkinSmoothStrengthKeyframe: Bool {
         guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
-        return nextSelectedClipSkinSmoothStrengthKeyframe(after: localTime) != nil
+        return selectedClipSkinSmooth.strength.keyframes.first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     func addOrUpdateSelectedClipSkinSmoothStrengthKeyframe() {
@@ -1089,54 +1052,17 @@ final class EditorModel {
     func seekToPreviousSelectedClipSkinSmoothStrengthKeyframe() {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime,
-              let previous = previousSelectedClipSkinSmoothStrengthKeyframe(
-                before: localTime) else { return }
-        // Keyframe times are clip-source-relative; map back to the output domain
-        // so the seek lands on the right frame for retimed clips.
-        let outputOffset = clip.outputOffset(forSourceOffset: previous.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+              let previous = selectedClipSkinSmooth.strength.keyframes.last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: previous.time, in: clip)
     }
 
     func seekToNextSelectedClipSkinSmoothStrengthKeyframe() {
         guard let clip = selectedClip,
               let localTime = selectedClipSourceLocalPlayheadTime,
-              let next = nextSelectedClipSkinSmoothStrengthKeyframe(
-                after: localTime) else { return }
-        // Keyframe times are clip-source-relative; map back to the output domain
-        // so the seek lands on the right frame for retimed clips.
-        let outputOffset = clip.outputOffset(forSourceOffset: next.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
-    }
-
-    private var skinSmoothKeyframeHitToleranceSeconds: Double {
-        0.5 / max(1, project.frameRate)
-    }
-
-    private func previousSelectedClipSkinSmoothStrengthKeyframe(
-        before localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = skinSmoothKeyframeHitToleranceSeconds
-        return selectedClipSkinSmooth.strength.keyframes.last {
-            $0.time.seconds < localTime.seconds - tolerance
-        }
-    }
-
-    private func nextSelectedClipSkinSmoothStrengthKeyframe(
-        after localTime: CMTime
-    ) -> Keyframe<Float>? {
-        let tolerance = skinSmoothKeyframeHitToleranceSeconds
-        return selectedClipSkinSmooth.strength.keyframes.first {
-            $0.time.seconds > localTime.seconds + tolerance
-        }
-    }
-
-    private func nearestSkinSmoothStrengthKeyframe(to time: CMTime) -> Keyframe<Float>? {
-        let tolerance = skinSmoothKeyframeHitToleranceSeconds
-        return selectedClipSkinSmooth.strength.keyframes
-            .map { keyframe in (keyframe, abs((keyframe.time - time).seconds)) }
-            .filter { $0.1 <= tolerance }
-            .min { $0.1 < $1.1 }?
-            .0
+              let next = selectedClipSkinSmooth.strength.keyframes.first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: next.time, in: clip)
     }
 
     private func mutateSelectedSkinSmooth(clipID: Clip.ID,

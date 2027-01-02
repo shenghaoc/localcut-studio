@@ -215,11 +215,6 @@ public struct Transform2D: Hashable, Codable, Sendable {
         self.a = a; self.b = b; self.c = c; self.d = d; self.tx = tx; self.ty = ty
     }
 
-    public init(_ t: CGAffineTransform) {
-        a = Float(t.a); b = Float(t.b); c = Float(t.c)
-        d = Float(t.d); tx = Float(t.tx); ty = Float(t.ty)
-    }
-
     /// Build a transform from decomposed parameters: translation, uniform
     /// scale, and rotation (radians). Shear is not represented.
     public init(translateX: Float, translateY: Float, scale: Float, rotation: Float) {
@@ -247,9 +242,6 @@ public struct Transform2D: Hashable, Codable, Sendable {
     public var decomposedRotation: Float {
         atan2(b, a)
     }
-
-    /// Decomposed translation.
-    public var decomposedTranslation: (x: Float, y: Float) { (tx, ty) }
 }
 
 extension Transform2D: Interpolatable {

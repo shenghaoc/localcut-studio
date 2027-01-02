@@ -90,8 +90,6 @@ public enum ChapterShortSpanRepairStrategy: String, Hashable, Codable, Sendable,
 public struct ChapterExportResult: Hashable, Sendable {
     /// Path to the written YouTube `.txt` sidecar, if written.
     public var sidecarPath: String?
-    /// Whether embedded chapter metadata was written into the output file.
-    public var embeddedChaptersWritten: Bool
     /// A note about embedded chapter support (e.g. "container does not support
     /// embedded chapters; sidecar written instead").
     public var embeddedChapterNote: String?
@@ -99,11 +97,9 @@ public struct ChapterExportResult: Hashable, Sendable {
     public var issues: [ChapterExportIssue]
 
     public init(sidecarPath: String? = nil,
-                embeddedChaptersWritten: Bool = false,
                 embeddedChapterNote: String? = nil,
                 issues: [ChapterExportIssue] = []) {
         self.sidecarPath = sidecarPath
-        self.embeddedChaptersWritten = embeddedChaptersWritten
         self.embeddedChapterNote = embeddedChapterNote
         self.issues = issues
     }
@@ -190,12 +186,9 @@ public enum YouTubeChapterValidator: Sendable {
 
     /// Converts chapter-kind timeline markers to `YouTubeChapterLine` entries.
     ///
-    /// - Parameters:
-    ///   - markers: All timeline markers (will be filtered to `.chapter` kind).
-    ///   - projectDuration: The total project duration for the last chapter span.
+    /// - Parameter markers: All timeline markers (will be filtered to `.chapter` kind).
     /// - Returns: Chapter lines sorted by time.
-    public static func chapters(from markers: [TimelineMarker],
-                                projectDuration: CMTime) -> [YouTubeChapterLine] {
+    public static func chapters(from markers: [TimelineMarker]) -> [YouTubeChapterLine] {
         let chapterMarkers = markers
             .filter { $0.kind == .chapter }
             .sorted { CMTimeCompare($0.time, $1.time) < 0 }

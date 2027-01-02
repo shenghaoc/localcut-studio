@@ -15,20 +15,14 @@ public struct VoiceCleanupProcessorState: Sendable {
 
 public struct LoudnessAnalysisResult: Hashable, Sendable {
     public var measuredLUFS: Float
-    public var targetLUFS: Float
     public var gainDB: Float
-    public var durationSeconds: Double
     public var note: String?
 
     public init(measuredLUFS: Float,
-                targetLUFS: Float,
                 gainDB: Float,
-                durationSeconds: Double,
                 note: String? = nil) {
         self.measuredLUFS = measuredLUFS
-        self.targetLUFS = targetLUFS
         self.gainDB = gainDB
-        self.durationSeconds = durationSeconds
         self.note = note
     }
 }
@@ -176,39 +170,6 @@ public enum VoiceCleanupDSP: Sendable {
         }
     }
 
-    public static func measureIntegratedLoudness(interleaved samples: [Float],
-                                                 channels: Int,
-                                                 sampleRate: Double,
-                                                 targetLUFS: Float) -> LoudnessAnalysisResult {
-        let duration = channels > 0 ? Double(samples.count / channels) / sampleRate : 0
-        guard duration >= 3 else {
-            return LoudnessAnalysisResult(
-                measuredLUFS: -.infinity,
-                targetLUFS: targetLUFS,
-                gainDB: 0,
-                durationSeconds: duration,
-                note: "Normalisation skipped: selection is shorter than 3 seconds.")
-        }
-        guard sampleRate == 48_000 else {
-            return LoudnessAnalysisResult(
-                measuredLUFS: -.infinity,
-                targetLUFS: targetLUFS,
-                gainDB: 0,
-                durationSeconds: duration,
-                note: "Normalisation skipped: only 48 kHz audio is currently supported.")
-        }
-
-        var analyser = EBUR128LoudnessAnalyser(sampleRate: sampleRate, channels: channels)
-        analyser.feedInterleaved(samples, channels: channels)
-        let measured = analyser.integratedLoudness()
-        let gain = normalisationGain(measuredLUFS: measured, targetLUFS: targetLUFS)
-        return LoudnessAnalysisResult(
-            measuredLUFS: measured,
-            targetLUFS: targetLUFS,
-            gainDB: gain,
-            durationSeconds: duration)
-    }
-
     private static func applyDenoiser(to samples: inout [Float],
                                       channels: Int,
                                       settings: DenoiserSettings) {
@@ -242,7 +203,7 @@ public enum VoiceCleanupDSP: Sendable {
                                   gain: inout Float) {
         let threshold = linearGain(fromDB: settings.thresholdDB)
         let closedGain = linearGain(fromDB: settings.rangeDB)
-        let detectorFrameRate = detectorFrameRate(sampleRate: sampleRate, channels: channels)
+        let detectorFrameRate = sampleRate
         let attack = smoothingCoefficient(milliseconds: settings.attackMS, sampleRate: detectorFrameRate)
         let release = smoothingCoefficient(milliseconds: settings.releaseMS, sampleRate: detectorFrameRate)
 
@@ -265,7 +226,7 @@ public enum VoiceCleanupDSP: Sendable {
                                         sampleRate: Double,
                                         settings: CompressorSettings,
                                         gain: inout Float) {
-        let detectorFrameRate = detectorFrameRate(sampleRate: sampleRate, channels: channels)
+        let detectorFrameRate = sampleRate
         let attack = smoothingCoefficient(milliseconds: settings.attackMS, sampleRate: detectorFrameRate)
         let release = smoothingCoefficient(milliseconds: settings.releaseMS, sampleRate: detectorFrameRate)
         let makeupGain = linearGain(fromDB: settings.makeupGainDB)
@@ -384,14 +345,6 @@ public enum VoiceCleanupDSP: Sendable {
         max(0, min(1, value))
     }
 
-    private static func detectorFrameRate(sampleRate: Double, channels: Int) -> Double {
-        // The detector advances once per interleaved frame (one set of all
-        // channels). The configured attack/release times are in terms of audio
-        // frames, not samples, so the frame rate equals the sample rate
-        // regardless of channel count.
-        sampleRate
-    }
-
     private static func smoothingCoefficient(milliseconds: Float, sampleRate: Double) -> Float {
         let samples = max(1, Double(milliseconds) * sampleRate / 1000)
         return Float(1 - exp(-1 / samples))
@@ -412,8 +365,7 @@ public struct EBUR128LoudnessAnalyser: Sendable {
     public init(sampleRate: Double = 48_000, channels: Int = 2) {
         // The K-weighting biquad coefficients below are precomputed for 48 kHz.
         // Feeding any other rate would silently produce wrong loudness. Callers
-        // must guard before constructing this analyser (see
-        // `measureIntegratedLoudness` for the upstream guard).
+        // must guard before constructing this analyser.
         precondition(sampleRate == 48_000,
                      "EBUR128LoudnessAnalyser currently only supports a 48 kHz sample rate.")
         self.sampleRate = sampleRate
@@ -443,18 +395,6 @@ public struct EBUR128LoudnessAnalyser: Sendable {
             appendWindow(filteredChannels, frames: frames)
             cursor += frames
         }
-    }
-
-    public mutating func reset() {
-        channelStates = Array(repeating: KWeightingFilter(), count: channels)
-        let windowLength = max(1, Int((sampleRate * 0.4).rounded()))
-        ringBuffers = Array(repeating: Array(repeating: 0, count: windowLength),
-                            count: channels)
-        ringIndex = 0
-        primedSamples = 0
-        windowEnergies.removeAll()
-        samplesSinceLastWindow = 0
-        hasFirstWindow = false
     }
 
     public func integratedLoudness() -> Float {

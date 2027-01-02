@@ -192,10 +192,6 @@ public struct GrainEffect: Hashable, Codable, Sendable {
 
     public static var neutral: GrainEffect { GrainEffect() }
 
-    public var isNeutral: Bool {
-        amount.defaultValue == 0 && amount.keyframes.allSatisfy { $0.value == 0 }
-    }
-
     public mutating func clamp() {
         amount = clampedKeyframed(amount, to: 0...1)
         size = clamped(size, to: 0.25...8)
@@ -236,10 +232,6 @@ public struct HalationEffect: Hashable, Codable, Sendable {
 
     public static var neutral: HalationEffect { HalationEffect() }
 
-    public var isNeutral: Bool {
-        strength.defaultValue == 0 && strength.keyframes.allSatisfy { $0.value == 0 }
-    }
-
     public mutating func clamp() {
         strength = clampedKeyframed(strength, to: 0...1)
         threshold = clamped(threshold, to: 0...1)
@@ -278,10 +270,6 @@ public struct VignetteEffect: Hashable, Codable, Sendable {
     }
 
     public static var neutral: VignetteEffect { VignetteEffect() }
-
-    public var isNeutral: Bool {
-        amount.defaultValue == 0 && amount.keyframes.allSatisfy { $0.value == 0 }
-    }
 
     public mutating func clamp() {
         amount = clampedKeyframed(amount, to: -1...1)
@@ -732,7 +720,6 @@ public struct ShadowStyle: Hashable, Codable, Sendable {
     public var offsetX: Float = 0
     public var offsetY: Float = -2
     public var blur: Float = 4
-    public var radius: Float { blur }
     public init() {}
     public init(colour: RGBAColour, offsetX: Float, offsetY: Float, blur: Float) {
         self.colour = colour
@@ -769,28 +756,11 @@ public struct PillStyle: Hashable, Codable, Sendable {
 public enum CaptionEnterAnimation: String, Hashable, Codable, CaseIterable, Identifiable, Sendable {
     case none, pop, bounce, slide, typewriter
     public var id: String { rawValue }
-    public var displayName: String {
-        switch self {
-        case .none: "None"
-        case .pop: "Pop"
-        case .bounce: "Bounce"
-        case .slide: "Slide"
-        case .typewriter: "Typewriter"
-        }
-    }
 }
 
 public enum CaptionExitAnimation: String, Hashable, Codable, CaseIterable, Identifiable, Sendable {
     case none, pop, slide, fade
     public var id: String { rawValue }
-    public var displayName: String {
-        switch self {
-        case .none: "None"
-        case .pop: "Pop"
-        case .slide: "Slide"
-        case .fade: "Fade"
-        }
-    }
 }
 
 public enum SlideDirection: String, Hashable, Codable, CaseIterable, Identifiable, Sendable {
@@ -956,14 +926,6 @@ public struct CaptionStyleKeyframes: Hashable, Codable, Sendable {
             times.insert(time)
         }
         return Array(times).sorted()
-    }
-
-    public func hasKeyframe(at time: CMTime) -> Bool {
-        // Use semantic time comparison (seconds) rather than CMTime value
-        // equality, so differently-timescaled representations of the same
-        // wall-clock time still match.
-        let seconds = time.seconds
-        return allKeyframeTimes.contains { abs($0.seconds - seconds) < 0.0005 }
     }
 
     public func values(at time: CMTime) -> CaptionStyleKeyframeValues {
@@ -1443,23 +1405,19 @@ public struct AudioMeterSnapshot: Hashable, Sendable {
     public var peakRight: Float
     public var rmsLeft: Float
     public var rmsRight: Float
-    public var sampledAt: ContinuousClock.Instant
 
-    public init(peakLeft: Float, peakRight: Float, rmsLeft: Float, rmsRight: Float,
-                sampledAt: ContinuousClock.Instant) {
+    public init(peakLeft: Float, peakRight: Float, rmsLeft: Float, rmsRight: Float) {
         self.peakLeft = peakLeft
         self.peakRight = peakRight
         self.rmsLeft = rmsLeft
         self.rmsRight = rmsRight
-        self.sampledAt = sampledAt
     }
 
     /// A fresh silent snapshot with the current timestamp. Returns a new instance
     /// on each access so `sampledAt` is never stale.
     public static var silent: AudioMeterSnapshot {
         AudioMeterSnapshot(
-            peakLeft: 0, peakRight: 0, rmsLeft: 0, rmsRight: 0,
-            sampledAt: ContinuousClock.now)
+            peakLeft: 0, peakRight: 0, rmsLeft: 0, rmsRight: 0)
     }
 }
 

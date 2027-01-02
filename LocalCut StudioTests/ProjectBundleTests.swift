@@ -256,8 +256,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle project.otio uses fresh asset fingerprints")
-    func bundleProjectOtioUsesFreshAssetFingerprints() throws {
-        try withTempDirectory("otio-fingerprint") { tmp in
+    func bundleProjectOtioUsesFreshAssetFingerprints() async throws {
+        try await withTempDirectory("otio-fingerprint") { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
             let mediaID = UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!
             let source = try writeAsset([0x10, 0x20, 0x30], name: "TestMedia.mov", in: tmp)
@@ -280,7 +280,8 @@ struct ProjectBundleTests {
             ]
             model.project.videoTracks = [track]
 
-            #expect(model.writeSynchronously(to: bundleURL))
+            await model.saveAs(url: bundleURL)
+            #expect(model.documentURL == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let relative = try #require(contents.document.media.first?.bundleRelativePath)
@@ -367,19 +368,6 @@ struct ProjectBundleTests {
         }
     }
 
-    @Test("Synchronous bundle save rejects cover generation instead of dropping the cover")
-    func synchronousBundleSaveRejectsCoverFrame() throws {
-        try withTempDirectory("sync-cover") { tmp in
-            let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
-            let model = EditorModel()
-            model.project.coverFrame = CoverFrameDoc(time: CMTimeCode(.zero))
-
-            #expect(!model.writeSynchronously(to: bundleURL))
-            #expect(!FileManager.default.fileExists(atPath: bundleURL.path))
-            #expect(model.statusMessage.contains("async Save path"))
-        }
-    }
-
     @Test("Bundle save keeps media external when import opts out of copying")
     func bundleDocumentRespectsDontCopyImportFlag() throws {
         try withTempDirectory("dont-copy") { tmp in
@@ -399,8 +387,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle save copies overlay sources under assets and strips their bookmarks")
-    func bundleSaveCopiesOverlaySources() throws {
-        try withTempDirectory("overlay-source") { tmp in
+    func bundleSaveCopiesOverlaySources() async throws {
+        try await withTempDirectory("overlay-source") { tmp in
             let source = try writeAsset(
                 Array("{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":8,\"h\":8,\"layers\":[]}".utf8),
                 name: "sticker.json",
@@ -419,7 +407,8 @@ struct ProjectBundleTests {
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil)
 
-            #expect(model.writeSynchronously(to: bundleURL))
+            await model.saveAs(url: bundleURL)
+            #expect(model.documentURL == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let docOverlay = try #require(contents.document.overlays.first)
@@ -484,8 +473,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Single-file save promotes bundled overlay bookmarks back into the live project")
-    func singleFileSavePromotesOverlayBookmarksIntoModel() throws {
-        try withTempDirectory("overlay-single-file-model") { tmp in
+    func singleFileSavePromotesOverlayBookmarksIntoModel() async throws {
+        try await withTempDirectory("overlay-single-file-model") { tmp in
             let bundleURL = tmp.appendingPathComponent("OverlayProject.lcbundle")
             let overlayID = UUID(uuidString: "55555555-5555-5555-5555-555555555555")!
             let relativePath = "assets/\(overlayID.uuidString).json"
@@ -508,7 +497,8 @@ struct ProjectBundleTests {
             model.project.overlayBundlePaths[overlayID] = relativePath
 
             let singleFileURL = tmp.appendingPathComponent("OverlayProject.\(ProjectDocument.fileExtension)")
-            #expect(model.writeSynchronously(to: singleFileURL))
+            await model.saveAs(url: singleFileURL)
+            #expect(model.documentURL == singleFileURL)
 
             #expect(model.project.overlayBundlePaths[overlayID] == nil)
             #expect(!(model.project.overlayBookmarks[overlayID]?.isEmpty ?? true))
@@ -520,8 +510,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Queue snapshot adds bookmarks for bundled overlay sources")
-    func queueSnapshotAddsBundledOverlayBookmarks() throws {
-        try withTempDirectory("overlay-queue-snapshot") { tmp in
+    func queueSnapshotAddsBundledOverlayBookmarks() async throws {
+        try await withTempDirectory("overlay-queue-snapshot") { tmp in
             let source = try writeAsset(
                 Array("{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":8,\"h\":8,\"layers\":[]}".utf8),
                 name: "sticker.json",
@@ -540,7 +530,8 @@ struct ProjectBundleTests {
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil)
 
-            #expect(model.writeSynchronously(to: bundleURL))
+            await model.saveAs(url: bundleURL)
+            #expect(model.documentURL == bundleURL)
 
             let saved = try ProjectBundle.read(url: bundleURL).document
             let savedOverlay = try #require(saved.overlays.first)
@@ -560,8 +551,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle save copies padded background image and strips bookmark")
-    func bundleSaveCopiesPaddedBackgroundImage() throws {
-        try withTempDirectory("padded-background") { tmp in
+    func bundleSaveCopiesPaddedBackgroundImage() async throws {
+        try await withTempDirectory("padded-background") { tmp in
             let source = try writeAsset([0x89, 0x50, 0x4E, 0x47],
                                         name: "wallpaper.png",
                                         in: tmp)
@@ -575,7 +566,8 @@ struct ProjectBundleTests {
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil))
 
-            #expect(model.writeSynchronously(to: bundleURL))
+            await model.saveAs(url: bundleURL)
+            #expect(model.documentURL == bundleURL)
 
             let contents = try ProjectBundle.read(url: bundleURL)
             let background = try #require(contents.document.paddedBackground)
@@ -693,8 +685,7 @@ struct ProjectBundleTests {
                                           bundleRelativePath: relative,
                                           captionTrackID: UUID())
             let bundled = [
-                ProjectBundle.BundledMedia(mediaID: mediaID,
-                                           sourceURL: source,
+                ProjectBundle.BundledMedia(sourceURL: source,
                                            bundleRelativePath: relative)
             ]
             let first = try ProjectBundle.write(
@@ -766,8 +757,8 @@ struct ProjectBundleTests {
 
             // 1. Save as legacy single-file `.lcstudio`.
             let lcstudioURL = tmp.appendingPathComponent("Convert Sample.lcstudio")
-            let savedLegacy = model.writeSynchronously(to: lcstudioURL)
-            #expect(savedLegacy == true)
+            await model.saveAs(url: lcstudioURL)
+            #expect(model.documentURL == lcstudioURL)
             let lcstudioBytesBefore = try Data(contentsOf: lcstudioURL)
 
             // 2. Convert to bundle alongside.
@@ -940,7 +931,6 @@ struct ProjectBundleTests {
                                               captionTrackID: UUID())
                 let bundled = [
                     ProjectBundle.BundledMedia(
-                        mediaID: UUID(),
                         sourceURL: source,
                         bundleRelativePath: "../escape.mov"),
                 ]
@@ -1009,8 +999,7 @@ struct ProjectBundleTests {
                                           bundleRelativePath: relative,
                                           captionTrackID: UUID())
             let bundled = [
-                ProjectBundle.BundledMedia(mediaID: mediaID,
-                                           sourceURL: bundledFile,
+                ProjectBundle.BundledMedia(sourceURL: bundledFile,
                                            bundleRelativePath: relative)
             ]
             let index = try ProjectBundle.write(

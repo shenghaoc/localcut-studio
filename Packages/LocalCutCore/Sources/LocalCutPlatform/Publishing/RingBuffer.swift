@@ -30,19 +30,6 @@ final class RingBuffer: Sendable {
         }
     }
 
-    nonisolated func read(count requestedCount: Int) -> [Float] {
-        state.withLock { s in
-            let available = min(requestedCount, s.count)
-            var result = [Float](repeating: 0, count: available)
-            for i in 0..<available {
-                result[i] = s.buffer[s.readPos]
-                s.readPos = (s.readPos + 1) % s.capacity
-            }
-            s.count -= available
-            return result
-        }
-    }
-
     /// Copies into caller-owned storage so real-time audio callbacks do not
     /// allocate a new array for every render quantum.
     @discardableResult

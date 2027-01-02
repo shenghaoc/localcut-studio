@@ -11,8 +11,6 @@ public struct ReplayBufferConfig: Hashable, Sendable {
     public var maxDurationSeconds: Double
     /// Maximum resident encoded bytes before old GOPs spill to disk.
     public var maxMemoryBytes: Int
-    /// Duration option for UI display.
-    public var durationOption: DurationOption
 
     public enum DurationOption: Int, Hashable, Sendable, CaseIterable, Identifiable {
         case seconds30 = 30
@@ -34,7 +32,6 @@ public struct ReplayBufferConfig: Hashable, Sendable {
                 maxMemoryBytes: Int = Self.defaultMaxMemoryBytes) {
         self.maxDurationSeconds = maxDurationSeconds ?? Double(durationOption.rawValue)
         self.maxMemoryBytes = max(1, maxMemoryBytes)
-        self.durationOption = durationOption
     }
 
     /// Default configuration: 30 seconds.
@@ -160,24 +157,8 @@ public actor EncodedChunkRing {
 
     // MARK: - Public interface
 
-    /// Number of chunks currently in the ring.
-    public var chunkCount: Int { entries.count }
-
-    /// Whether the ring is empty.
-    public var isEmpty: Bool { entries.isEmpty }
-
     /// All chunks in order.
     public var allChunks: [EncodedChunk] { entries.map(\.chunk) }
-
-    /// Chunks whose encoded bytes still count against the resident budget.
-    public var residentChunks: [EncodedChunk] {
-        entries.compactMap { entry in
-            if case .resident = entry.storage {
-                return entry.chunk
-            }
-            return nil
-        }
-    }
 
     /// The time range covered by the ring buffer, if any.
     public var bufferedTimeRange: CMTimeRange? {
@@ -196,13 +177,6 @@ public actor EncodedChunkRing {
     /// Distinct source file URLs in the ring.
     public var sourceFileURLs: Set<URL> {
         Set(entries.map { $0.chunk.sourceFileURL })
-    }
-
-    /// Updates the ring configuration. Triggers eviction if needed.
-    public func updateConfig(_ newConfig: ReplayBufferConfig) {
-        self.config = newConfig
-        evictByDuration()
-        enforceMemoryBudget()
     }
 
     /// Appends a chunk reference to the ring. Triggers duration eviction.

@@ -253,17 +253,10 @@ nonisolated enum ProjectBundle: Sendable {
     /// The caller (EditorModel) supplies the source URL and the canonical
     /// in-bundle file name; ProjectBundle owns the copy and the fingerprint.
     struct BundledMedia: Sendable {
-        let mediaID: UUID
         /// The source file on disk we are bundling from.
         let sourceURL: URL
         /// The bundle-relative path the copy lives at (`assets/<id>.<ext>`).
         let bundleRelativePath: String
-
-        init(mediaID: UUID, sourceURL: URL, bundleRelativePath: String) {
-            self.mediaID = mediaID
-            self.sourceURL = sourceURL
-            self.bundleRelativePath = bundleRelativePath
-        }
     }
 
     /// Errors raised by `ProjectBundle.write`.

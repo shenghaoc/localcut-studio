@@ -32,13 +32,4 @@ extension EditorModel {
             statusMessage = "Removed keystroke overlay."
         }
     }
-
-    /// Updates the style of a keystroke overlay clip.
-    @MainActor
-    func updateKeystrokeOverlayStyle(id: KeystrokeOverlayClip.ID, style: KeystrokeOverlayStyle) {
-        guard let index = project.keystrokeOverlayClips.firstIndex(where: { $0.id == id }) else { return }
-        performUndoable("Update Keystroke Overlay Style") {
-            project.keystrokeOverlayClips[index].style = style
-        }
-    }
 }

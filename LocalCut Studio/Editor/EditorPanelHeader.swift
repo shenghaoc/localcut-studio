@@ -29,9 +29,4 @@ struct EditorPanelHeader<Trailing: View>: View {
 }
 
 extension EditorPanelHeader where Trailing == EmptyView {
-    init(_ title: String, verticalPadding: CGFloat = 8) {
-        self.title = title
-        self.verticalPadding = verticalPadding
-        self.trailing = EmptyView()
-    }
 }

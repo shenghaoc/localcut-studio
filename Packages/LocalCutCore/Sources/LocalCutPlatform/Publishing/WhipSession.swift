@@ -256,7 +256,6 @@ public actor WhipSession {
         try checkNotStopped()
         reconnectController.updateETag(response.etag)
         iceServerUrls = response.iceServers
-        reconnectController.updateIceServers(response.iceServers.map { $0.url.absoluteString })
         try applyIceServers(response.iceServers)
         try await applyAnswerSdp(response.answerSdp)
         try checkNotStopped()

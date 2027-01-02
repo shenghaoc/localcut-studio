@@ -31,17 +31,6 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource {
     private static let maxRasterDimension: CGFloat = 8_192
 
     @MainActor
-    public convenience init?(url: URL) {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url),
-              let animation = try? LottieAnimation.from(data: data) else {
-            return nil
-        }
-        self.init(animation: animation)
-    }
-
-    @MainActor
     public static func make(url: URL) async -> LottieFrameSource? {
         guard let animation = await loadAnimation(url: url) else { return nil }
         return LottieFrameSource(animation: animation)
@@ -62,17 +51,8 @@ public nonisolated final class LottieFrameSource: OverlayFrameSource {
         return try? LottieAnimation.from(data: data)
     }
 
-    public static func unsupportedFeatureWarning(for url: URL) -> String? {
-        guard url.pathExtension.lowercased() != "lottie",
-              let data = try? Data(contentsOf: url),
-              containsAfterEffectsLayerEffects(in: data) else {
-            return nil
-        }
-        return unsupportedFeatureWarningMessage
-    }
-
     @concurrent
-    public static func unsupportedFeatureWarningAsync(for url: URL) async -> String? {
+    public static func unsupportedFeatureWarning(for url: URL) async -> String? {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return nil }

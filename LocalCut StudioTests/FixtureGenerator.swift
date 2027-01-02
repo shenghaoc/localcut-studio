@@ -71,7 +71,6 @@ struct FixtureGenerator {
             ])],
             audioTracks: [])
         let opts = OtioSerializationOptions(
-            bundleMode: true,
             resolveTargetUrl: { _ in "assets/test.mov" },
             resolveFingerprint: { _ in "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" })
         let (json, warnings) = serializeTimelineToOtio(doc, options: opts)

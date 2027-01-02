@@ -21,14 +21,11 @@ public enum EncoderConsumer: String, Hashable, Sendable, Codable {
 /// must be released exactly once; double-release is a no-op (guarded).
 public struct EncoderLease: Sendable, Identifiable {
     public let id: UUID
-    public let consumer: EncoderConsumer
     private let release: @Sendable () -> Void
 
     public init(id: UUID = UUID(),
-                consumer: EncoderConsumer,
                 release: @escaping @Sendable () -> Void) {
         self.id = id
-        self.consumer = consumer
         self.release = release
     }
 
@@ -101,9 +98,6 @@ public actor EncoderBudget {
     /// Number of available lease slots.
     public var availableCount: Int { max(0, maxConcurrent - leases.count) }
 
-    /// Whether the budget is fully exhausted.
-    public var isExhausted: Bool { leases.count >= maxConcurrent }
-
     /// Current lease ledger for diagnostics. Returns an array of
     /// (consumer, leaseID) pairs.
     public var ledger: [(consumer: EncoderConsumer, leaseID: UUID)] {
@@ -123,7 +117,7 @@ public actor EncoderBudget {
         var acquired: [EncoderLease] = []
         for _ in 0..<count {
             let leaseID = UUID()
-            let lease = EncoderLease(id: leaseID, consumer: consumer) { [weak self] in
+            let lease = EncoderLease(id: leaseID) { [weak self] in
                 // The release closure captures self weakly; if the budget
                 // actor is deallocated, the release is a no-op.
                 Task { await self?.releaseLease(id: leaseID) }

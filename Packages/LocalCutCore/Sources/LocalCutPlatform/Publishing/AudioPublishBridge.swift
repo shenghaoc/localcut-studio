@@ -36,7 +36,7 @@ public actor AudioPublishBridge {
         ringBuffer.withLock { $0 = nil }
     }
 
-    public nonisolated func pushSamples(_ buffer: [Float], sampleRate: Double, channels: Int) {
+    public nonisolated func pushSamples(_ buffer: [Float]) {
         ringBuffer.withLock { $0?.write(buffer) }
     }
 

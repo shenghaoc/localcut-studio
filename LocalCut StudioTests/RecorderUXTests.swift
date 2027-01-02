@@ -178,7 +178,6 @@ struct ManifestPauseResumeTests {
         let result = CaptureSessionResult(
             id: UUID(),
             directoryURL: directoryURL,
-            manifestURL: directoryURL.appendingPathComponent("manifest.ndjson"),
             manifest: manifest,
             wasRecovered: true)
         let recovered = try #require(result.manifest.recoveredSources.first)
@@ -195,20 +194,6 @@ struct ManifestPauseResumeTests {
         #expect(chunks[0].ended != nil)
         #expect(chunks[1].ended == nil)
         #expect(chunks[1].url.lastPathComponent == "screen-1.mov")
-    }
-
-    @Test("Capture session result exposes manifest finalization failures")
-    func sessionResultManifestFinalizationFailure() {
-        var result = CaptureSessionResult(
-            id: UUID(),
-            directoryURL: URL(filePath: "/tmp/LocalCutRecorderProbe", directoryHint: .isDirectory),
-            manifestURL: URL(filePath: "/tmp/LocalCutRecorderProbe/manifest.ndjson"),
-            manifest: CaptureManifest(),
-            wasRecovered: false)
-
-        #expect(!result.manifestFinalizeFailed)
-        result.manifestFinalizationError = "Disk full"
-        #expect(result.manifestFinalizeFailed)
     }
 }
 
@@ -619,14 +604,12 @@ struct ReplayBufferTimelineInsertionTests {
                 url: screenURL,
                 duration: duration,
                 timelineOffset: .zero,
-                sourceFileURL: screenURL,
-                mediaTypes: [.video]),
+                sourceFileURL: screenURL),
             ReplayBufferSavedClip(
                 url: webcamURL,
                 duration: duration,
                 timelineOffset: offset,
-                sourceFileURL: webcamURL,
-                mediaTypes: [.video]),
+                sourceFileURL: webcamURL),
         ])
 
         #expect(model.project.mediaItems.count == 2)
@@ -674,9 +657,7 @@ struct RecordingGapCollapseTests {
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,
-                trackIndex: 0,
                 clipID: clip.id,
-                mediaID: clip.mediaID,
                 timelineStart: clip.timelineStart)
         }
         model.hasLastRecordingTake = true
@@ -712,30 +693,22 @@ struct RecordingGapCollapseTests {
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: screenTrack.id,
-                trackIndex: 0,
                 clipID: screenFirst.id,
-                mediaID: screenFirst.mediaID,
                 timelineStart: screenFirst.timelineStart),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 1),
                 trackID: screenTrack.id,
-                trackIndex: 0,
                 clipID: screenSecond.id,
-                mediaID: screenSecond.mediaID,
                 timelineStart: screenSecond.timelineStart),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .webcam, trackKind: .video, chunkIndex: 0),
                 trackID: webcamTrack.id,
-                trackIndex: 1,
                 clipID: webcamFirst.id,
-                mediaID: webcamFirst.mediaID,
                 timelineStart: webcamFirst.timelineStart),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .webcam, trackKind: .video, chunkIndex: 1),
                 trackID: webcamTrack.id,
-                trackIndex: 1,
                 clipID: webcamSecond.id,
-                mediaID: webcamSecond.mediaID,
                 timelineStart: webcamSecond.timelineStart),
         ]
 
@@ -761,9 +734,7 @@ struct RecordingGapCollapseTests {
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,
-                trackIndex: 0,
                 clipID: clip.id,
-                mediaID: clip.mediaID,
                 timelineStart: clip.timelineStart)
         }
         model.hasLastRecordingTake = true
@@ -808,30 +779,22 @@ struct RecordingGapCollapseTests {
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: screenTrack.id,
-                trackIndex: 0,
                 clipID: UUID(),
-                mediaID: UUID(),
                 timelineStart: .zero),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .webcam, trackKind: .video, chunkIndex: 0),
                 trackID: webcamTrack.id,
-                trackIndex: 1,
                 clipID: UUID(),
-                mediaID: UUID(),
                 timelineStart: .zero),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .systemAudio, trackKind: .audio, chunkIndex: 0),
                 trackID: systemAudioTrack.id,
-                trackIndex: 0,
                 clipID: UUID(),
-                mediaID: UUID(),
                 timelineStart: .zero),
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .microphone, trackKind: .audio, chunkIndex: 0),
                 trackID: micTrack.id,
-                trackIndex: 1,
                 clipID: UUID(),
-                mediaID: UUID(),
                 timelineStart: .zero),
         ]
 
@@ -866,9 +829,7 @@ struct RecordingGapCollapseTests {
         let previousSlot = RecordingSlot(
             key: key,
             trackID: previousTrack.id,
-            trackIndex: 0,
             clipID: previousClip.id,
-            mediaID: previousMedia.id,
             timelineStart: previousStart)
         model.lastRecordingSlots = [previousSlot]
         model.hasLastRecordingTake = true
@@ -933,7 +894,6 @@ struct RecordingGapCollapseTests {
         let result = CaptureSessionResult(
             id: UUID(),
             directoryURL: directoryURL,
-            manifestURL: directoryURL.appendingPathComponent("manifest.ndjson"),
             manifest: manifest,
             wasRecovered: false)
 

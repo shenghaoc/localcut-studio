@@ -215,17 +215,4 @@ struct Phase39Tests {
         #expect(abs(rect.width - 225) < 0.001)
         #expect(abs(rect.minX - 287.5) < 0.001)
     }
-
-    @Test("Platform presets carry safe-zone metadata")
-    func platformPresetsHaveMetadata() {
-        let platformPresets = BuiltInExportPresets.all.filter { $0.platformMetadata != nil }
-        let ids = Set(platformPresets.compactMap { $0.platformMetadata?.platformID })
-
-        #expect(ids.contains("youtube-shorts"))
-        #expect(ids.contains("douyin"))
-        #expect(ids.contains("xiaohongshu"))
-        #expect(ids.contains("instagram-reels"))
-        #expect(ids.contains("tiktok"))
-        #expect(BuiltInExportPresets.youTubeShorts.projectAspect == .vertical9x16)
-    }
 }

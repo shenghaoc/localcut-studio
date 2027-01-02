@@ -82,15 +82,6 @@ public final class DiagnosticsBridge: Sendable {
         }
     }
 
-    /// Phase 45: clears encoder budget diagnostics.
-    public func clearEncoderBudget() {
-        state.withLock { s in
-            s.encoderLeaseCount = 0
-            s.encoderBudgetMax = 0
-            s.encoderLedger = []
-        }
-    }
-
     public func clearRenderSamples() {
         state.withLock { s in
             s.renderTimes.removeAll()

@@ -47,9 +47,7 @@ nonisolated struct RecordingSlotKey: Hashable, Sendable {
 nonisolated struct RecordingSlot: Equatable, Sendable {
     var key: RecordingSlotKey
     var trackID: UUID
-    var trackIndex: Int
     var clipID: Clip.ID
-    var mediaID: UUID
     var timelineStart: CMTime
 }
 
@@ -971,21 +969,16 @@ extension EditorModel {
                     track.clips = [clip]
                     // For retakes, insert at the original track index to preserve
                     // z-order; otherwise append.
-                    let trackIndex: Int
                     if isRetake, let retakeIdx = retakeTrackIndices[key] {
                         let insertIdx = min(retakeIdx, project.videoTracks.count)
                         project.videoTracks.insert(track, at: insertIdx)
-                        trackIndex = insertIdx
                     } else {
                         project.videoTracks.append(track)
-                        trackIndex = project.videoTracks.count - 1
                     }
                     newSlots.append(RecordingSlot(
                         key: key,
                         trackID: track.id,
-                        trackIndex: trackIndex,
                         clipID: clip.id,
-                        mediaID: entry.item.id,
                         timelineStart: clip.timelineStart))
                 }
                 if entry.item.hasAudio {
@@ -997,21 +990,16 @@ extension EditorModel {
                         timelineStart: landingStart(for: entry, trackKind: .audio))
                     let track = Track(name: entry.source.descriptor.displayName, kind: .audio)
                     track.clips = [clip]
-                    let audioTrackIndex: Int
                     if isRetake, let retakeIdx = retakeTrackIndices[key] {
                         let insertIdx = min(retakeIdx, project.audioTracks.count)
                         project.audioTracks.insert(track, at: insertIdx)
-                        audioTrackIndex = insertIdx
                     } else {
                         project.audioTracks.append(track)
-                        audioTrackIndex = project.audioTracks.count - 1
                     }
                     newSlots.append(RecordingSlot(
                         key: key,
                         trackID: track.id,
-                        trackIndex: audioTrackIndex,
                         clipID: clip.id,
-                        mediaID: entry.item.id,
                         timelineStart: clip.timelineStart))
                 }
             }
@@ -1060,9 +1048,8 @@ extension EditorModel {
         if let data = try? Data(contentsOf: eventsURL),
            let log = try? JSONDecoder().decode(ScreencastEventLog.self, from: data) {
             storeScreencastEventLog(log)
-            let canvasSize = project.renderSize
             autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
-                from: log, canvasSize: canvasSize)
+                from: log)
             if !autoZoomProposals.isEmpty {
                 statusMessage += " \(autoZoomProposals.count) auto-zoom proposals available."
             }

@@ -11,7 +11,7 @@ nonisolated enum WhipError: Error, Sendable, LocalizedError, Equatable {
     case invalidState(String)
     case insecureConnection
 
-    public static func == (lhs: WhipError, rhs: WhipError) -> Bool {
+    static func == (lhs: WhipError, rhs: WhipError) -> Bool {
         switch (lhs, rhs) {
         case (.rejectedOffer, .rejectedOffer),
              (.auth, .auth),
@@ -46,19 +46,10 @@ nonisolated enum WhipError: Error, Sendable, LocalizedError, Equatable {
 
 nonisolated struct WhipPreconditionError: Error, Sendable {
     let statusCode: Int
-    var errorDescription: String? { "Precondition failed (HTTP \(statusCode))." }
 }
 
 nonisolated struct WhipServerError: Error, Sendable {
     let statusCode: Int
-    var errorDescription: String? { "Server error (HTTP \(statusCode))." }
-}
-
-nonisolated struct WhipResource: Sendable {
-    let resourceURL: URL
-    let etag: String?
-    let iceServers: [ICEServerInfo]
-    let answerSDP: String
 }
 
 protocol WhipClient: Sendable {

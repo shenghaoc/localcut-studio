@@ -481,7 +481,6 @@ public actor CaptureCoordinator {
         var result = CaptureSessionResult(
             id: active.id,
             directoryURL: active.directoryURL,
-            manifestURL: active.manifestURL,
             manifest: parsed,
             wasRecovered: false)
         if !manifestFinalized {
@@ -828,7 +827,6 @@ public actor CaptureCoordinator {
             return CaptureSessionResult(
                 id: manifest.header?.sessionID ?? UUID(),
                 directoryURL: directory,
-                manifestURL: manifestURL,
                 manifest: manifest,
                 wasRecovered: true)
         }

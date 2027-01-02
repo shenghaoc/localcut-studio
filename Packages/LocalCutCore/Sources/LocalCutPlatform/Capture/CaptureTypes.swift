@@ -56,20 +56,17 @@ public nonisolated enum CaptureEngineError: LocalizedError, Equatable {
 public nonisolated struct CaptureSourceOption: Identifiable, Hashable {
     public let id: String
     public var title: String
-    public var subtitle: String
     public var target: CaptureTarget
-    public var width: Int
-    public var height: Int
 }
 
 /// The size, in pixels, of what a content filter captures. ScreenCaptureKit
 /// reports geometry in points but `SCStreamConfiguration` sizes its output in
 /// pixels, so a Retina display needs the point size times its scale.
-public nonisolated struct CapturePixelSize: Hashable, Sendable {
-    public let width: Int
-    public let height: Int
+nonisolated struct CapturePixelSize: Hashable, Sendable {
+    let width: Int
+    let height: Int
 
-    public init(points: CGSize, pointPixelScale: CGFloat) {
+    init(points: CGSize, pointPixelScale: CGFloat) {
         let scale = max(1, pointPixelScale)
         width = max(16, Int((points.width * scale).rounded()))
         height = max(16, Int((points.height * scale).rounded()))
@@ -205,7 +202,6 @@ public nonisolated struct CaptureStartRequest: Sendable {
 public nonisolated struct CaptureSessionResult: Sendable, Identifiable {
     public let id: UUID
     public var directoryURL: URL
-    public var manifestURL: URL
     public var manifest: CaptureManifest
     public var wasRecovered: Bool
     /// Non-nil when the manifest's finalize record could not be written (disk
@@ -213,10 +209,6 @@ public nonisolated struct CaptureSessionResult: Sendable, Identifiable {
     /// The UI surfaces this; the manifest remains unfinalized so crash recovery
     /// can still discover the session.
     public var manifestFinalizationError: String?
-
-    public var manifestFinalizeFailed: Bool {
-        manifestFinalizationError != nil
-    }
 }
 
 public extension Capabilities {

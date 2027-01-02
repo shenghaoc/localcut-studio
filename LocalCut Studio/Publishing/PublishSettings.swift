@@ -70,12 +70,6 @@ final class PublishSettings {
 
     func removeTokenFromKeychain() { KeychainHelper.delete(key: keychainKey) }
 
-    func redactedTokenDisplay() -> String {
-        guard endpointType.requiresToken else { return "" }
-        guard let token = bearerToken, !token.isEmpty else { return "" }
-        return "••••••"
-    }
-
     private enum Keys {
         static let endpointURL = "publish.endpointURL"
         static let endpointType = "publish.endpointType"

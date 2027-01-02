@@ -161,29 +161,6 @@ func overlayDocsRoundTrip() throws {
 
 // MARK: - Overlay render item in compositor
 
-@Test("OverlayRenderItem carries correct metadata")
-func overlayRenderItemMetadata() {
-    let item = OverlayRenderItem(
-        overlayID: UUID(),
-        sourceType: .alphaVideo,
-        range: CMTimeRange(start: CMTime(seconds: 1, preferredTimescale: 600),
-                           duration: CMTime(seconds: 5, preferredTimescale: 600)),
-        positionOffset: CGSize(width: 0.3, height: -0.1),
-        scale: 2.0,
-        rotation: 1.57,
-        opacity: 0.6,
-        endAction: .loop,
-        positionXKeyframes: Keyframed<Float>(defaultValue: 0),
-        positionYKeyframes: Keyframed<Float>(defaultValue: 0),
-        scaleKeyframes: Keyframed<Float>(defaultValue: 1),
-        rotationKeyframes: Keyframed<Float>(defaultValue: 0),
-        opacityKeyframes: Keyframed<Float>(defaultValue: 1))
-    #expect(item.sourceType == .alphaVideo)
-    #expect(item.opacity == 0.6)
-    #expect(item.endAction == .loop)
-    #expect(item.scale == 2.0)
-}
-
 @Test("Overlay compositor transform preserves natural size and rotates around center")
 func overlayTransformPreservesAuthoredScale() throws {
     let transform = try #require(EffectCompositor.overlayTransform(
@@ -315,8 +292,8 @@ func lottieFrameSourceDeterminism() async throws {
     let url = tmp.appendingPathComponent("sticker.json")
     try minimalLottieJSON.data(using: .utf8)!.write(to: url, options: .atomic)
 
-    let first = try #require(LottieFrameSource(url: url))
-    let second = try #require(LottieFrameSource(url: url))
+    let first = try #require(await LottieFrameSource.make(url: url))
+    let second = try #require(await LottieFrameSource.make(url: url))
 
     let sampleTime = CMTime(seconds: 1.0 / 30.0, preferredTimescale: 600)
     let firstFrame = try #require(await first.frame(at: sampleTime, endAction: .freeze))
@@ -331,13 +308,13 @@ func lottieFrameSourceDeterminism() async throws {
 }
 
 @Test("LottieFrameSource reports unsupported layer effects")
-func lottieUnsupportedFeatureWarning() throws {
+func lottieUnsupportedFeatureWarning() async throws {
     let tmp = try makeOverlayTempDirectory("lottie-warning")
     defer { try? FileManager.default.removeItem(at: tmp) }
     let url = tmp.appendingPathComponent("warning.json")
     try Data(#"{"layers":[{"ef":[{"ty":5,"nm":"blur"}]}]}"#.utf8).write(to: url, options: .atomic)
 
-    let warning = try #require(LottieFrameSource.unsupportedFeatureWarning(for: url))
+    let warning = try #require(await LottieFrameSource.unsupportedFeatureWarning(for: url))
     #expect(warning.contains("layer effects"))
 }
 
@@ -417,10 +394,11 @@ func renderQueueExportsAllOverlayKinds() async throws {
                                                     relativeTo: nil)
 
     let queue = RenderQueue(persistsToDisk: false)
-    queue.enqueueWithDefaultPreset(outputURL: outputURL,
-                                   project: project,
-                                   bookmark: outputBookmark,
-                                   projectSessionLocation: .unsaved)
+    queue.enqueue(QueueJob(
+        preset: BuiltInExportPresets.defaultPreset,
+        outputBookmark: outputBookmark,
+        outputDisplayName: outputURL.lastPathComponent,
+        projectSnapshot: ProjectDocument(project: project, queueSessionLocation: .unsaved)))
     let job = try await waitForFinishedOverlayJob(queue)
 
     #expect(job.status == .completed, "Render queue export failed: \(job.errorMessage ?? "unknown error")")

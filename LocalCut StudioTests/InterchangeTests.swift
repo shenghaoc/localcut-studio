@@ -115,17 +115,16 @@ struct InterchangeTimeTests {
         #expect(snapped[0].timelineDuration == expectedDuration)
     }
 
-    @Test("Micro-gap below threshold collapses")
-    func microGapCollapse() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        // Gap of 0.5ms (well below threshold of ~20.8ms at 24fps).
-        let items: [(start: CMTime, end: CMTime)] = [
-            (CMTime.zero, CMTime(value: 1, timescale: 1)),
-            (CMTime(value: 10005, timescale: 10000), CMTime(value: 2, timescale: 1)),
-        ]
-        let collapsed = collapseGaps(items: items, threshold: tb.microGapThreshold)
-        #expect(collapsed[1].start == collapsed[0].end)
+    @Test("A gap below half a frame closes, a longer one stays", arguments: [
+        (gap: CMTime(value: 5, timescale: 10_000), expected: CMTime.zero),
+        (gap: CMTime(value: 1, timescale: 2), expected: CMTime(value: 1, timescale: 2)),
+    ])
+    func microGapCollapse(gap: CMTime, expected: CMTime) {
+        let first = testClipDoc(timelineStart: .zero, durationFrames: 24, rate: 24)
+        let second = testClipDoc(timelineStart: CMTime(value: 1, timescale: 1) + gap,
+                                 durationFrames: 24, rate: 24)
+        let snapped = snapTrackClips([first, second], timebase: interchangeTimebase(for: makeTestDoc(frameRate: 24)))
+        #expect(snapped[1].timelineStart - snapped[0].timelineEnd == expected)
     }
 
     @Test("Micro-gap threshold preserves half-frame precision")
@@ -133,19 +132,6 @@ struct InterchangeTimeTests {
         let doc = makeTestDoc(frameRate: 24)
         let tb = interchangeTimebase(for: doc)
         #expect(tb.microGapThreshold == CMTime(value: 1, timescale: 48))
-    }
-
-    @Test("Real gap above threshold remains")
-    func realGapRemains() {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        // Gap of 0.5 seconds — well above threshold.
-        let items: [(start: CMTime, end: CMTime)] = [
-            (CMTime.zero, CMTime(value: 1, timescale: 1)),
-            (CMTime(value: 3, timescale: 2), CMTime(value: 2, timescale: 1)),
-        ]
-        let collapsed = collapseGaps(items: items, threshold: tb.microGapThreshold)
-        #expect(collapsed[1].start == CMTime(value: 3, timescale: 2))
     }
 
     @Test("Zero-frame clip emits warning")
@@ -220,28 +206,6 @@ struct InterchangeTimeTests {
         #expect(tb.frames(time: CMTime(seconds: Double(Int.max), preferredTimescale: 600)) == Int.max)
     }
 
-    // MARK: - Timecode parameter table
-
-    struct TimecodeCase: CustomTestStringConvertible {
-        let timeValue: Int64
-        let timeTimescale: Int32
-        let expected: String
-        var testDescription: String { "\(timeValue)/\(timeTimescale) → \(expected)" }
-
-        var time: CMTime { CMTime(value: timeValue, timescale: timeTimescale) }
-    }
-
-    @Test("Timecode formatting", arguments: [
-        TimecodeCase(timeValue: 0, timeTimescale: 1, expected: "00:00:00:00"),
-        TimecodeCase(timeValue: 1, timeTimescale: 1, expected: "00:00:01:00"),
-        TimecodeCase(timeValue: 1, timeTimescale: 24, expected: "00:00:00:01"),
-    ])
-    func timecodeFormatting(_ tc: TimecodeCase) {
-        let doc = makeTestDoc(frameRate: 24)
-        let tb = interchangeTimebase(for: doc)
-        let result = formatTimecode(tc.time, timebase: tb)
-        #expect(result == tc.expected)
-    }
 }
 
 // MARK: - OTIO Node Tests
@@ -1129,7 +1093,6 @@ struct GoldenFixtureTests {
                 ])],
                 audioTracks: [])
             let opts = OtioSerializationOptions(
-                bundleMode: true,
                 resolveTargetUrl: { _ in "assets/test.mov" },
                 resolveFingerprint: { _ in "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890" })
             return serializeTimelineToOtio(doc, options: opts)

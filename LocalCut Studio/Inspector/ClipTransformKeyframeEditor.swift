@@ -11,7 +11,7 @@ struct ClipTransformKeyframeEditor: View {
 
         DisclosureGroup("Clip Transform Keyframes") {
             LabeledContent("Local Time") {
-                Text(model.selectedClipTransformLocalPlayheadTime.map { TimeFormatting.timecode($0.seconds) } ?? "--:--")
+                Text(model.selectedClipSourceLocalPlayheadTime.map { TimeFormatting.timecode($0.seconds) } ?? "--:--")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
@@ -24,7 +24,7 @@ struct ClipTransformKeyframeEditor: View {
             KeyframeNavBar(
                 keyframeKind: "clip transform",
                 canGoToPrevious: model.hasPreviousSelectedClipTransformKeyframe,
-                canAddOrUpdate: model.selectedClipTransformLocalPlayheadTime != nil,
+                canAddOrUpdate: model.selectedClipSourceLocalPlayheadTime != nil,
                 canRemove: hasKeyframe,
                 canGoToNext: model.hasNextSelectedClipTransformKeyframe,
                 hasKeyframeAtPlayhead: hasKeyframe,

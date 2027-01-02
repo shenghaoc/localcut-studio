@@ -156,7 +156,7 @@ func waveformSamplesNonBlackFrame() {
 
     let sample = ScopeSampler.shared.sample(image: image, context: context, colorSpace: colorSpace)
     #expect(!sample.waveform.isEmpty)
-    let anyColumn = sample.waveform.contains { $0.hasContent }
+    let anyColumn = sample.waveform.contains { $0.bins.contains { $0 > 0 } }
     #expect(anyColumn)
     // The vectorscope now plots one bounded-readback point per pixel, not an
     // 8×8 cell-average proxy.

@@ -85,7 +85,8 @@ extension EditorModel {
     var selectedCalloutTransformKeyframeAtPlayhead: Keyframe<Transform2D>? {
         guard let callout = selectedCallout,
               let localTime = selectedCalloutLocalPlayheadTime else { return nil }
-        return nearestCalloutTransformKeyframe(in: callout.transformKeyframes, to: localTime)
+        return callout.transformKeyframes.keyframes.nearest(
+            to: localTime, tolerance: keyframeTolerance, at: \.time)
     }
 
     var selectedCalloutTransformKeyframeCount: Int {
@@ -97,10 +98,8 @@ extension EditorModel {
     var hasPreviousSelectedCalloutTransformKeyframe: Bool {
         guard let callout = selectedCallout,
               let localTime = selectedCalloutLocalPlayheadTime else { return false }
-        let tolerance = calloutKeyframeHitToleranceSeconds
-        return callout.transformKeyframes.keyframes.contains {
-            $0.time.seconds < localTime.seconds - tolerance
-        }
+        return callout.transformKeyframes.keyframes.last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     /// Whether a next callout-transform keyframe exists after the playhead
@@ -108,10 +107,8 @@ extension EditorModel {
     var hasNextSelectedCalloutTransformKeyframe: Bool {
         guard let callout = selectedCallout,
               let localTime = selectedCalloutLocalPlayheadTime else { return false }
-        let tolerance = calloutKeyframeHitToleranceSeconds
-        return callout.transformKeyframes.keyframes.contains {
-            $0.time.seconds > localTime.seconds + tolerance
-        }
+        return callout.transformKeyframes.keyframes.first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     /// Adds or updates a transform keyframe at the current playhead. The first
@@ -182,38 +179,24 @@ extension EditorModel {
     @MainActor
     func seekToPreviousSelectedCalloutTransformKeyframe() {
         guard let callout = selectedCallout,
-              let localTime = selectedCalloutLocalPlayheadTime else { return }
-        let tolerance = calloutKeyframeHitToleranceSeconds
-        guard let previous = callout.transformKeyframes.keyframes.last(where: {
-            $0.time.seconds < localTime.seconds - tolerance
-        }) else { return }
+              let localTime = selectedCalloutLocalPlayheadTime,
+              let previous = callout.transformKeyframes.keyframes.last(
+                before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
         seek(toSeconds: (callout.timeRange.start + previous.time).seconds)
     }
 
     @MainActor
     func seekToNextSelectedCalloutTransformKeyframe() {
         guard let callout = selectedCallout,
-              let localTime = selectedCalloutLocalPlayheadTime else { return }
-        let tolerance = calloutKeyframeHitToleranceSeconds
-        guard let next = callout.transformKeyframes.keyframes.first(where: {
-            $0.time.seconds > localTime.seconds + tolerance
-        }) else { return }
+              let localTime = selectedCalloutLocalPlayheadTime,
+              let next = callout.transformKeyframes.keyframes.first(
+                after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
         seek(toSeconds: (callout.timeRange.start + next.time).seconds)
     }
 
     private var selectedCallout: CalloutClip? {
         guard let selectedCalloutID else { return nil }
         return callout(for: selectedCalloutID)
-    }
-
-    private var calloutKeyframeHitToleranceSeconds: Double {
-        0.5 / max(1, project.frameRate)
-    }
-
-    private func nearestCalloutTransformKeyframe(in keyframes: Keyframed<Transform2D>,
-                                                 to time: CMTime) -> Keyframe<Transform2D>? {
-        EditorModel.nearestTransformKeyframe(in: keyframes, to: time,
-                                              tolerance: calloutKeyframeHitToleranceSeconds)
     }
 
     private func staticTransform(for callout: CalloutClip) -> Transform2D {

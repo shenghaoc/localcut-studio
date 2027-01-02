@@ -68,16 +68,6 @@ public struct EncodedChunk: Hashable, Sendable, Identifiable {
     public var endTime: CMTime {
         presentationTimeStamp + duration
     }
-
-    /// Time range for AVAssetReader extraction.
-    public var timeRange: CMTimeRange {
-        CMTimeRange(start: presentationTimeStamp, duration: duration)
-    }
-
-    /// Time range inside the source file for AVAssetReader extraction.
-    public var sourceTimeRange: CMTimeRange {
-        CMTimeRange(start: sourceTimeStamp, duration: duration)
-    }
 }
 
 // MARK: - Keyframe detection
@@ -109,11 +99,6 @@ public enum KeyframeDetector: Sendable {
         }
         // If the key is not present, assume keyframe.
         return true
-    }
-
-    /// Extracts the presentation timestamp from a `CMSampleBuffer`.
-    public static func presentationTimeStamp(_ sampleBuffer: CMSampleBuffer) -> CMTime {
-        CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
     }
 
     /// Extracts the decode timestamp from a `CMSampleBuffer`.

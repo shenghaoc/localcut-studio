@@ -267,7 +267,7 @@ struct ChapterSidecarDocument: FileDocument {
     }
 
     func fileWrapper(configuration: FileDocumentWriteConfiguration) throws -> FileWrapper {
-        let chapters = YouTubeChapterValidator.chapters(from: markers, projectDuration: projectDuration)
+        let chapters = YouTubeChapterValidator.chapters(from: markers)
         let issues = YouTubeChapterValidator.validate(chapters, projectDuration: projectDuration)
         guard issues.isEmpty else {
             throw ChapterSidecarDocumentError.validationFailed(issues)

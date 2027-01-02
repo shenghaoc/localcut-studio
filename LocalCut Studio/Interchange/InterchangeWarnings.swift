@@ -85,14 +85,6 @@ func transitionDegradedWarning(clipID: UUID, trackName: String,
         trackName: trackName)
 }
 
-/// Builds a warning for unsupported features preserved only as opaque metadata.
-func unsupportedFeatureWarning(feature: String, trackName: String?) -> InterchangeWarning {
-    InterchangeWarning(
-        .unsupportedFeature,
-        "Feature '\(feature)' preserved as opaque metadata under metadata.localcut.",
-        trackName: trackName)
-}
-
 /// Builds a warning for serialization failure during bundle export.
 func serializationFailureWarning(detail: String) -> InterchangeWarning {
     InterchangeWarning(

@@ -121,9 +121,7 @@ extension EditorModel {
         guard duration >= 3 else {
             applyLoudnessAnalysis(LoudnessAnalysisResult(
                 measuredLUFS: -.infinity,
-                targetLUFS: project.voiceCleanup.loudness.targetLUFS,
                 gainDB: 0,
-                durationSeconds: max(0, duration),
                 note: "Normalisation skipped: selection is shorter than 3 seconds."))
             return
         }
@@ -142,9 +140,7 @@ extension EditorModel {
                     guard token == loudnessMeasurementToken else { return }
                     applyLoudnessAnalysis(LoudnessAnalysisResult(
                         measuredLUFS: -.infinity,
-                        targetLUFS: project.voiceCleanup.loudness.targetLUFS,
                         gainDB: 0,
-                        durationSeconds: 0,
                         note: "Normalisation skipped: project has no renderable audio."))
                     return
                 }

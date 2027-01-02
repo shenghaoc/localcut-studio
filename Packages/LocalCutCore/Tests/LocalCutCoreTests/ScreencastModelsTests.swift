@@ -238,9 +238,6 @@ struct Transform2DTests {
         let t = Transform2D(translateX: 10, translateY: 20, scale: 2, rotation: .pi / 4)
         #expect(abs(t.decomposedScale - 2) < 0.01)
         #expect(abs(t.decomposedRotation - Float.pi / 4) < 0.01)
-        let (dx, dy) = t.decomposedTranslation
-        #expect(abs(dx - 10) < 0.01)
-        #expect(abs(dy - 20) < 0.01)
     }
 
     @Test("Codable round-trip")
@@ -250,15 +247,6 @@ struct Transform2DTests {
         let decoded = try JSONDecoder().decode(Transform2D.self, from: data)
         #expect(abs(decoded.a - original.a) < 0.001)
         #expect(abs(decoded.tx - original.tx) < 0.001)
-    }
-
-    @Test("CGAffineTransform conversion round-trip")
-    func cgTransformConversion() {
-        let t = Transform2D(translateX: 10, translateY: 20, scale: 1.5, rotation: 0)
-        let cg = t.cgTransform
-        let back = Transform2D(cg)
-        #expect(abs(back.tx - t.tx) < 0.001)
-        #expect(abs(back.ty - t.ty) < 0.001)
     }
 }
 
@@ -335,16 +323,6 @@ struct CalloutClipTests {
         }
     }
 
-    @Test("Step number increment")
-    func stepNumberIncrement() {
-        let clip = CalloutClip(kind: .stepNumber,
-                               timeRange: CMTimeRange(start: .zero,
-                                                      duration: CMTime(seconds: 2, preferredTimescale: 600)),
-                               stepNumber: 3)
-        let next = clip.withNextStepNumber()
-        #expect(next.stepNumber == 4)
-    }
-
     @Test("Codable round-trip preserves all fields")
     func codableRoundTrip() throws {
         let clip = CalloutClip(kind: .arrow,
@@ -417,7 +395,6 @@ struct ZoomPanBoundsTests {
         #expect(ZoomPanBounds.referenceRenderWidth > 0)
         #expect(ZoomPanBounds.maxScaleVelocity > 0)
         #expect(ZoomPanBounds.maxAcceleration > 0)
-        #expect(ZoomPanBounds.maxScaleAcceleration > 0)
     }
 }
 
@@ -521,12 +498,11 @@ struct ZoomPanPresetGeneratorTests {
 
 @Suite("AutoZoomProposalGenerator")
 struct AutoZoomProposalGeneratorTests {
-    let canvasSize = CGSize(width: 1920, height: 1080)
 
     @Test("Empty event log produces no proposals")
     func emptyLog() {
         let log = ScreencastEventLog(sessionID: UUID(), events: [])
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals.isEmpty)
     }
 
@@ -547,7 +523,7 @@ struct AutoZoomProposalGeneratorTests {
                             kind: .mouseDown, position: CGPoint(x: 0.71, y: 0.61)),
         ]
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals.count == 2)
         #expect(proposals[0].clickCount == 3)
         #expect(proposals[1].clickCount == 2)
@@ -564,8 +540,8 @@ struct AutoZoomProposalGeneratorTests {
                             kind: .mouseDown, position: CGPoint(x: 0.505, y: 0.505)),
         ]
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
-        let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log)
+        let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals1.count == proposals2.count)
         for (p1, p2) in zip(proposals1, proposals2) {
             #expect(p1.targetPoint == p2.targetPoint)
@@ -582,7 +558,7 @@ struct AutoZoomProposalGeneratorTests {
                             kind: .key, keyCode: 36, modifierFlagsRaw: 0x100000),
         ]
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals.isEmpty)
     }
 
@@ -593,7 +569,7 @@ struct AutoZoomProposalGeneratorTests {
                             kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
         ]
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals.isEmpty)
     }
 
@@ -606,7 +582,7 @@ struct AutoZoomProposalGeneratorTests {
                             kind: .mouseDown, position: CGPoint(x: 0.51, y: 0.51)),
         ]
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log, canvasSize: canvasSize)
+        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
         #expect(proposals.count == 1)
         // snap-zoom-on-click pattern: identity → zoom → zoom → identity = 4 keyframes
         #expect(proposals[0].keyframes.count == 4)

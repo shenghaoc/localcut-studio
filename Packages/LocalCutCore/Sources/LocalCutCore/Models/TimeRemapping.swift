@@ -32,10 +32,6 @@ public nonisolated struct TimeRemapSegment: Hashable, Sendable {
     /// Constant speed approximation for this segment.
     public let speed: Float
 
-    public var outputRange: CMTimeRange {
-        CMTimeRange(start: outputOffset, duration: outputDuration)
-    }
-
     public init(sourceRange: CMTimeRange, outputOffset: CMTime,
                 outputDuration: CMTime, speed: Float) {
         self.sourceRange = sourceRange

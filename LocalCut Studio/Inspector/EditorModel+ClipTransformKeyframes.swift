@@ -4,13 +4,9 @@ import LocalCutCore
 // MARK: - Clip transform keyframes (Phase 43)
 
 extension EditorModel {
-    var selectedClipTransformLocalPlayheadTime: CMTime? {
-        selectedClipSourceLocalPlayheadTime
-    }
-
     var selectedClipTransformAtPlayhead: Transform2D {
         guard let clip = selectedClip else { return .identity }
-        guard let localTime = selectedClipTransformLocalPlayheadTime,
+        guard let localTime = selectedClipSourceLocalPlayheadTime,
               clip.transformKeyframes.isAnimated else {
             return clip.transformKeyframes.defaultValue
         }
@@ -19,8 +15,9 @@ extension EditorModel {
 
     var selectedClipTransformKeyframeAtPlayhead: Keyframe<Transform2D>? {
         guard let clip = selectedClip,
-              let localTime = selectedClipTransformLocalPlayheadTime else { return nil }
-        return nearestClipTransformKeyframe(in: clip.transformKeyframes, to: localTime)
+              let localTime = selectedClipSourceLocalPlayheadTime else { return nil }
+        return clip.transformKeyframes.keyframes.nearest(
+            to: localTime, tolerance: keyframeTolerance, at: \.time)
     }
 
     var selectedClipTransformKeyframeCount: Int {
@@ -31,28 +28,24 @@ extension EditorModel {
     /// (same tolerance as `seekToPreviousSelectedClipTransformKeyframe`).
     var hasPreviousSelectedClipTransformKeyframe: Bool {
         guard let clip = selectedClip,
-              let localTime = selectedClipTransformLocalPlayheadTime else { return false }
-        let tolerance = clipTransformKeyframeHitToleranceSeconds
-        return clip.transformKeyframes.keyframes.contains {
-            $0.time.seconds < localTime.seconds - tolerance
-        }
+              let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        return clip.transformKeyframes.keyframes.last(
+            before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     /// Whether a next clip-transform keyframe exists after the playhead
     /// (same tolerance as `seekToNextSelectedClipTransformKeyframe`).
     var hasNextSelectedClipTransformKeyframe: Bool {
         guard let clip = selectedClip,
-              let localTime = selectedClipTransformLocalPlayheadTime else { return false }
-        let tolerance = clipTransformKeyframeHitToleranceSeconds
-        return clip.transformKeyframes.keyframes.contains {
-            $0.time.seconds > localTime.seconds + tolerance
-        }
+              let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        return clip.transformKeyframes.keyframes.first(
+            after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     @MainActor
     func addOrUpdateSelectedClipTransformKeyframe() {
         guard let clipID = selectedClipID,
-              let localTime = selectedClipTransformLocalPlayheadTime,
+              let localTime = selectedClipSourceLocalPlayheadTime,
               let (trackIndex, clipIndex) = selectedClipTrackAndIndex() else {
             statusMessage = "Move the playhead over the selected clip to add a transform keyframe."
             return
@@ -118,29 +111,19 @@ extension EditorModel {
     @MainActor
     func seekToPreviousSelectedClipTransformKeyframe() {
         guard let clip = selectedClip,
-              let localTime = selectedClipTransformLocalPlayheadTime else { return }
-        let tolerance = clipTransformKeyframeHitToleranceSeconds
-        guard let previous = clip.transformKeyframes.keyframes.last(where: {
-            $0.time.seconds < localTime.seconds - tolerance
-        }) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: previous.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
+              let localTime = selectedClipSourceLocalPlayheadTime,
+              let previous = clip.transformKeyframes.keyframes.last(
+                before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: previous.time, in: clip)
     }
 
     @MainActor
     func seekToNextSelectedClipTransformKeyframe() {
         guard let clip = selectedClip,
-              let localTime = selectedClipTransformLocalPlayheadTime else { return }
-        let tolerance = clipTransformKeyframeHitToleranceSeconds
-        guard let next = clip.transformKeyframes.keyframes.first(where: {
-            $0.time.seconds > localTime.seconds + tolerance
-        }) else { return }
-        let outputOffset = clip.outputOffset(forSourceOffset: next.time)
-        seek(toSeconds: effectiveTimelineTime(forAuthored: clip.timelineStart + outputOffset).seconds)
-    }
-
-    private var clipTransformKeyframeHitToleranceSeconds: Double {
-        0.5 / max(1, project.frameRate)
+              let localTime = selectedClipSourceLocalPlayheadTime,
+              let next = clip.transformKeyframes.keyframes.first(
+                after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
+        seek(toSourceOffset: next.time, in: clip)
     }
 
     private func selectedClipTrackAndIndex() -> (trackIndex: Int, clipIndex: Int)? {
@@ -156,27 +139,5 @@ extension EditorModel {
             return nil
         }
         return (trackIndex, clipIndex)
-    }
-
-    private func nearestClipTransformKeyframe(
-        in keyframes: Keyframed<Transform2D>,
-        to time: CMTime
-    ) -> Keyframe<Transform2D>? {
-        Self.nearestTransformKeyframe(in: keyframes, to: time,
-                                      tolerance: clipTransformKeyframeHitToleranceSeconds)
-    }
-
-    /// Shared helper for finding the nearest transform keyframe within a
-    /// tolerance. Used by both clip and callout keyframe navigation.
-    static func nearestTransformKeyframe(
-        in keyframes: Keyframed<Transform2D>,
-        to time: CMTime,
-        tolerance: Double
-    ) -> Keyframe<Transform2D>? {
-        keyframes.keyframes
-            .map { keyframe in (keyframe, abs((keyframe.time - time).seconds)) }
-            .filter { $0.1 <= tolerance }
-            .min { $0.1 < $1.1 }?
-            .0
     }
 }

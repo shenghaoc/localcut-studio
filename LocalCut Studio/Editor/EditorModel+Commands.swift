@@ -356,7 +356,6 @@ extension EditorModel {
             project.mediaItems.map { ($0.id, $0.url.lastPathComponent) },
             uniquingKeysWith: { first, _ in first })
         let options = OtioSerializationOptions(
-            bundleMode: false,
             resolveTargetUrl: { mediaID in
                 mediaNames[mediaID] ?? mediaID.uuidString
             },
