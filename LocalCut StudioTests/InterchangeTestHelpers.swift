@@ -7,37 +7,20 @@ import CoreMedia
 // Access level is `internal` (default) so all files in the test target can use them.
 
 func makeTestDoc(frameRate: Double,
-                 name: String = "Test Project",
                  media: [MediaRef] = [],
-                 videoClips: Int = 0,
-                 audioClips: Int = 0,
-                 clips: [ClipDoc]? = nil,
-                 markers: [TimelineMarker] = [],
+                 clips: [ClipDoc] = [],
                  captionTracks: [CaptionTrackDoc] = []) -> ProjectDocument {
-    let videoTrackClips = clips ?? (0..<videoClips).map { i in
-        testClipDoc(mediaID: media.first?.id ?? UUID(),
-                    timelineStart: CMTime(value: Int64(i * 24), timescale: 24),
-                    durationFrames: 24, rate: 24)
-    }
-    let audioTrackClips = (0..<audioClips).map { i in
-        testClipDoc(mediaID: media.first?.id ?? UUID(),
-                    timelineStart: CMTime(value: Int64(i * 24), timescale: 24),
-                    durationFrames: 24, rate: 24)
-    }
-    return ProjectDocument(
-        name: name,
+    ProjectDocument(
+        name: "Test Project",
         renderWidth: 1920,
         renderHeight: 1080,
         frameRate: frameRate,
         media: media,
-        videoTracks: videoTrackClips.isEmpty ? [] : [
-            TrackDoc(name: "V1", kind: .video, isMuted: false, clips: videoTrackClips),
+        videoTracks: clips.isEmpty ? [] : [
+            TrackDoc(name: "V1", kind: .video, isMuted: false, clips: clips),
         ],
-        audioTracks: audioTrackClips.isEmpty ? [] : [
-            TrackDoc(name: "A1", kind: .audio, isMuted: false, clips: audioTrackClips),
-        ],
-        captionTracks: captionTracks,
-        markers: markers)
+        audioTracks: [],
+        captionTracks: captionTracks)
 }
 
 func testMediaRef(id: UUID = UUID(),

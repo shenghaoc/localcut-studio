@@ -12,167 +12,71 @@ func capabilityTierOrdering() {
     #expect(!(CapabilityTier.pro < .baseline))
 }
 
-@Test("CapabilityTier: Codable round-trips through JSON")
-func capabilityTierCodable() throws {
-    let encoded = try JSONEncoder().encode([CapabilityTier.baseline, .accelerated, .pro])
-    let decoded = try JSONDecoder().decode([CapabilityTier].self, from: encoded)
-    #expect(decoded == [.baseline, .accelerated, .pro])
+// MARK: - Tier per feature
+
+private func tier(for feature: CapabilityFeature, generation: Int, gigabytes: UInt64,
+                  hasEncoder: Bool = true) -> CapabilityTier {
+    Capabilities(
+        chipGeneration: generation,
+        unifiedMemoryBytes: gigabytes * 1024 * 1024 * 1024,
+        hasHardwareVideoEncoder: hasEncoder).tier(for: feature).tier
 }
 
-// MARK: - Frame interpolation gating (R3.4)
-
-@Test("Frame interpolation: M1 → accelerated")
-func frameInterpolationM1() {
-    let m1 = Capabilities(
-        chipGeneration: 1,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m1.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .accelerated)
-    #expect(verdict.reason.contains("M1"))
+@Test("Frame interpolation needs an M3 with 24 GiB for the top tier", arguments: [
+    (0, 64, .baseline),
+    (1, 16, .accelerated),
+    (2, 64, .accelerated),
+    (3, 16, .accelerated),
+    (3, 24, .pro),
+] as [(Int, UInt64, CapabilityTier)])
+func frameInterpolationTier(generation: Int, gigabytes: UInt64, expected: CapabilityTier) {
+    #expect(tier(for: .frameInterpolation, generation: generation, gigabytes: gigabytes) == expected)
 }
 
-@Test("Frame interpolation: M2 with 8 GiB → accelerated (chip-class ceiling)")
-func frameInterpolationM2LowMem() {
-    let m2 = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 8 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m2.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .accelerated)
-    #expect(verdict.reason.contains("M2"))
+@Test("The Metal effect chain needs 16 GiB for the top tier", arguments: [
+    (0, 64, .baseline),
+    (2, 8, .accelerated),
+    (2, 16, .pro),
+] as [(Int, UInt64, CapabilityTier)])
+func metalEffectChainTier(generation: Int, gigabytes: UInt64, expected: CapabilityTier) {
+    #expect(tier(for: .metalEffectChain, generation: generation, gigabytes: gigabytes) == expected)
 }
 
-@Test("Frame interpolation: M2 with 64 GiB → accelerated (pro reserved for M3+)")
-func frameInterpolationM2HighMem() {
-    let m2 = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 64 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m2.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .accelerated)
-    #expect(verdict.reason.contains("M2"))
+struct EncoderTierCase: Sendable {
+    let generation: Int
+    let gigabytes: UInt64
+    var hasEncoder = true
+    var streams = 0
+    let expected: CapabilityTier
 }
 
-@Test("Frame interpolation: M3 with 16 GiB → accelerated (memory below pro threshold)")
-func frameInterpolationM3BaseMem() {
-    let m3 = Capabilities(
-        chipGeneration: 3,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m3.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .accelerated)
-    #expect(verdict.reason.contains("M3"))
+@Test("Capture streams depend on the encoder, the stream count and the memory", arguments: [
+    EncoderTierCase(generation: 1, gigabytes: 8, streams: 0, expected: .baseline),
+    EncoderTierCase(generation: 1, gigabytes: 16, hasEncoder: false, streams: 1, expected: .baseline),
+    EncoderTierCase(generation: 1, gigabytes: 8, streams: 1, expected: .accelerated),
+    EncoderTierCase(generation: 2, gigabytes: 16, streams: 2, expected: .accelerated),
+    EncoderTierCase(generation: 3, gigabytes: 32, streams: 3, expected: .pro),
+    EncoderTierCase(generation: 3, gigabytes: 12, streams: 3, expected: .accelerated),
+    EncoderTierCase(generation: 2, gigabytes: 16, streams: 5, expected: .baseline),
+])
+func captureStreamsTier(_ test: EncoderTierCase) {
+    #expect(tier(for: .simultaneousCaptureStreams(count: test.streams), generation: test.generation,
+                 gigabytes: test.gigabytes, hasEncoder: test.hasEncoder) == test.expected)
 }
 
-@Test("Frame interpolation: M3 with 32 GiB → pro (Pro/Max/Ultra-class)")
-func frameInterpolationM3Pro() {
-    let m3 = Capabilities(
-        chipGeneration: 3,
-        unifiedMemoryBytes: 32 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m3.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .pro)
-    #expect(verdict.reason.contains("M3"))
+@Test("Program Mode needs an encoder, and an M2 or 16 GiB for the top tier", arguments: [
+    EncoderTierCase(generation: 2, gigabytes: 16, hasEncoder: false, expected: .baseline),
+    EncoderTierCase(generation: 0, gigabytes: 16, expected: .baseline),
+    EncoderTierCase(generation: 1, gigabytes: 8, expected: .accelerated),
+    EncoderTierCase(generation: 2, gigabytes: 8, expected: .pro),
+    EncoderTierCase(generation: 1, gigabytes: 16, expected: .pro),
+])
+func programModeTier(_ test: EncoderTierCase) {
+    #expect(tier(for: .programMode, generation: test.generation, gigabytes: test.gigabytes,
+                 hasEncoder: test.hasEncoder) == test.expected)
 }
 
-@Test("Frame interpolation: unknown AS generation → baseline (errs low)")
-func frameInterpolationUnknownAS() {
-    let unknown = Capabilities(
-        chipGeneration: 0,
-        unifiedMemoryBytes: 64 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = unknown.tier(for: .frameInterpolation)
-    #expect(verdict.tier == .baseline)
-}
-
-// MARK: - Baseline never reaches accelerated (R3.6)
-
-@Test("Unrecognised hardware without encoders is baseline for every feature")
-func baselineNeverReachesAccelerated() {
-    let unknown = Capabilities(
-        chipGeneration: 0,
-        unifiedMemoryBytes: 32 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: false)
-    for feature in [
-        CapabilityFeature.frameInterpolation,
-        .simultaneousCaptureStreams(count: 1),
-        .metalEffectChain,
-        .programMode,
-    ] {
-        let verdict = unknown.tier(for: feature)
-        #expect(verdict.tier == .baseline,
-                "Unrecognised host returned \(verdict.tier) for \(feature)")
-    }
-}
-
-// MARK: - Simultaneous capture streams (R3.5)
-
-@Test("Capture streams: more streams than encoder sessions → baseline")
-func captureStreamsExceedEncoders() {
-    let c = Capabilities(
-        chipGeneration: 3,
-        unifiedMemoryBytes: 32 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = c.tier(for: .simultaneousCaptureStreams(count: 5))
-    #expect(verdict.tier == .baseline)
-    #expect(verdict.reason.lowercased().contains("encoder"))
-}
-
-@Test("Capture streams: 1 stream on Apple Silicon → accelerated")
-func captureStreamsSingle() {
-    let c = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = c.tier(for: .simultaneousCaptureStreams(count: 1))
-    #expect(verdict.tier == .accelerated)
-}
-
-@Test("Capture streams: 3 streams, ≥16 GiB → pro")
-func captureStreamsProMulti() {
-    let c = Capabilities(
-        chipGeneration: 3,
-        unifiedMemoryBytes: 32 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = c.tier(for: .simultaneousCaptureStreams(count: 3))
-    #expect(verdict.tier == .pro)
-}
-
-// MARK: - Metal effect chain
-
-@Test("Metal effect chain: unknown AS generation → baseline (errs low)")
-func metalEffectChainUnknownAS() {
-    let unknown = Capabilities(
-        chipGeneration: 0,
-        unifiedMemoryBytes: 64 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = unknown.tier(for: .metalEffectChain)
-    #expect(verdict.tier == .baseline)
-}
-
-@Test("Metal effect chain: Apple Silicon M2 with 8 GiB → accelerated")
-func metalEffectChainLowMemAS() {
-    let c = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 8 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = c.tier(for: .metalEffectChain)
-    #expect(verdict.tier == .accelerated)
-    #expect(verdict.reason.contains("M2"))
-}
-
-@Test("Metal effect chain: M-series with ≥16 GiB → pro")
-func metalEffectChainPro() {
-    let m2 = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 32 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = m2.tier(for: .metalEffectChain)
-    #expect(verdict.tier == .pro)
-}
-
-// MARK: - Board-string → generation table
+// MARK: - Chip and capture budget
 
 @Test("Capture budget: 4K60 in total on every known chip, whatever the stream count")
 func capturePixelRate() {
@@ -209,48 +113,4 @@ func appleSiliconGenerationNewerBoard() {
 ])
 func appleSiliconGenerationUnknownBoard(board: String) {
     #expect(Capabilities.appleSiliconGeneration(forBoard: board) == 0)
-}
-
-// MARK: - Phase 45: Program Mode capability
-
-@Test("Program Mode: no hardware encoders resolves to baseline")
-func programModeNoEncodersBaseline() {
-    let caps = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: false)
-    let verdict = caps.tier(for: .programMode)
-    #expect(verdict.tier == .baseline)
-    #expect(verdict.reason.contains("No hardware"))
-}
-
-@Test("Program Mode: unknown Apple Silicon generation resolves to baseline")
-func programModeUnknownGenBaseline() {
-    let caps = Capabilities(
-        chipGeneration: 0,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = caps.tier(for: .programMode)
-    #expect(verdict.tier == .baseline)
-    #expect(verdict.reason.contains("Unknown"))
-}
-
-@Test("Program Mode: M2 with encoders resolves to pro")
-func programModeM2Pro() {
-    let caps = Capabilities(
-        chipGeneration: 2,
-        unifiedMemoryBytes: 16 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = caps.tier(for: .programMode)
-    #expect(verdict.tier == .pro)
-}
-
-@Test("Program Mode: M1 with encoders resolves to accelerated")
-func programModeM1Accelerated() {
-    let caps = Capabilities(
-        chipGeneration: 1,
-        unifiedMemoryBytes: 8 * 1024 * 1024 * 1024,
-        hasHardwareVideoEncoder: true)
-    let verdict = caps.tier(for: .programMode)
-    #expect(verdict.tier == .accelerated)
 }

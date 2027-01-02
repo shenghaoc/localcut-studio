@@ -4,7 +4,7 @@ import Testing
 /// Editor readiness for App Intents. The GUI has one process-wide editor model;
 /// this suite only covers window readiness and generation stability.
 @MainActor
-@Suite("Editor window readiness", .serialized)
+@Suite("Editor window readiness")
 struct ActiveEditorRegistryTests {
     @Test func markReadyExposesTheEditor() {
         let model = EditorModel()
@@ -53,19 +53,12 @@ struct ActiveEditorRegistryTests {
         #expect(registry.readyEditor() === model)
     }
 
-    @Test func cancellationBeforeWaiterRegistrationDoesNotBlockLaterWaits() async {
+    @Test func aWaitCancelledBeforeItRegistersThrows() async {
         let registry = ActiveEditorRegistry()
         let cancelledWait = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             _ = try await registry.waitUntilReady(timeout: .seconds(1))
         }
-
-        do {
-            _ = try await cancelledWait.value
-            Issue.record("Expected the already-cancelled readiness wait to throw.")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Expected CancellationError, got \(error)")
-        }
+        await #expect(throws: CancellationError.self) { try await cancelledWait.value }
     }
 }

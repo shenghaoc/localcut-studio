@@ -9,36 +9,15 @@ import Testing
 
 @Suite("EditorWindowPlacement")
 struct EditorWindowPlacementTests {
-    @Test("Uses the preferred editor size on a roomy display")
-    func usesPreferredSize() {
-        let size = EditorWindowPlacement.fittedSize(
-            idealSize: .zero,
-            visibleRect: CGRect(x: 0, y: 0, width: 2200, height: 1400))
-        #expect(size == EditorWindowPlacement.preferredSize)
-    }
-
-    @Test("Honours a larger ideal size when it fits")
-    func honoursLargerIdealSize() {
-        let size = EditorWindowPlacement.fittedSize(
-            idealSize: CGSize(width: 1500, height: 920),
-            visibleRect: CGRect(x: 0, y: 0, width: 2000, height: 1200))
-        #expect(size == CGSize(width: 1500, height: 920))
-    }
-
-    @Test("Uses the editor minimum when a constrained display leaves only that size")
-    func clampsToVisibleDisplay() {
-        let size = EditorWindowPlacement.fittedSize(
-            idealSize: CGSize(width: 1800, height: 1200),
-            visibleRect: CGRect(x: 0, y: 0, width: 1000, height: 700))
-        #expect(size == EditorWindowPlacement.minimumContentSize)
-    }
-
-    @Test("Never requests less than the editor minimum on a tiny display")
-    func respectsEditorMinimumOnTinyDisplays() {
-        let size = EditorWindowPlacement.fittedSize(
-            idealSize: .zero,
-            visibleRect: CGRect(x: 0, y: 0, width: 20, height: 10))
-        #expect(size == EditorWindowPlacement.minimumContentSize)
+    @Test("A new window keeps its ideal size within the display and the editor's minimum", arguments: [
+        (CGSize.zero, CGSize(width: 2200, height: 1400), CGSize(width: 1360, height: 860)),
+        (CGSize(width: 1500, height: 920), CGSize(width: 2000, height: 1200), CGSize(width: 1500, height: 920)),
+        (CGSize(width: 1800, height: 1200), CGSize(width: 1200, height: 800), CGSize(width: 1120, height: 720)),
+        (.zero, CGSize(width: 20, height: 10), CGSize(width: 920, height: 620)),
+    ])
+    func fittedSize(ideal: CGSize, display: CGSize, expected: CGSize) {
+        #expect(EditorWindowPlacement.fittedSize(
+            idealSize: ideal, visibleRect: CGRect(origin: .zero, size: display)) == expected)
     }
 }
 

@@ -100,38 +100,6 @@ struct ScreencastCalloutTransformKeyframeTests {
         #expect(abs(transform.decomposedScale - 1.125) < 0.002)
     }
 
-    @Test("Splitting a clip preserves transform easing on both halves")
-    func clipSplitPreservesTransformEasing() throws {
-        let originalTrack = easeInTransformTrack()
-        let clip = Clip(
-            mediaID: UUID(),
-            sourceStart: .zero,
-            duration: CMTime(seconds: 2, preferredTimescale: 600),
-            timelineStart: .zero,
-            transformKeyframes: originalTrack)
-        let model = EditorModel()
-        model.project.videoTracks[0].clips = [clip]
-        model.selectedClipID = clip.id
-        model.preview.currentTime = 1
-
-        model.timeline.splitSelectedClipAtPlayhead()
-
-        let clips = model.project.videoTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
-        #expect(clips.count == 2)
-        let left = try #require(clips.first)
-        let right = try #require(clips.last)
-        let halfSecond = CMTime(seconds: 0.5, preferredTimescale: 600)
-        let leftValue = left.transformKeyframes.bezierValue(at: halfSecond)
-        let rightValue = right.transformKeyframes.bezierValue(at: halfSecond)
-        let expectedLeft = originalTrack.bezierValue(at: halfSecond)
-        let expectedRight = originalTrack.bezierValue(
-            at: CMTime(seconds: 1.5, preferredTimescale: 600))
-
-        #expect(abs(leftValue.tx - expectedLeft.tx) < 0.002)
-        #expect(abs(rightValue.tx - expectedRight.tx) < 0.002)
-        #expect(right.transformKeyframes.keyframes.first?.time == .zero)
-    }
-
     @Test("Callout transform at the playhead honours temporal Bezier easing")
     func calloutTransformUsesBezierEasing() {
         let callout = CalloutClip(

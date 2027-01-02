@@ -1,21 +1,19 @@
 import Testing
 import AVFoundation
 import CoreMedia
-import CoreImage
 import CoreVideo
 import LocalCutCore
 @testable import LocalCut_Studio
 
 // MARK: - Video Fixture
 
-/// Writes a short `.mov`, by default solid-colour H.264, to a temp file and returns its URL.
+/// Writes a short `.mov`, by default mid-grey H.264, to a temp file and returns its URL.
 ///
 /// - Parameters:
 ///   - seconds: Duration of the generated clip.
 ///   - fps: Frames per second (default 30).
 ///   - size: Frame dimensions (default 64x64). Odd dimensions are rounded down
 ///     to the nearest even number because H.264 rejects odd widths/heights.
-///   - color: Byte value used to fill every pixel (mid-grey `0x80` by default).
 ///   - codec: Video codec. The ProRes codecs keep `draw`'s colours exact.
 ///   - directory: Directory to write into (defaults to the system temp directory).
 ///   - draw: Draws every frame, in place of the solid colour.
@@ -23,7 +21,6 @@ func makeVideoFixture(
     seconds: Double,
     fps: Int32 = 30,
     size: CGSize = CGSize(width: 64, height: 64),
-    color: UInt8 = 0x80,
     codec: AVVideoCodecType = .h264,
     in directory: URL = FileManager.default.temporaryDirectory,
     draw: ((CGContext, CGSize) -> Void)? = nil
@@ -66,7 +63,7 @@ func makeVideoFixture(
             defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
             let base = try #require(CVPixelBufferGetBaseAddress(buffer))
             let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-            memset(base, Int32(color), bytesPerRow * CVPixelBufferGetHeight(buffer))
+            memset(base, 0x80, bytesPerRow * CVPixelBufferGetHeight(buffer))
             guard let draw else { return }
             let context = try #require(CGContext(
                 data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
@@ -82,60 +79,6 @@ func makeVideoFixture(
     try #require(writer.status == .completed)
     success = true
     return url
-}
-
-// MARK: - Pixel Buffer
-
-/// Creates a `CVPixelBuffer` filled with a solid RGB colour (32ARGB format).
-///
-/// - Parameters:
-///   - width: Buffer width in pixels.
-///   - height: Buffer height in pixels.
-///   - r, g, b: Channel values (0-255). The alpha channel is always 255.
-func makePixelBuffer(
-    width: Int,
-    height: Int,
-    r: UInt8 = 0x80,
-    g: UInt8 = 0x80,
-    b: UInt8 = 0x80
-) throws -> CVPixelBuffer {
-    var pixelBuffer: CVPixelBuffer?
-    let status = CVPixelBufferCreate(
-        kCFAllocatorDefault,
-        width,
-        height,
-        kCVPixelFormatType_32ARGB,
-        nil,
-        &pixelBuffer
-    )
-    guard status == kCVReturnSuccess, let buffer = pixelBuffer else {
-        throw NSError(domain: "TestFixtures", code: Int(status),
-                      userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferCreate failed (\(status))"])
-    }
-
-    let lockStatus = CVPixelBufferLockBaseAddress(buffer, [])
-    guard lockStatus == kCVReturnSuccess else {
-        throw NSError(domain: "TestFixtures", code: Int(lockStatus),
-                      userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferLockBaseAddress failed (\(lockStatus))"])
-    }
-    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-
-    guard let baseAddress = CVPixelBufferGetBaseAddress(buffer) else {
-        throw NSError(domain: "TestFixtures", code: -1,
-                      userInfo: [NSLocalizedDescriptionKey: "CVPixelBufferGetBaseAddress returned nil"])
-    }
-    let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-
-    // Fill the buffer with a solid 32-bit ARGB pattern using typed pointer
-    // initialization — one call per row instead of width * copyMemory calls.
-    // Alpha is always 0xFF for opaque test fixtures.
-    let argb = UInt32(0xFF000000) | (UInt32(r) << 16) | (UInt32(g) << 8) | UInt32(b)
-    let typedBase = baseAddress.assumingMemoryBound(to: UInt32.self)
-    for row in 0..<height {
-        let rowStart = typedBase.advanced(by: row * (bytesPerRow / MemoryLayout<UInt32>.stride))
-        rowStart.initialize(repeating: argb, count: width)
-    }
-    return buffer
 }
 
 // MARK: - Loaded Media
@@ -171,19 +114,17 @@ func loadedMedia(from url: URL) async throws -> MediaItem {
 ///
 /// - Parameters:
 ///   - seconds: Duration of the generated clip.
-///   - fps: Video frames per second (default 30).
 ///   - size: Video frame dimensions (default 64x64).
 ///   - directory: Directory to write into (defaults to the system temp directory).
 /// - Returns: URL of the merged `.mov` file.
 func makeAVFixture(
     seconds: Double,
-    fps: Int32 = 30,
     size: CGSize = CGSize(width: 64, height: 64),
     in directory: URL = FileManager.default.temporaryDirectory
 ) async throws -> URL {
     // Register each cleanup immediately after creation so a later fixture
     // failure cannot strand the first file in the temporary directory.
-    let videoURL = try await makeVideoFixture(seconds: seconds, fps: fps, size: size, in: directory)
+    let videoURL = try await makeVideoFixture(seconds: seconds, size: size, in: directory)
     defer { try? FileManager.default.removeItem(at: videoURL) }
     let audioURL = try makeAudioFixture(seconds: seconds, in: directory)
     defer { try? FileManager.default.removeItem(at: audioURL) }
@@ -233,11 +174,9 @@ func makeAVFixture(
 ///
 /// - Parameters:
 ///   - seconds: Duration of the generated audio.
-///   - sampleRate: Sample rate in Hz (default 48 000).
 ///   - directory: Directory to write into (defaults to the system temp directory).
 func makeAudioFixture(
     seconds: Double,
-    sampleRate: Double = 48_000,
     in directory: URL = FileManager.default.temporaryDirectory
 ) throws -> URL {
     let url = directory.appendingPathComponent("audio-fixture-\(UUID().uuidString).caf")
@@ -245,15 +184,8 @@ func makeAudioFixture(
     var success = false
     defer { if !success { try? FileManager.default.removeItem(at: url) } }
 
-    guard let format = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: sampleRate,
-        channels: 1,
-        interleaved: false
-    ) else {
-        throw NSError(domain: "TestFixtures", code: -1,
-                      userInfo: [NSLocalizedDescriptionKey: "AVAudioFormat creation failed for \(sampleRate) Hz"])
-    }
+    let sampleRate = 48_000.0
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
     let file = try AVAudioFile(
         forWriting: url,
         settings: format.settings,
@@ -261,10 +193,7 @@ func makeAudioFixture(
         interleaved: format.isInterleaved
     )
     let frameCount = AVAudioFrameCount(sampleRate * seconds)
-    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
-        throw NSError(domain: "TestFixtures", code: -2,
-                      userInfo: [NSLocalizedDescriptionKey: "AVAudioPCMBuffer creation failed for \(frameCount) frames"])
-    }
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount))
     buffer.frameLength = frameCount
     // Default-allocated channelData is zero — true silence.
     try file.write(from: buffer)
@@ -280,4 +209,37 @@ func withTemporaryDirectory(_ body: (URL) async throws -> Void) async throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     try await body(directory)
+}
+
+// MARK: - Pixels
+
+/// An empty 64 × 64 frame.
+nonisolated func makeTestBuffer() throws -> CVReadOnlyPixelBuffer {
+    var attributes = CVPixelBufferCreationAttributes(
+        pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+        size: CVImageSize(width: 64, height: 64))
+    attributes.backing = .ioSurface
+    return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
+}
+
+/// The mean brightness (0 to 255) of the exact frame at `time`.
+nonisolated func sampledLuma(asset: AVAsset,
+                             videoComposition: AVVideoComposition?,
+                             at time: CMTime) async throws -> Double {
+    // `image(at:)` is concurrent; nothing else uses the generator.
+    nonisolated(unsafe) let generator = AVAssetImageGenerator(asset: asset)
+    generator.videoComposition = videoComposition
+    generator.appliesPreferredTrackTransform = true
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = .zero
+    let image = try await generator.image(at: time).image
+
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = try #require(CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.interpolationQuality = .none
+    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return 0.2126 * Double(pixel[0]) + 0.7152 * Double(pixel[1]) + 0.0722 * Double(pixel[2])
 }

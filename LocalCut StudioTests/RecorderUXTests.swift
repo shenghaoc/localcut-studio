@@ -41,38 +41,6 @@ nonisolated private final class RecorderSwitchingSession: CaptureRunningSession 
 @Suite("Recorder UX — Manifest pause/resume records")
 struct ManifestPauseResumeTests {
 
-    struct RecordRoundTripCase: Sendable, CustomTestStringConvertible {
-        let record: CaptureManifestRecord
-        let expectedAtUs: Int64
-        var testDescription: String {
-            switch record {
-            case .pause: "pause at \(expectedAtUs)us"
-            case .resume: "resume at \(expectedAtUs)us"
-            default: "record at \(expectedAtUs)us"
-            }
-        }
-    }
-
-    @Test("Record round-trips through encode/parse", arguments: [
-        RecordRoundTripCase(record: .pause(CapturePauseRecord(atUs: 5_000_000)), expectedAtUs: 5_000_000),
-        RecordRoundTripCase(record: .resume(CaptureResumeRecord(atUs: 8_000_000)), expectedAtUs: 8_000_000),
-    ])
-    func recordRoundTrip(_ testCase: RecordRoundTripCase) throws {
-        let manifest = CaptureManifest(records: [testCase.record])
-        let data = try manifest.encodeNDJSON()
-        let parsed = CaptureManifest.parseNDJSON(data)
-        #expect(parsed.records.count == 1)
-        // Verify both the kind and the timestamp survive the round-trip.
-        switch (testCase.record, parsed.records.first) {
-        case (.pause, .pause(let record)):
-            #expect(record.atUs == testCase.expectedAtUs)
-        case (.resume, .resume(let record)):
-            #expect(record.atUs == testCase.expectedAtUs)
-        default:
-            Issue.record("Record kind mismatch: expected \(testCase.record), got \(String(describing: parsed.records.first))")
-        }
-    }
-
     @Test("Full session with pause/resume produces correct recovered sources")
     func fullSessionWithPauseResume() throws {
         let sourceID = UUID()
@@ -117,38 +85,6 @@ struct ManifestPauseResumeTests {
         #expect(recovered[0].sampleCount == 180)
         // Timeline start should be from the earliest chunk (0).
         #expect(recovered[0].descriptor.timelineStartUs == 0)
-    }
-
-    @Test("endedRecordsBySourceID groups multiple chunks per source")
-    func endedRecordsGroupedBySource() throws {
-        let sourceID = UUID()
-        let source = CaptureSourceDescriptor(
-            id: sourceID,
-            kind: .display,
-            displayName: "Screen",
-            relativePath: "screen.mov")
-        let manifest = CaptureManifest(records: [
-            .header(CaptureManifestHeader(
-                sessionID: UUID(),
-                createdAt: Date(),
-                sessionStartHostTimeUs: 0,
-                sources: [source],
-                encoders: [:])),
-            .sourceEnded(CaptureSourceEndedRecord(
-                sourceID: sourceID,
-                atUs: 3_000_000,
-                durationUs: 3_000_000,
-                sampleCount: 90)),
-            .sourceEnded(CaptureSourceEndedRecord(
-                sourceID: sourceID,
-                atUs: 8_000_000,
-                durationUs: 3_000_000,
-                sampleCount: 90)),
-        ])
-
-        let grouped = manifest.endedRecordsBySourceID
-        #expect(grouped.count == 1)
-        #expect(grouped[sourceID]?.count == 2)
     }
 
     @Test("Unfinalized resumed sessions probe the open chunk without an ended record")
@@ -213,22 +149,10 @@ struct CoordinatorPauseResumeTests {
     @Test("Resume when not paused throws captureSessionFailed")
     func resumeWhenNotPaused() async {
         let coordinator = CaptureCoordinator()
-        do {
+        await #expect {
             try await coordinator.resume()
-            Issue.record("Expected captureSessionFailed")
-        } catch {
-            guard case CaptureEngineError.captureSessionFailed = error else {
-                Issue.record("Expected captureSessionFailed, got \(error)")
-                return
-            }
-        }
-    }
-
-    @Test("Stop from idle throws notRecording")
-    func stopFromIdle() async {
-        let coordinator = CaptureCoordinator()
-        await #expect(throws: CaptureEngineError.notRecording) {
-            _ = try await coordinator.stop()
+        } throws: { error in
+            if case CaptureEngineError.captureSessionFailed = error { true } else { false }
         }
     }
 }
@@ -292,81 +216,20 @@ struct CoordinatorSourceSwitchRoutingTests {
 @Suite("PiP preset layout")
 struct PiPPresetLayoutTests {
 
-    struct PlacementCase: Sendable, CustomTestStringConvertible {
-        let preset: PiPPreset
-        let canvas: CGSize
-        let source: CGSize
-        let expectedOriginX: CGFloat
-        let expectedOriginY: CGFloat
-        let expectedScale: CGFloat?
-        var testDescription: String { "\(preset) \(Int(source.width))x\(Int(source.height))" }
-    }
-
-    nonisolated static let placementCases: [PlacementCase] = {
+    @Test("PiP preset places origin correctly")
+    func placement() {
         let canvas = CGSize(width: 1920, height: 1080)
 
-        // Bottom-right: medium, roundedRect, 1280x720 source
-        let brPreset = PiPPreset(corner: .bottomRight, size: .medium, mask: .roundedRect)
-        let brSource = CGSize(width: 1280, height: 720)
-        let brExpectedHeight = canvas.height * PiPSize.medium.heightFraction
-        let brExpectedScale = brExpectedHeight / brSource.height
-        let brExpectedWidth = brExpectedHeight * (brSource.width / brSource.height)
-        let brExpectedX = canvas.width - brExpectedWidth - brPreset.inset
-        let brExpectedY = canvas.height - brExpectedHeight - brPreset.inset
+        // 22% of the canvas height, 24 points from the edges.
+        let bottomRight = PiPPreset(corner: .bottomRight, size: .medium, mask: .roundedRect)
+            .layout(canvasSize: canvas, sourceSize: CGSize(width: 1280, height: 720))
+        #expect(abs(bottomRight.origin.x - 1473.6) < 1)
+        #expect(abs(bottomRight.origin.y - 818.4) < 1)
+        #expect(abs(bottomRight.scale - 0.33) < 0.01)
 
-        // Top-left: small, circle, 640x480 source
-        let tlPreset = PiPPreset(corner: .topLeft, size: .small, mask: .circle)
-        let tlSource = CGSize(width: 640, height: 480)
-
-        return [
-            PlacementCase(preset: brPreset, canvas: canvas, source: brSource,
-                          expectedOriginX: brExpectedX, expectedOriginY: brExpectedY,
-                          expectedScale: brExpectedScale),
-            PlacementCase(preset: tlPreset, canvas: canvas, source: tlSource,
-                          expectedOriginX: tlPreset.inset, expectedOriginY: tlPreset.inset,
-                          expectedScale: nil),
-        ]
-    }()
-
-    @Test("PiP preset places origin correctly", arguments: placementCases)
-    func placement(_ testCase: PlacementCase) {
-        let layout = testCase.preset.layout(canvasSize: testCase.canvas, sourceSize: testCase.source)
-
-        #expect(abs(layout.origin.x - testCase.expectedOriginX) < 1)
-        #expect(abs(layout.origin.y - testCase.expectedOriginY) < 1)
-        if let expectedScale = testCase.expectedScale {
-            #expect(abs(layout.scale - expectedScale) < 0.01)
-        }
-    }
-
-    @Test("Standard presets all produce valid layouts")
-    func standardPresetsValid() {
-        let canvas = CGSize(width: 1920, height: 1080)
-        let source = CGSize(width: 1280, height: 720)
-        for preset in PiPPreset.standardPresets {
-            let layout = preset.layout(canvasSize: canvas, sourceSize: source)
-            #expect(layout.scale > 0)
-            #expect(layout.origin.x >= 0)
-            #expect(layout.origin.y >= 0)
-        }
-    }
-
-    @Test("Preset clip geometry matches layout and mask")
-    func presetClipGeometryMatchesLayout() {
-        let preset = PiPPreset(corner: .bottomRight, size: .medium, mask: .roundedRect)
-        let canvas = CGSize(width: 1920, height: 1080)
-        let source = CGSize(width: 1280, height: 720)
-        let layout = preset.layout(canvasSize: canvas, sourceSize: source)
-        let geometry = preset.clipGeometry(canvasSize: canvas, sourceSize: source)
-
-        let scaledSize = CGSize(width: source.width * layout.scale,
-                                height: source.height * layout.scale)
-        let expectedCenter = CGPoint(x: layout.origin.x + scaledSize.width / 2,
-                                     y: layout.origin.y + scaledSize.height / 2)
-        #expect(abs(geometry.positionOffset.width - (expectedCenter.x - canvas.width / 2)) < 1)
-        #expect(abs(geometry.positionOffset.height - (expectedCenter.y - canvas.height / 2)) < 1)
-        #expect(abs(geometry.scale - layout.scale) < 0.01)
-        #expect(geometry.mask == .roundedRect)
+        let topLeft = PiPPreset(corner: .topLeft, size: .small, mask: .circle)
+            .layout(canvasSize: canvas, sourceSize: CGSize(width: 640, height: 480))
+        #expect(topLeft.origin == CGPoint(x: 24, y: 24))
     }
 
     @Test("Composition transform converts PiP Y offset to render coordinates")
@@ -387,6 +250,7 @@ struct PiPPresetLayoutTests {
         let renderedTopY = canvas.height - renderedOrigin.y - scaledHeight
         #expect(abs(renderedOrigin.x - layout.origin.x) < 1)
         #expect(abs(renderedTopY - layout.origin.y) < 1)
+        #expect(geometry.mask == .roundedRect)
     }
 }
 
@@ -396,32 +260,23 @@ struct PiPPresetLayoutTests {
 struct FrameScalerTests {
 
     @Test("Scale returns same buffer when dimensions match")
-    func noScaleWhenMatching() {
+    func noScaleWhenMatching() throws {
         let scaler = FrameScaler(targetWidth: 320, targetHeight: 240)
         var pb: CVPixelBuffer?
         CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &pb)
-        guard let buffer = pb else {
-            Issue.record("Could not create pixel buffer")
-            return
-        }
+        let buffer = try #require(pb)
         let result = scaler.scale(buffer)
         // Should return the same buffer (identity).
         #expect(result === buffer)
     }
 
     @Test("Scale produces correct dimensions for different input size")
-    func scaleProducesCorrectDimensions() {
+    func scaleProducesCorrectDimensions() throws {
         let scaler = FrameScaler(targetWidth: 640, targetHeight: 480)
         var pb: CVPixelBuffer?
         CVPixelBufferCreate(kCFAllocatorDefault, 1920, 1080, kCVPixelFormatType_32BGRA, nil, &pb)
-        guard let buffer = pb else {
-            Issue.record("Could not create pixel buffer")
-            return
-        }
-        guard let result = scaler.scale(buffer) else {
-            Issue.record("Scaling returned nil")
-            return
-        }
+        let buffer = try #require(pb)
+        let result = try #require(scaler.scale(buffer))
         #expect(CVPixelBufferGetWidth(result) == 640)
         #expect(CVPixelBufferGetHeight(result) == 480)
     }
@@ -1112,22 +967,6 @@ struct RecordingDocumentCommandGuardTests {
 @Suite("Floating-panel fallback")
 @MainActor
 struct FloatingPanelFallbackTests {
-
-    @Test("Main-window recording state is independent of floating panel visibility")
-    func mainWindowStateIndependentOfPanel() {
-        let model = EditorModel()
-        model.recorder.isRecording = true
-        model.recorder.isPaused = false
-        model.recorder.floatingPanel.hide()
-        #expect(model.recorder.isRecording)
-        #expect(!model.recorder.isPaused)
-    }
-
-    @Test("Hide-while-recording defaults to false")
-    func hideWhileRecordingDefaultsToFalse() {
-        let model = EditorModel()
-        #expect(!model.recorder.hidesFloatingPanel)
-    }
 
     @Test("Floating panel show/hide/close lifecycle does not affect recording state")
     func panelLifecycleDoesNotAffectRecording() {

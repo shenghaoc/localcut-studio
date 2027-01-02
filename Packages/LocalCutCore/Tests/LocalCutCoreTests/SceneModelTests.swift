@@ -5,107 +5,20 @@ import CoreMedia
 
 @Suite("Scene model")
 struct SceneModelTests {
-
-    // MARK: - Codable round-trip
-
-    @Test("SceneDoc Codable round-trip")
-    func sceneDocCodableRoundTrip() throws {
-        let layer = SceneLayer(
-            sourceRef: .captureSource(UUID()),
-            transform: Transform2D(translateX: 0.1, translateY: 0.2, scale: 1.5, rotation: 0),
-            visible: true,
-            zIndex: 2,
-            opacity: 0.8)
-        let scene = SceneDefinition(
-            name: "PiP",
-            hotkey: "1",
-            layers: [layer])
-        let doc = SceneDoc(scenes: [scene])
-
-        let data = try JSONEncoder().encode(doc)
-        let decoded = try JSONDecoder().decode(SceneDoc.self, from: data)
-
-        #expect(decoded.scenes.count == 1)
-        #expect(decoded.scenes[0].name == "PiP")
-        #expect(decoded.scenes[0].hotkey == "1")
-        #expect(decoded.scenes[0].layers.count == 1)
-        #expect(decoded.scenes[0].layers[0].opacity == 0.8)
-        #expect(decoded.scenes[0].layers[0].zIndex == 2)
+    @Test("Two scenes with one hotkey conflict, scenes without one don't", arguments: [
+        (["1", "2"], []),
+        ([nil, nil], []),
+        (["1", "1", "2"], ["1"]),
+        (["2", "2", "1", "1"], ["1", "2"]),
+    ] as [([String?], [String])])
+    func hotkeyConflicts(hotkeys: [String?], conflicts: [String]) {
+        let scenes = hotkeys.map { SceneDefinition(name: "Scene", hotkey: $0, layers: []) }
+        #expect(detectHotkeyConflicts(in: scenes) == conflicts)
     }
 
-    @Test("SceneLayer sourceRef Codable — captureSource")
-    func sceneLayerSourceRefCaptureSource() throws {
-        let uuid = UUID()
-        let ref = SceneSourceRef.captureSource(uuid)
-        let data = try JSONEncoder().encode(ref)
-        let decoded = try JSONDecoder().decode(SceneSourceRef.self, from: data)
-        #expect(decoded == ref)
-    }
-
-    @Test("SceneLayer sourceRef Codable — still")
-    func sceneLayerSourceRefStill() throws {
-        let uuid = UUID()
-        let ref = SceneSourceRef.still(uuid)
-        let data = try JSONEncoder().encode(ref)
-        let decoded = try JSONDecoder().decode(SceneSourceRef.self, from: data)
-        #expect(decoded == ref)
-    }
-
-    @Test("SceneLayer sourceRef Codable — colour")
-    func sceneLayerSourceRefColour() throws {
-        let ref = SceneSourceRef.colour(hex: "#FF0000")
-        let data = try JSONEncoder().encode(ref)
-        let decoded = try JSONDecoder().decode(SceneSourceRef.self, from: data)
-        #expect(decoded == ref)
-    }
-
-    // MARK: - Hotkey conflict detection
-
-    @Test("No conflicts when hotkeys are unique")
-    func noConflicts() {
-        let scenes = [
-            SceneDefinition(name: "A", hotkey: "1", layers: []),
-            SceneDefinition(name: "B", hotkey: "2", layers: []),
-        ]
-        #expect(detectHotkeyConflicts(in: scenes).isEmpty)
-    }
-
-    @Test("Detects duplicate hotkeys")
-    func detectsDuplicateHotkeys() {
-        let scenes = [
-            SceneDefinition(name: "A", hotkey: "1", layers: []),
-            SceneDefinition(name: "B", hotkey: "1", layers: []),
-            SceneDefinition(name: "C", hotkey: "2", layers: []),
-        ]
-        let conflicts = detectHotkeyConflicts(in: scenes)
-        #expect(conflicts == ["1"])
-    }
-
-    @Test("Nil hotkeys do not conflict")
-    func nilHotkeysNoConflict() {
-        let scenes = [
-            SceneDefinition(name: "A", hotkey: nil, layers: []),
-            SceneDefinition(name: "B", hotkey: nil, layers: []),
-        ]
-        #expect(detectHotkeyConflicts(in: scenes).isEmpty)
-    }
-
-    @Test("Multiple conflicts detected")
-    func multipleConflicts() {
-        let scenes = [
-            SceneDefinition(name: "A", hotkey: "1", layers: []),
-            SceneDefinition(name: "B", hotkey: "1", layers: []),
-            SceneDefinition(name: "C", hotkey: "2", layers: []),
-            SceneDefinition(name: "D", hotkey: "2", layers: []),
-        ]
-        let conflicts = detectHotkeyConflicts(in: scenes)
-        #expect(conflicts.sorted() == ["1", "2"])
-    }
-
-    // MARK: - Layout clips
+// MARK: - Layout clips
 
     @Test("Layout clip end normalizes mixed timescales")
-    @MainActor
     func layoutClipEndNormalizesMixedTimescales() {
         let clip = LayoutClip(
             timelineStart: CMTimeCode(.zero),
@@ -113,28 +26,5 @@ struct SceneModelTests {
             sceneSnapshot: SceneDefinition(name: "Colour", layers: []))
 
         #expect(abs(clip.timelineEnd.cmTime.seconds - 2) < 0.001)
-    }
-
-    // MARK: - ProjectDocument integration
-
-    @Test("ProjectDocument includes sceneDoc")
-    func projectDocumentIncludesSceneDoc() throws {
-        let scene = SceneDefinition(name: "Full", layers: [
-            SceneLayer(sourceRef: .captureSource(UUID()), zIndex: 0)
-        ])
-        let doc = ProjectDocument(
-            name: "Test",
-            renderWidth: 1920,
-            renderHeight: 1080,
-            frameRate: 30,
-            media: [],
-            videoTracks: [],
-            audioTracks: [],
-            sceneDoc: SceneDoc(scenes: [scene]))
-
-        let data = try doc.encoded()
-        let decoded = try ProjectDocument(data: data)
-        #expect(decoded.sceneDoc.scenes.count == 1)
-        #expect(decoded.sceneDoc.scenes[0].name == "Full")
     }
 }

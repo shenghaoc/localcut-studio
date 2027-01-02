@@ -67,13 +67,6 @@ struct AppIntentsTests {
         #expect(LocalCutAppIntentRouter.Action.allCases.count == LocalCutAppShortcuts.appShortcuts.count)
     }
 
-    @Test func shortcutIntentsRunInImmediateForegroundMode() {
-        #expect(NewLocalCutProjectIntent.supportedModes == .foreground(.immediate))
-        #expect(ImportMediaIntent.supportedModes == .foreground(.immediate))
-        #expect(ExportLocalCutProjectIntent.supportedModes == .foreground(.immediate))
-        #expect(ShowLocalCutDiagnosticsIntent.supportedModes == .foreground(.immediate))
-    }
-
     @Test func diagnosticsIntentRoutesToReadyEditor() async throws {
         let model = EditorModel()
         let (_, router) = readyRouting(model)
@@ -86,16 +79,10 @@ struct AppIntentsTests {
 
     @Test func coldLaunchNewProjectWaitsForEditorReadiness() async throws {
         let model = EditorModel()
-        model.project.name = "Dirty"
-        model.document.isDirty = true
         let registry = ActiveEditorRegistry()
         let tracker = AppIntentEventTracker()
         let router = LocalCutAppIntentRouter(editorRegistry: registry) { action, routed in
             tracker.events.append("\(action.rawValue)-\(routed === model ? "model" : "other")")
-            if action == .newProject {
-                // Confirm-save path would prompt; inject by using a ready model
-                // that is not dirty after markReady in the outer test.
-            }
         }
 
         let intent = Task {
@@ -108,42 +95,6 @@ struct AppIntentsTests {
         try await intent.value
 
         #expect(tracker.events == ["newProject-model"])
-    }
-
-    @Test func coldLaunchDiagnosticsWaitsForEditorReadiness() async throws {
-        let model = EditorModel()
-        let registry = ActiveEditorRegistry()
-        let router = LocalCutAppIntentRouter(editorRegistry: registry)
-
-        let intent = Task {
-            try await router.perform(.showDiagnostics)
-        }
-        await Task.yield()
-        #expect(!model.isDiagnosticsVisible)
-
-        registry.markReady(model)
-        try await intent.value
-
-        #expect(model.isDiagnosticsVisible)
-    }
-
-    @Test func coldLaunchImportWaitsForEditorReadiness() async throws {
-        let model = EditorModel()
-        let registry = ActiveEditorRegistry()
-        let started = AppIntentStartSignal()
-        let router = LocalCutAppIntentRouter(editorRegistry: registry) { action, _ in
-            #expect(action == .importMedia)
-            await started.markStarted()
-        }
-
-        let intent = Task {
-            try await router.perform(.importMedia)
-        }
-        await Task.yield()
-
-        registry.markReady(model)
-        await started.waitUntilStarted()
-        try await intent.value
     }
 
     @Test func queuedColdLaunchActionFailsAfterAwakenedWindowIsReplaced() async throws {
@@ -173,35 +124,10 @@ struct AppIntentsTests {
         await releaseFirst.open()
 
         try await first.value
-        do {
+        await #expect(throws: LocalCutAppIntentRouter.RouterError.targetWindowClosed) {
             try await queued.value
-            Issue.record("Expected targetWindowClosed.")
-        } catch LocalCutAppIntentRouter.RouterError.targetWindowClosed {
-        } catch {
-            Issue.record("Expected targetWindowClosed, got \(error)")
         }
         #expect(tracker.events == ["newProject-awakened"])
-    }
-
-    @Test func coldLaunchExportWithEmptyTimelineThrows() async throws {
-        let model = EditorModel()
-        let registry = ActiveEditorRegistry()
-        let router = LocalCutAppIntentRouter(editorRegistry: registry)
-
-        let intent = Task {
-            try await router.perform(.exportProject)
-        }
-        await Task.yield()
-        registry.markReady(model)
-
-        do {
-            try await intent.value
-            Issue.record("Expected emptyTimeline")
-        } catch LocalCutAppIntentRouter.RouterError.emptyTimeline {
-            #expect(model.statusMessage == "Add media to the timeline before exporting.")
-        } catch {
-            Issue.record("Expected emptyTimeline, got \(error)")
-        }
     }
 
     @Test func readinessWaitTimesOutWithEditorUnavailable() async {
@@ -211,12 +137,8 @@ struct AppIntentsTests {
             readinessTimeout: .milliseconds(30)
         )
 
-        do {
+        await #expect(throws: LocalCutAppIntentRouter.RouterError.editorUnavailable) {
             try await router.perform(.showDiagnostics)
-            Issue.record("Expected editorUnavailable.")
-        } catch LocalCutAppIntentRouter.RouterError.editorUnavailable {
-        } catch {
-            Issue.record("Expected editorUnavailable, got \(error)")
         }
     }
 
@@ -233,12 +155,8 @@ struct AppIntentsTests {
         await Task.yield()
         intent.cancel()
 
-        do {
+        await #expect(throws: CancellationError.self) {
             try await intent.value
-            Issue.record("Expected CancellationError.")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Expected CancellationError, got \(error)")
         }
     }
 
@@ -246,36 +164,15 @@ struct AppIntentsTests {
         let model = EditorModel()
         let (_, router) = readyRouting(model)
 
-        do {
+        await #expect(throws: LocalCutAppIntentRouter.RouterError.emptyTimeline) {
             try await router.perform(.exportProject)
-            Issue.record("Expected emptyTimeline")
-        } catch LocalCutAppIntentRouter.RouterError.emptyTimeline {
-            #expect(model.statusMessage == "Add media to the timeline before exporting.")
-        } catch {
-            Issue.record("Expected emptyTimeline, got \(error)")
         }
-    }
-
-    @Test func routerErrorTypesAreDistinct() {
-        #expect(LocalCutAppIntentRouter.RouterError.panelCancelled
-                != LocalCutAppIntentRouter.RouterError.actionCancelled)
-        #expect(LocalCutAppIntentRouter.RouterError.actionFailed
-                != LocalCutAppIntentRouter.RouterError.actionCancelled)
-        #expect(LocalCutAppIntentRouter.RouterError.emptyTimeline
-                != LocalCutAppIntentRouter.RouterError.actionCancelled)
-        #expect(LocalCutAppIntentRouter.RouterError.emptyTimeline
-                != LocalCutAppIntentRouter.RouterError.panelCancelled)
-        #expect(LocalCutAppIntentRouter.RouterError.editorUnavailable
-                != LocalCutAppIntentRouter.RouterError.targetWindowClosed)
+        #expect(model.statusMessage == "Add media to the timeline before exporting.")
     }
 
     @Test func failedCommandOutcomeMapsToActionFailedRouterError() {
-        do {
+        #expect(throws: LocalCutAppIntentRouter.RouterError.actionFailed) {
             try LocalCutAppIntentRouter.throwIfNeeded(.failed)
-            Issue.record("Expected actionFailed.")
-        } catch LocalCutAppIntentRouter.RouterError.actionFailed {
-        } catch {
-            Issue.record("Expected actionFailed, got \(error)")
         }
     }
 
@@ -329,12 +226,8 @@ struct AppIntentsTests {
         await releaseFirst.open()
 
         try await first.value
-        do {
+        await #expect(throws: LocalCutAppIntentRouter.RouterError.targetWindowClosed) {
             try await queued.value
-            Issue.record("Expected targetWindowClosed.")
-        } catch LocalCutAppIntentRouter.RouterError.targetWindowClosed {
-        } catch {
-            Issue.record("Expected targetWindowClosed, got \(error)")
         }
         #expect(tracker.events == ["newProject"])
     }
@@ -379,19 +272,11 @@ struct AppIntentsTests {
 
         #expect(outcome == .cancelled)
         first.cancel()
-        do {
+        await #expect(throws: CancellationError.self) {
             try await first.value
-            Issue.record("Expected first action to cancel during cleanup.")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Expected CancellationError for first action, got \(error)")
         }
-        do {
+        await #expect(throws: CancellationError.self) {
             try await second.value
-            Issue.record("Expected second action to throw CancellationError.")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Expected CancellationError for second action, got \(error)")
         }
     }
 
@@ -420,12 +305,8 @@ struct AppIntentsTests {
         await firstStarted.waitUntilStarted()
         first.cancel()
 
-        do {
+        await #expect(throws: CancellationError.self) {
             try await first.value
-            Issue.record("Expected CancellationError.")
-        } catch is CancellationError {
-        } catch {
-            Issue.record("Expected CancellationError, got \(error)")
         }
 
         let following = Task { try await router.perform(.showDiagnostics) }

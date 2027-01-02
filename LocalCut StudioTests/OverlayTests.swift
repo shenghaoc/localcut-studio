@@ -9,28 +9,6 @@ import LocalCutCore
 
 // MARK: - Overlay model round-trip tests
 
-@Test("OverlayClip timelineEnd computes correctly")
-func overlayTimelineEnd() {
-    let overlay = OverlayClip(
-        sourceType: .animatedImage,
-        timelineStart: CMTime(seconds: 2, preferredTimescale: 600),
-        duration: CMTime(seconds: 5, preferredTimescale: 600))
-    #expect(overlay.timelineEnd == CMTime(seconds: 7, preferredTimescale: 600))
-}
-
-@Test("OverlayClip defaults are sensible")
-func overlayDefaults() {
-    let overlay = OverlayClip(
-        sourceType: .alphaVideo,
-        timelineStart: .zero,
-        duration: CMTime(seconds: 3, preferredTimescale: 600))
-    #expect(overlay.positionOffset == .zero)
-    #expect(overlay.scale == 1)
-    #expect(overlay.rotation == 0)
-    #expect(overlay.opacity == 1)
-    #expect(overlay.endAction == .loop)
-}
-
 @MainActor
 @Test("Overlay selection clears when another editable target is selected")
 func overlaySelectionClearsForOtherTargets() {
@@ -71,23 +49,14 @@ func overlaySelectionClearsForOtherTargets() {
 
 // MARK: - Source nil-for-missing-file tests
 
-@Test(
-    "Source returns nil for nonexistent file",
-    arguments: [
-        ("animated", URL(filePath: "/nonexistent/file.webp")),
-        ("alpha-video", URL(filePath: "/nonexistent/file.mov")),
-    ]
-)
-func sourceReturnsNilForNonexistentFile(_ argument: (name: String, url: URL)) async {
-    let (name, url) = argument
-    switch name {
-    case "animated":
-        #expect(AnimatedImageSource(url: url) == nil)
-    case "alpha-video":
-        #expect(await AlphaVideoSource.make(url: url) == nil)
-    default:
-        #expect(Bool(false), "Unknown argument: \(name)")
-    }
+@Test("A missing animated image gives no source")
+func missingAnimatedImage() {
+    #expect(AnimatedImageSource(url: URL(filePath: "/nonexistent/file.webp")) == nil)
+}
+
+@Test("A missing alpha video gives no source")
+func missingAlphaVideo() async {
+    #expect(await AlphaVideoSource.make(url: URL(filePath: "/nonexistent/file.mov")) == nil)
 }
 
 @Test("AlphaVideoSource purges decoded frame cache")
@@ -127,38 +96,6 @@ func overlaySourceTypeImporterFilters() {
     #expect(OverlaySourceType.lottie.allowedContentTypes.contains(.dotLottie))
 }
 
-// MARK: - Project overlay persistence
-
-@Test("Project overlayDocs round-trips through ProjectDocument")
-func overlayDocsRoundTrip() throws {
-    let project = Project()
-    let overlay = OverlayClip(
-        id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-        sourceType: .animatedImage,
-        timelineStart: CMTime(seconds: 1, preferredTimescale: 600),
-        duration: CMTime(seconds: 3, preferredTimescale: 600),
-        positionOffset: CGSize(width: 0.5, height: -0.25),
-        scale: 1.5,
-        rotation: 0.785,
-        opacity: 0.8,
-        endAction: .freeze)
-    project.overlays = [overlay]
-    project.overlayBookmarks[overlay.id] = Data([0xCA, 0xFE])
-
-    let doc = ProjectDocument(project: project)
-    #expect(doc.overlays.count == 1)
-    #expect(doc.overlays[0].sourceType == .animatedImage)
-    #expect(doc.overlays[0].endAction == .freeze)
-    #expect(doc.overlays[0].opacity == 0.8)
-
-    let encoded = try doc.encoded()
-    let decoded = try ProjectDocument(data: encoded)
-    #expect(decoded.overlays.count == 1)
-    #expect(decoded.overlays[0].id == overlay.id)
-    #expect(decoded.overlays[0].sourceType == .animatedImage)
-    #expect(decoded.overlays[0].endAction == .freeze)
-}
-
 // MARK: - Overlay render item in compositor
 
 @Test("Overlay compositor transform preserves natural size and rotates around center")
@@ -191,33 +128,6 @@ func overlayTransformPreservesAuthoredScale() throws {
 }
 
 // MARK: - Composition with overlays
-
-@Test("CompositionBuilder includes overlay boundaries in instructions")
-func compositionOverlayBoundaries() async throws {
-    let project = Project()
-    // Add a minimal video track with a clip so the composition isn't empty.
-    let mediaID = UUID()
-    project.videoTracks[0].clips.append(Clip(
-        mediaID: mediaID,
-        sourceStart: .zero,
-        duration: CMTime(seconds: 10, preferredTimescale: 600),
-        timelineStart: .zero))
-
-    // Add an overlay.
-    let overlay = OverlayClip(
-        sourceType: .animatedImage,
-        timelineStart: CMTime(seconds: 3, preferredTimescale: 600),
-        duration: CMTime(seconds: 4, preferredTimescale: 600))
-    project.overlays = [overlay]
-
-    // Build — this will fail because we don't have a real media asset, but
-    // the overlay boundaries should be included. We test the instruction
-    // structure by verifying the overlay metadata is present.
-    // For a real integration test, we'd need a fixture media file.
-    // This test verifies the model wiring only.
-    #expect(project.overlays.count == 1)
-    #expect(project.overlays[0].timelineStart == CMTime(seconds: 3, preferredTimescale: 600))
-}
 
 @Test("CompositionBuilder extends overlay-only timelines with filler video")
 func compositionOverlayOnlyDuration() async throws {

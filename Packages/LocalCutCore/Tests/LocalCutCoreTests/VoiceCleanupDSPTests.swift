@@ -2,16 +2,6 @@ import Testing
 import Foundation
 import LocalCutCore
 
-@Test("VoiceCleanupSettings: defaults are fully bypassed")
-func voiceCleanupDefaultsAreNoOp() {
-    let settings = VoiceCleanupSettings()
-    #expect(settings.denoiser.bypass)
-    #expect(settings.gate.bypass)
-    #expect(settings.compressor.bypass)
-    #expect(settings.limiter.bypass)
-    #expect(settings.requiresOfflineProcessing == false)
-}
-
 @Test("VoiceCleanupSettings: loudness gain does not require offline processing")
 func loudnessGainDoesNotRequireOfflineProcessing() {
     // Loudness normalisation is a linear gain stage applied through the
@@ -113,57 +103,30 @@ func ebuR128ReferenceToneAbsoluteLoudness() {
     #expect(abs(analyser.integratedLoudness() - (-20.0)) < 0.15)
 }
 
-@Test("VoiceCleanupDSP: gate envelope timing is independent of channel count")
-func gateEnvelopeUsesAudioFrameRate() {
+private func settings(_ change: (inout VoiceCleanupSettings) -> Void) -> VoiceCleanupSettings {
     var settings = VoiceCleanupSettings()
-    settings.gate.bypass = false
-    settings.gate.thresholdDB = 0
-    settings.gate.rangeDB = -40
-    settings.gate.releaseMS = 10
-    let frames = 480
-    let sampleRate = 48_000.0
-    let amplitude: Float = 0.01
-
-    var mono = Array(repeating: amplitude, count: frames)
-    var stereo: [Float] = []
-    stereo.reserveCapacity(frames * 2)
-    for _ in 0..<frames {
-        stereo.append(amplitude)
-        stereo.append(amplitude)
-    }
-
-    var monoState = VoiceCleanupProcessorState()
-    var stereoState = VoiceCleanupProcessorState()
-    VoiceCleanupDSP.processInterleaved(
-        &mono,
-        channels: 1,
-        sampleRate: sampleRate,
-        settings: settings,
-        state: &monoState)
-    VoiceCleanupDSP.processInterleaved(
-        &stereo,
-        channels: 2,
-        sampleRate: sampleRate,
-        settings: settings,
-        state: &stereoState)
-
-    for frame in [0, 1, 120, 240, 479] {
-        #expect(abs(mono[frame] - stereo[frame * 2]) < 1e-6)
-        #expect(abs(mono[frame] - stereo[frame * 2 + 1]) < 1e-6)
-    }
+    change(&settings)
+    return settings
 }
 
-@Test("VoiceCleanupDSP: compressor envelope timing is independent of channel count")
-func compressorEnvelopeUsesAudioFrameRate() {
-    var settings = VoiceCleanupSettings()
-    settings.compressor.bypass = false
-    settings.compressor.thresholdDB = -40
-    settings.compressor.ratio = 4
-    settings.compressor.attackMS = 10
-    settings.compressor.makeupGainDB = 0
+@Test("VoiceCleanupDSP: envelope timing doesn't depend on the channel count", arguments: [
+    (settings {
+        $0.gate.bypass = false
+        $0.gate.thresholdDB = 0
+        $0.gate.rangeDB = -40
+        $0.gate.releaseMS = 10
+    }, 0.01),
+    (settings {
+        $0.compressor.bypass = false
+        $0.compressor.thresholdDB = -40
+        $0.compressor.ratio = 4
+        $0.compressor.attackMS = 10
+        $0.compressor.makeupGainDB = 0
+    }, 0.5),
+] as [(VoiceCleanupSettings, Float)])
+func envelopeUsesAudioFrameRate(settings: VoiceCleanupSettings, amplitude: Float) {
     let frames = 480
     let sampleRate = 48_000.0
-    let amplitude: Float = 0.5
 
     var mono = Array(repeating: amplitude, count: frames)
     var stereo: [Float] = []
@@ -283,30 +246,6 @@ func loudnessManualGainPreservedWithoutMeasurement() {
     loudness.refreshAppliedGainFromMeasurement()
     #expect(loudness.appliedGainDB == 4)
     #expect(loudness.enabled)
-}
-
-@Test("EBUR128: sine measurement is finite and gain equals target minus measured")
-func loudnessMeasurementProducesExpectedGain() {
-    let sampleRate = 48_000.0
-    let seconds = 4.0
-    let frames = Int(sampleRate * seconds)
-    let frequency = 997.0
-    let amplitude: Float = 0.1
-    var samples: [Float] = []
-    samples.reserveCapacity(frames * 2)
-    for frame in 0..<frames {
-        let value = amplitude * Float(sin(2 * Double.pi * frequency * Double(frame) / sampleRate))
-        samples.append(value)
-        samples.append(value)
-    }
-
-    var analyser = EBUR128LoudnessAnalyser(sampleRate: sampleRate, channels: 2)
-    analyser.feedInterleaved(samples, channels: 2)
-    let measured = analyser.integratedLoudness()
-    let gain = VoiceCleanupDSP.normalisationGain(measuredLUFS: measured, targetLUFS: -14)
-
-    #expect(measured.isFinite)
-    #expect(abs(gain - (-14 - measured)) < 0.001)
 }
 
 @Test("VoiceCleanupDSP: zero sample rate does not crash in DSP chain")

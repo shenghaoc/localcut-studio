@@ -327,7 +327,9 @@ struct AutoCaptionWorkflowTests {
     func languages() async {
         let model = makeModel(.returning([]))
         await model.autoCaptions.loadLanguages()
-        #expect(model.autoCaptions.languages.count == 2)
+        let names = model.autoCaptions.languages.map(AutoCaptions.languageName)
+        #expect(names.count == 2)
+        #expect(names == names.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
     }
 
     @Test("Automatic uses the track's language, and the system locale for the same language")

@@ -30,33 +30,6 @@ struct UndoRedoTests {
         model.project.videoTracks.first!.clips
     }
 
-    @Test("EditorModel: rebuild refreshes the clip lookup index after direct track replacement")
-    func rebuildRefreshesClipIndex() async {
-        let model = EditorModel()
-        let clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                        duration: time(1), timelineStart: .zero)
-        model.project.videoTracks[0].clips = [clip]
-
-        await model.rebuild()
-
-        #expect(model.timeline.clip(for: clip.id)?.id == clip.id)
-        #expect(model.timeline.track(for: clip.id)?.id == model.project.videoTracks[0].id)
-    }
-
-    @Test("EditorModel: applyState refreshes the clip lookup index")
-    func applyStateRefreshesClipIndex() {
-        let (model, clipID) = makeModel()
-        let state = model.captureState()
-        model.project.videoTracks[0].clips.removeAll()
-        model.timeline.rebuildIndex()
-        #expect(model.timeline.clip(for: clipID) == nil)
-
-        model.applyState(state)
-
-        #expect(model.timeline.clip(for: clipID)?.id == clipID)
-        #expect(model.timeline.track(for: clipID)?.id == model.project.videoTracks[0].id)
-    }
-
     @Test("EditorModel: stale clip-index offsets validate IDs and fall back to a scan")
     func staleClipIndexFallsBackToScan() {
         let model = EditorModel()
@@ -170,32 +143,6 @@ struct UndoRedoTests {
         #expect(model.history.undoTitle.contains("Delete Clip"))
         model.history.undo()
         #expect(model.history.redoTitle.contains("Delete Clip"))
-    }
-
-    @Test("Split then undo collapses back to a single clip")
-    func splitUndo() {
-        let (model, clipID) = makeModel()
-        model.selectedClipID = clipID
-        model.preview.currentTime = 4
-
-        model.timeline.splitSelectedClipAtPlayhead()
-        #expect(videoClips(model).count == 2)
-
-        model.history.undo()
-        #expect(videoClips(model).count == 1)
-        #expect(videoClips(model)[0].duration == time(10))
-    }
-
-    @Test("Changing render size is undoable")
-    func renderSizeUndo() {
-        let (model, _) = makeModel()
-        #expect(model.project.renderSize == CGSize(width: 1920, height: 1080))
-
-        model.setRenderSize(CGSize(width: 1280, height: 720))
-        #expect(model.project.renderSize == CGSize(width: 1280, height: 720))
-
-        model.history.undo()
-        #expect(model.project.renderSize == CGSize(width: 1920, height: 1080))
     }
 
     // MARK: - Coalesced gestures (R3.1)

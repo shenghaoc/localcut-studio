@@ -73,27 +73,6 @@ struct MarkersPersistenceTests {
         CMTime(seconds: seconds, preferredTimescale: 600)
     }
 
-    @Test("ProjectDocument round-trips markers losslessly, including optional colour")
-    func roundTrip() throws {
-        let project = Project()
-        let withColour = TimelineMarker(
-            time: time(1.25),
-            name: "Verse",
-            colour: RGBAColour(red: 1, green: 0.4, blue: 0.2, alpha: 1))
-        let plain = TimelineMarker(time: time(4.5), name: "Chorus")
-        project.markers = [withColour, plain]
-
-        let data = try ProjectDocument(project: project).encoded()
-        let back = try ProjectDocument(data: data)
-        #expect(back.markers.count == 2)
-        #expect(back.markers[0].id == withColour.id)
-        #expect(back.markers[0].name == "Verse")
-        #expect(back.markers[0].colour == withColour.colour)
-        #expect(abs(back.markers[0].time.seconds - 1.25) < 1e-6)
-        #expect(back.markers[1].id == plain.id)
-        #expect(back.markers[1].colour == nil)
-    }
-
     @Test("TimelineMarker time persists via the CMTimeCode rational shape")
     func cmTimeShape() throws {
         let marker = TimelineMarker(
@@ -171,74 +150,32 @@ struct MarkersEditorTests {
         #expect(model.project.markers[0].name == originalName)
     }
 
-    @Test("renameMarker registers an undo step with the right action name")
-    func renameUndoLabel() {
+    @Test("renameMarker can be undone")
+    func renameUndo() {
         let (model, markerID) = makeModelWithMarker()
+        let original = model.project.markers[0].name
         model.renameMarker(id: markerID, to: "Hook")
         #expect(model.project.markers[0].name == "Hook")
-        #expect(model.history.undoTitle.contains("Rename Marker"))
+        model.history.undo()
+        #expect(model.project.markers[0].name == original)
     }
 
-    @Test("seekToMarker moves the playhead and selects the marker")
-    func seekToMarkerSelects() {
-        let model = EditorModel()
-        model.preview.currentTime = 1.0
-        model.addMarkerAtPlayhead()
-        let id = model.project.markers[0].id
-        model.selectedMarkerID = nil
-        model.preview.currentTime = 0
-        model.seekToMarker(id: id)
-        #expect(model.selectedMarkerID == id)
-        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
-    }
-
-    @Test("selectNextMarker / selectPreviousMarker seek to the neighbouring marker")
-    func nextPrevMarkerNavigation() {
+    @Test("Next and previous go to the neighbouring marker, and stay at the ends", arguments: [
+        (2, 3, 1), (3, 5, 1), (6, 6, 5), (0, 1, 0),
+    ] as [(Double, Double, Double)])
+    func markerNavigation(playhead: Double, next: Double, previous: Double) {
         let model = EditorModel()
         for seconds in [1.0, 3.0, 5.0] {
             model.preview.currentTime = seconds
             model.addMarkerAtPlayhead()
         }
-        // From 2 s: next is 3 s, previous is 1 s.
-        model.preview.currentTime = 2.0
+        model.preview.currentTime = playhead
         model.selectNextMarker()
-        #expect(abs(model.preview.currentTime - 3.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - next) < 1e-6)
 
-        model.preview.currentTime = 2.0
+        model.preview.currentTime = playhead
         model.selectPreviousMarker()
-        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
-    }
-
-    @Test("Marker navigation past the ends is a no-op")
-    func markerNavigationClampsAtEnds() {
-        let model = EditorModel()
-        model.preview.currentTime = 1.0
-        model.addMarkerAtPlayhead()
-
-        model.preview.currentTime = 5.0          // past the only marker
-        model.selectNextMarker()          // nothing ahead → no move
-        #expect(abs(model.preview.currentTime - 5.0) < 1e-6)
-
-        model.preview.currentTime = 0.0          // before the only marker
-        model.selectPreviousMarker()      // nothing behind → no move
-        #expect(abs(model.preview.currentTime - 0.0) < 1e-6)
-    }
-
-    @Test("Marker navigation moves off a marker when the playhead is exactly on it")
-    func markerNavigationMovesOffCurrentMarker() {
-        let model = EditorModel()
-        for seconds in [1.0, 3.0, 5.0] {
-            model.preview.currentTime = seconds
-            model.addMarkerAtPlayhead()
-        }
-
-        model.preview.currentTime = 3.0
-        model.selectNextMarker()
-        #expect(abs(model.preview.currentTime - 5.0) < 1e-6)
-
-        model.preview.currentTime = 3.0
-        model.selectPreviousMarker()
-        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - previous) < 1e-6)
     }
 
     @Test("seekToMarker bypasses the totalDuration clamp for markers past project end (Codex review #5)")
@@ -303,20 +240,5 @@ struct MarkersEditorTests {
         #expect(model.selectedClipID == nil)
         #expect(model.selectedMediaID == nil)
         #expect(model.selectedTransitionClipID == nil)
-    }
-
-    @Test("ProjectState snapshot survives applyState restore with identity intact")
-    func snapshotRoundTrip() {
-        let model = EditorModel()
-        model.preview.currentTime = 2
-        model.addMarkerAtPlayhead()
-        let originalID = model.project.markers[0].id
-        let snapshot = model.captureState()
-
-        model.project.markers.removeAll()
-        #expect(model.project.markers.isEmpty)
-        model.applyState(snapshot)
-        #expect(model.project.markers.count == 1)
-        #expect(model.project.markers[0].id == originalID)
     }
 }

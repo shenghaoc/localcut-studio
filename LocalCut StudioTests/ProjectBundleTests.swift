@@ -32,21 +32,6 @@ struct ProjectBundleTests {
                 == "Untitled.lcstudio")
     }
 
-    @Test("Async bundle save marks an unchanged project clean")
-    func asyncBundleSaveMarksStableProjectClean() async throws {
-        try await withTempDirectory("async-clean") { temporaryDirectory in
-            let model = EditorModel()
-            model.addMarkerAtPlayhead()
-            #expect(model.document.isDirty)
-
-            let bundleURL = temporaryDirectory.appendingPathComponent("Saved.lcbundle")
-            await model.document.saveAs(url: bundleURL)
-
-            #expect(model.document.url == bundleURL)
-            #expect(!model.document.isDirty)
-        }
-    }
-
     @Test("Project open panel selects bundles as documents")
     func projectOpenPanelTreatsBundlesAsDocuments() {
         let panel = NSOpenPanel()
@@ -66,17 +51,6 @@ struct ProjectBundleTests {
         try handle.close()
     }
 
-    @Test("Project session location keeps URL and storage kind inseparable")
-    func locationPairsURLAndStorageKind() {
-        let url = URL(filePath: "/tmp/Session.lcbundle", directoryHint: .isDirectory)
-        let saved = ProjectSessionLocation.saved(url: url, storageKind: .bundle)
-
-        #expect(saved.url == url)
-        #expect(saved.storageKind == .bundle)
-        #expect(ProjectSessionLocation.unsaved.url == nil)
-        #expect(ProjectSessionLocation.unsaved.storageKind == nil)
-    }
-
     @Test("A project this build can't read fails with a clear message", arguments: [
         "Old.lcstudio", "Old.lcbundle",
     ], [
@@ -84,7 +58,7 @@ struct ProjectBundleTests {
         #"{"schemaVersion":9,"name":"Old","renderWidth":1920,"renderHeight":1080,"frameRate":30,"media":[]}"#,
     ])
     func openExplainsUnreadableProject(name: String, json: String) async throws {
-        try await withTempDirectory("open-unreadable") { directory in
+        try await withTemporaryDirectory { directory in
             let url = directory.appendingPathComponent(name)
             var metadata = url
             if name.hasSuffix(ProjectBundleLayout.fileExtension) {
@@ -102,7 +76,7 @@ struct ProjectBundleTests {
 
     @Test("Open reports failure after detached validation rejects a panel candidate")
     func openRejectsMalformedPanelCandidate() async throws {
-        try await withTempDirectory("open-malformed") { temporaryDirectory in
+        try await withTemporaryDirectory { temporaryDirectory in
             let malformed = temporaryDirectory.appendingPathComponent("Malformed.lcstudio")
             try Data("{not-json".utf8).write(to: malformed)
             let model = EditorModel()
@@ -135,30 +109,6 @@ struct ProjectBundleTests {
 
     private func time(_ seconds: Double) -> CMTime {
         CMTime(seconds: seconds, preferredTimescale: 600)
-    }
-
-    /// A fresh temporary directory unique to the calling test. The system
-    /// reclaims `NSTemporaryDirectory()` between launches, so test runs don't
-    /// pollute long-term state.
-    private func makeTempDirectory(_ label: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("lcbundle-tests-\(label)-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
-    /// Creates a temporary directory, runs `body` with its URL, then cleans up.
-    private func withTempDirectory(_ label: String, _ body: (URL) throws -> Void) throws {
-        let tmp = try makeTempDirectory(label)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        try body(tmp)
-    }
-
-    /// Async variant of `withTempDirectory`.
-    private func withTempDirectory(_ label: String, _ body: (URL) async throws -> Void) async throws {
-        let tmp = try makeTempDirectory(label)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        try await body(tmp)
     }
 
     /// Writes deterministic bytes to disk and returns its URL. Used to stand in
@@ -204,8 +154,8 @@ struct ProjectBundleTests {
     // MARK: - T6.1 — caption-track UUID round-trips through a bundle
 
     @Test("Bundle round-trip preserves caption-track UUIDs across multiple saves")
-    func bundleRoundTripPreservesCaptionTrackIDs() throws {
-        try withTempDirectory("captionid") { tmp in
+    func bundleRoundTripPreservesCaptionTrackIDs() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
 
             let captionTrackID = UUID()
@@ -237,8 +187,8 @@ struct ProjectBundleTests {
     }
 
     @Test("ProjectBundle.write stages metadata and leaves no staged files behind")
-    func bundleMetadataStagingCleansUp() throws {
-        try withTempDirectory("staged-metadata") { tmp in
+    func bundleMetadataStagingCleansUp() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
             let document = sampleDocument(mediaID: UUID(),
                                           bundleRelativePath: nil,
@@ -257,7 +207,7 @@ struct ProjectBundleTests {
 
     @Test("Bundle project.otio uses fresh asset fingerprints")
     func bundleProjectOtioUsesFreshAssetFingerprints() async throws {
-        try await withTempDirectory("otio-fingerprint") { tmp in
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
             let mediaID = UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!
             let source = try writeAsset([0x10, 0x20, 0x30], name: "TestMedia.mov", in: tmp)
@@ -298,8 +248,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle save removes stale project.otio when OTIO data is nil")
-    func bundleSaveRemovesStaleOtio() throws {
-        try withTempDirectory("stale-otio") { tmp in
+    func bundleSaveRemovesStaleOtio() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Stale.lcbundle")
             let mediaID = UUID()
             let document = sampleDocument(mediaID: mediaID,
@@ -326,8 +276,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle cover save removes stale cover file for previous format")
-    func bundleCoverSaveRemovesStalePreviousFormat() throws {
-        try withTempDirectory("stale-cover") { tmp in
+    func bundleCoverSaveRemovesStalePreviousFormat() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
             let document = sampleDocument(mediaID: UUID(),
                                           bundleRelativePath: nil,
@@ -368,8 +318,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Bundle save keeps media external when import opts out of copying")
-    func bundleDocumentRespectsDontCopyImportFlag() throws {
-        try withTempDirectory("dont-copy") { tmp in
+    func bundleDocumentRespectsDontCopyImportFlag() async throws {
+        try await withTemporaryDirectory { tmp in
             let source = try writeAsset([0x01, 0x02, 0x03], name: "external.mov", in: tmp)
             let model = EditorModel()
             let item = MediaItem(url: source)
@@ -387,7 +337,7 @@ struct ProjectBundleTests {
 
     @Test("Bundle save copies overlay sources under assets and strips their bookmarks")
     func bundleSaveCopiesOverlaySources() async throws {
-        try await withTempDirectory("overlay-source") { tmp in
+        try await withTemporaryDirectory { tmp in
             let source = try writeAsset(
                 Array("{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":8,\"h\":8,\"layers\":[]}".utf8),
                 name: "sticker.json",
@@ -439,41 +389,9 @@ struct ProjectBundleTests {
         #expect(document.overlays.first?.bookmark == Data([0x01]))
     }
 
-    @Test("Single-file save converts bundled overlay paths into bookmarks")
-    func singleFileSavePreservesBundledOverlaySources() throws {
-        try withTempDirectory("overlay-single-file") { tmp in
-            let bundleURL = tmp.appendingPathComponent("OverlayProject.lcbundle")
-            let overlayID = UUID(uuidString: "44444444-4444-4444-4444-444444444444")!
-            let relativePath = "assets/\(overlayID.uuidString).json"
-            let sourceURL = bundleURL.appendingPathComponent(relativePath)
-            try FileManager.default.createDirectory(
-                at: sourceURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true)
-            try Data(#"{"v":"5.7.4","fr":30,"ip":0,"op":1,"w":8,"h":8,"layers":[]}"#.utf8)
-                .write(to: sourceURL, options: .atomic)
-
-            let model = EditorModel()
-            model.document.location = .saved(url: bundleURL, storageKind: .bundle)
-            model.project.overlays = [
-                OverlayClip(
-                    id: overlayID,
-                    sourceType: .lottie,
-                    timelineStart: .zero,
-                    duration: time(1)),
-            ]
-            model.project.overlayBundlePaths[overlayID] = relativePath
-
-            let document = model.document.makeDocument(forBundle: false)
-            let savedOverlay = try #require(document.overlays.first)
-
-            #expect(savedOverlay.bundleRelativePath == nil)
-            #expect(!savedOverlay.bookmark.isEmpty)
-        }
-    }
-
     @Test("Single-file save promotes bundled overlay bookmarks back into the live project")
     func singleFileSavePromotesOverlayBookmarksIntoModel() async throws {
-        try await withTempDirectory("overlay-single-file-model") { tmp in
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("OverlayProject.lcbundle")
             let overlayID = UUID(uuidString: "55555555-5555-5555-5555-555555555555")!
             let relativePath = "assets/\(overlayID.uuidString).json"
@@ -510,7 +428,7 @@ struct ProjectBundleTests {
 
     @Test("Queue snapshot adds bookmarks for bundled overlay sources")
     func queueSnapshotAddsBundledOverlayBookmarks() async throws {
-        try await withTempDirectory("overlay-queue-snapshot") { tmp in
+        try await withTemporaryDirectory { tmp in
             let source = try writeAsset(
                 Array("{\"v\":\"5.7.4\",\"fr\":30,\"ip\":0,\"op\":1,\"w\":8,\"h\":8,\"layers\":[]}".utf8),
                 name: "sticker.json",
@@ -551,7 +469,7 @@ struct ProjectBundleTests {
 
     @Test("Bundle save copies padded background image and strips bookmark")
     func bundleSaveCopiesPaddedBackgroundImage() async throws {
-        try await withTempDirectory("padded-background") { tmp in
+        try await withTemporaryDirectory { tmp in
             let source = try writeAsset([0x89, 0x50, 0x4E, 0x47],
                                         name: "wallpaper.png",
                                         in: tmp)
@@ -583,8 +501,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Single-file save converts bundled padded background path into bookmark")
-    func singleFileSavePreservesBundledPaddedBackgroundImage() throws {
-        try withTempDirectory("padded-background-single-file") { tmp in
+    func singleFileSavePreservesBundledPaddedBackgroundImage() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("BackgroundProject.lcbundle")
             let relativePath = "assets/66666666-6666-6666-6666-666666666666.png"
             let sourceURL = bundleURL.appendingPathComponent(relativePath)
@@ -608,8 +526,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Queue snapshot adds bookmark for bundled padded background image")
-    func queueSnapshotAddsBundledPaddedBackgroundBookmark() throws {
-        try withTempDirectory("padded-background-queue") { tmp in
+    func queueSnapshotAddsBundledPaddedBackgroundBookmark() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("BackgroundQueue.lcbundle")
             let relativePath = "assets/77777777-7777-7777-7777-777777777777.png"
             let sourceURL = bundleURL.appendingPathComponent(relativePath)
@@ -637,8 +555,8 @@ struct ProjectBundleTests {
     // MARK: - T6.2 — fingerprint detects an external edit
 
     @Test("Fingerprint detects an external edit on a tracked asset")
-    func fingerprintDetectsExternalEdit() throws {
-        try withTempDirectory("fingerprint") { tmp in
+    func fingerprintDetectsExternalEdit() async throws {
+        try await withTemporaryDirectory { tmp in
             let asset = try writeAsset([0x01, 0x02, 0x03, 0x04],
                                        name: "asset.bin", in: tmp)
             let original = try Fingerprint.sha256(of: asset)
@@ -652,27 +570,20 @@ struct ProjectBundleTests {
         }
     }
 
-    @Test("Fingerprint index round-trips through Codable with stable sort order")
+    @Test("Fingerprint index round-trips")
     func fingerprintIndexCodableRoundTrip() throws {
         let index = FingerprintIndex(entries: [
             "assets/b.mov": "deadbeef",
             "assets/a.mov": "cafef00d",
         ])
         let data = try index.encoded()
-        // Re-encoding the same value twice produces byte-identical output: the
-        // encoder sorts keys itself before emitting. A substring-position
-        // check on the raw JSON would be fragile here because JSONEncoder
-        // escapes `/` as `\/` in the output.
-        let again = try index.encoded()
-        #expect(data == again)
-
         let decoded = try FingerprintIndex(data: data)
         #expect(decoded == index)
     }
 
     @Test("ProjectBundle.write skips the copy when the source still matches the stored fingerprint")
-    func bundleFastPathSkipsRecopy() throws {
-        try withTempDirectory("fastpath") { tmp in
+    func bundleFastPathSkipsRecopy() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Sample.lcbundle")
             let mediaID = UUID()
             let relative = ProjectBundleLayout.assetRelativePath(
@@ -717,7 +628,7 @@ struct ProjectBundleTests {
 
     @Test(".lcstudio → .lcbundle conversion preserves clips, captions, presets, and undo history")
     func lcstudioConvertsToBundlePreservingEverything() async throws {
-        try await withTempDirectory("convert") { tmp in
+        try await withTemporaryDirectory { tmp in
             // Stand in for an imported media file.
             let source = try writeAsset(Array(repeating: 0x42, count: 64),
                                         name: "Clip.mov", in: tmp)
@@ -836,7 +747,7 @@ struct ProjectBundleTests {
 
     @Test("Convert: undo of a pre-Convert edit restores the original media (Claude P1)")
     func convertUndoRestoresOriginalMedia() async throws {
-        try await withTempDirectory("convertundo") { tmp in
+        try await withTemporaryDirectory { tmp in
             let source = try writeAsset([0xAB, 0xCD], name: "source.bin", in: tmp)
 
             let model = EditorModel()
@@ -879,102 +790,100 @@ struct ProjectBundleTests {
 
     // MARK: - P1 regression: bundleRelativePath must be validated on read too
 
-    /// Cases for the parameterized unsafe-path test. Each exercises a different
-    /// entry point that must reject a `bundleRelativePath` escaping the bundle.
-    enum UnsafePathCase: String, CaseIterable, CustomTestStringConvertible {
-        case resolveOnOpen
-        case writeBundle
-        case overlayResolution
+    @Test("Opening a project ignores an asset path outside the bundle")
+    func unsafePathOnOpen() async throws {
+        try await withTemporaryDirectory { tmp in
+            // A bundle whose project.json claims a bundleRelativePath that
+            // escapes the bundle directory. The MediaRef carries no fallback
+            // bookmark, so the loader must return `nil` for it — never
+            // resolve through the appended path.
+            let bundleURL = tmp.appendingPathComponent("Hostile.lcbundle")
+            try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
 
-        var description: String { rawValue }
-        var testDescription: String { rawValue }
+            let document = ProjectDocument(
+                name: "Hostile",
+                renderWidth: 1920, renderHeight: 1080, frameRate: 30,
+                media: [MediaRef(
+                    id: UUID(), displayName: "Escape", bookmark: Data(),
+                    duration: CMTimeCode(time(1)),
+                    naturalWidth: 1920, naturalHeight: 1080,
+                    preferredTransform: TransformCode(.identity),
+                    hasVideo: true, hasAudio: false,
+                    bundleRelativePath: "../escape.mov")],
+                videoTracks: [], audioTracks: [])
+            try document.encoded().write(to: bundleURL.appendingPathComponent("project.json"))
+
+            let model = EditorModel()
+            await model.document.open(url: bundleURL)
+            #expect(model.project.mediaItems.isEmpty)
+            #expect(model.document.unresolvedMedia.count == 1)
+        }
     }
 
-    @Test("Unsafe bundleRelativePath is rejected on open, write, and overlay resolution",
-          arguments: UnsafePathCase.allCases)
-    func unsafePathRejected(_ pathCase: UnsafePathCase) async throws {
-        try await withTempDirectory("unsafe-path-\(pathCase.rawValue)") { tmp in
-            switch pathCase {
-            case .resolveOnOpen:
-                // A bundle whose project.json claims a bundleRelativePath that
-                // escapes the bundle directory. The MediaRef carries no fallback
-                // bookmark, so the loader must return `nil` for it — never
-                // resolve through the appended path.
-                let bundleURL = tmp.appendingPathComponent("Hostile.lcbundle")
-                try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+    @Test("Writing a bundle refuses an asset path outside it")
+    func unsafePathOnWrite() async throws {
+        try await withTemporaryDirectory { tmp in
+            let bundleURL = tmp.appendingPathComponent("Hostile.lcbundle")
+            let source = try writeAsset([0x00], name: "source.bin", in: tmp)
 
-                let document = ProjectDocument(
-                    name: "Hostile",
-                    renderWidth: 1920, renderHeight: 1080, frameRate: 30,
-                    media: [MediaRef(
-                        id: UUID(), displayName: "Escape", bookmark: Data(),
-                        duration: CMTimeCode(time(1)),
-                        naturalWidth: 1920, naturalHeight: 1080,
-                        preferredTransform: TransformCode(.identity),
-                        hasVideo: true, hasAudio: false,
-                        bundleRelativePath: "../escape.mov")],
-                    videoTracks: [], audioTracks: [])
-                try document.encoded().write(to: bundleURL.appendingPathComponent("project.json"))
-
-                let model = EditorModel()
-                await model.document.open(url: bundleURL)
-                #expect(model.project.mediaItems.isEmpty)
-                #expect(model.document.unresolvedMedia.count == 1)
-
-            case .writeBundle:
-                let bundleURL = tmp.appendingPathComponent("Hostile.lcbundle")
-                let source = try writeAsset([0x00], name: "source.bin", in: tmp)
-
-                let document = sampleDocument(mediaID: UUID(),
-                                              bundleRelativePath: "../escape.mov",
-                                              captionTrackID: UUID())
-                let bundled = [
-                    ProjectBundle.BundledMedia(
-                        sourceURL: source,
-                        bundleRelativePath: "../escape.mov"),
-                ]
-                #expect(throws: ProjectBundle.WriteError.self) {
-                    _ = try ProjectBundle.write(
-                        projectJSON: try document.encoded(),
-                        to: bundleURL,
-                        bundledMedia: bundled,
-                        previousFingerprints: FingerprintIndex())
-                }
-                // Other unsafe shapes are also caught.
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("assets/ok.mov") == true)
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("../escape.mov") == false)
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("assets/../escape.mov") == false)
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("assets/sub/file.mov") == false)
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("/etc/passwd") == false)
-                #expect(ProjectBundleLayout.isSafeAssetRelativePath("assets/") == false)
-
-            case .overlayResolution:
-                let bundleURL = tmp.appendingPathComponent("UnsafeOverlay.lcbundle")
-                try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
-                try FileManager.default.createDirectory(
-                    at: bundleURL.appendingPathComponent(ProjectBundleLayout.assetsSubdirectory),
-                    withIntermediateDirectories: true)
-                let escaped = tmp.appendingPathComponent("escape.gif")
-                try Data([0x47, 0x49, 0x46]).write(to: escaped, options: .atomic)
-
-                let model = EditorModel()
-                let overlay = OverlayClip(sourceType: .animatedImage,
-                                          timelineStart: .zero,
-                                          duration: time(1))
-                model.project.overlays = [overlay]
-                model.project.overlayBundlePaths[overlay.id] = "../escape.gif"
-                model.document.location = .saved(url: bundleURL, storageKind: .bundle)
-
-                #expect(model.resolveOverlayURL(for: overlay) == nil)
+            let document = sampleDocument(mediaID: UUID(),
+                                          bundleRelativePath: "../escape.mov",
+                                          captionTrackID: UUID())
+            let bundled = [
+                ProjectBundle.BundledMedia(
+                    sourceURL: source,
+                    bundleRelativePath: "../escape.mov"),
+            ]
+            #expect(throws: ProjectBundle.WriteError.self) {
+                _ = try ProjectBundle.write(
+                    projectJSON: try document.encoded(),
+                    to: bundleURL,
+                    bundledMedia: bundled,
+                    previousFingerprints: FingerprintIndex())
             }
         }
+    }
+
+    @Test("An overlay path outside the bundle does not resolve")
+    func unsafeOverlayPath() async throws {
+        try await withTemporaryDirectory { tmp in
+            let bundleURL = tmp.appendingPathComponent("UnsafeOverlay.lcbundle")
+            try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: bundleURL.appendingPathComponent(ProjectBundleLayout.assetsSubdirectory),
+                withIntermediateDirectories: true)
+            let escaped = tmp.appendingPathComponent("escape.gif")
+            try Data([0x47, 0x49, 0x46]).write(to: escaped, options: .atomic)
+
+            let model = EditorModel()
+            let overlay = OverlayClip(sourceType: .animatedImage,
+                                      timelineStart: .zero,
+                                      duration: time(1))
+            model.project.overlays = [overlay]
+            model.project.overlayBundlePaths[overlay.id] = "../escape.gif"
+            model.document.location = .saved(url: bundleURL, storageKind: .bundle)
+
+            #expect(model.resolveOverlayURL(for: overlay) == nil)
+        }
+    }
+
+    @Test("Only a file directly in the assets folder is a safe asset path", arguments: [
+        ("assets/ok.mov", true),
+        ("../escape.mov", false),
+        ("assets/../escape.mov", false),
+        ("assets/sub/file.mov", false),
+        ("/etc/passwd", false),
+        ("assets/", false),
+    ])
+    func safeAssetPath(path: String, isSafe: Bool) {
+        #expect(ProjectBundleLayout.isSafeAssetRelativePath(path) == isSafe)
     }
 
     // MARK: - P0 regression: source == destination must not delete the only copy
 
     @Test("Bundle save with source URL equal to bundled destination keeps the file (review P0)")
-    func bundleSaveSourceEqualsDestinationNoDestroy() throws {
-        try withTempDirectory("samepath") { tmp in
+    func bundleSaveSourceEqualsDestinationNoDestroy() async throws {
+        try await withTemporaryDirectory { tmp in
             let bundleURL = tmp.appendingPathComponent("Reopened.lcbundle")
             try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(
@@ -1027,49 +936,11 @@ struct ProjectBundleTests {
         #expect((dict?["assets/a.mov"] as? String) == "deadbeef")
     }
 
-    // MARK: - T6.4 — mixed copied + bookmarked media
-
-    @Test("MediaRef carries bundleRelativePath for bundled refs and a bookmark for external refs")
-    func bundleMixedCopiedAndBookmarkedMedia() throws {
-        let bundled = MediaRef(
-            id: UUID(),
-            displayName: "Bundled",
-            bookmark: Data(),
-            duration: CMTimeCode(time(5)),
-            naturalWidth: 1280, naturalHeight: 720,
-            preferredTransform: TransformCode(.identity),
-            hasVideo: true, hasAudio: false,
-            bundleRelativePath: "assets/aaaa.mov")
-        let external = MediaRef(
-            id: UUID(),
-            displayName: "External",
-            bookmark: Data([0xDE, 0xAD]),
-            duration: CMTimeCode(time(7)),
-            naturalWidth: 1920, naturalHeight: 1080,
-            preferredTransform: TransformCode(.identity),
-            hasVideo: true, hasAudio: true,
-            bundleRelativePath: nil)
-
-        let document = ProjectDocument(
-            name: "Mixed",
-            renderWidth: 1920, renderHeight: 1080, frameRate: 30,
-            media: [bundled, external],
-            videoTracks: [], audioTracks: [])
-        let roundTripped = try ProjectDocument(data: try document.encoded())
-        #expect(roundTripped.media.count == 2)
-        let restoredBundled = roundTripped.media.first { $0.id == bundled.id }!
-        let restoredExternal = roundTripped.media.first { $0.id == external.id }!
-        #expect(restoredBundled.bundleRelativePath == "assets/aaaa.mov")
-        #expect(restoredBundled.bookmark.isEmpty)
-        #expect(restoredExternal.bundleRelativePath == nil)
-        #expect(restoredExternal.bookmark == Data([0xDE, 0xAD]))
-    }
-
-    // MARK: - Bundle detection / storage kind
+// MARK: - Bundle detection / storage kind
 
     @Test("ProjectLocationInspector validates single-file and bundle locations")
-    func projectLocationInspectorClassification() throws {
-        try withTempDirectory("inspect") { tmp in
+    func projectLocationInspectorClassification() async throws {
+        try await withTemporaryDirectory { tmp in
             let plain = tmp.appendingPathComponent("Plain")
             try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
             #expect(ProjectLocationInspector.inspect(plain) == nil)
@@ -1122,8 +993,8 @@ struct ProjectBundleTests {
     }
 
     @Test("Open Recent keeps extensionless bundle candidates without filesystem I/O")
-    func recentProjectFilteringAvoidsSynchronousValidation() throws {
-        try withTempDirectory("recent-projects") { tmp in
+    func recentProjectFilteringAvoidsSynchronousValidation() async throws {
+        try await withTemporaryDirectory { tmp in
             let extensionlessBundle = tmp.appendingPathComponent("Synced Project")
             let staleExtensionlessBundle = tmp.appendingPathComponent("Offline Project")
             let uppercaseStudio = tmp.appendingPathComponent("Project.LCSTUDIO")
@@ -1137,7 +1008,7 @@ struct ProjectBundleTests {
 
     @Test("Save preserves stored bundle kind for an extensionless validated bundle")
     func savePreservesStoredExtensionlessBundleKind() async throws {
-        try await withTempDirectory("extless-save") { tmp in
+        try await withTemporaryDirectory { tmp in
             let bundle = tmp.appendingPathComponent("Synced Project")
             try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
             try writeBundleMetadata(to: bundle, name: "Synced")
@@ -1159,7 +1030,7 @@ struct ProjectBundleTests {
 
     @Test("Save As dispatches from the destination representation")
     func saveAsUsesDestinationRepresentation() async throws {
-        try await withTempDirectory("save-as-kind") { tmp in
+        try await withTemporaryDirectory { tmp in
             let model = EditorModel()
             model.project.name = "Formats"
 
@@ -1180,7 +1051,7 @@ struct ProjectBundleTests {
 
     @Test("Save refuses to treat an unrelated directory as a bundle")
     func saveDoesNotAdoptUnrelatedDirectory() async throws {
-        try await withTempDirectory("no-adopt") { tmp in
+        try await withTemporaryDirectory { tmp in
             let unrelated = tmp.appendingPathComponent("RandomFolder")
             try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
 

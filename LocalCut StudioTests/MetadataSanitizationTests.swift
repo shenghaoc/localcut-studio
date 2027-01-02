@@ -12,32 +12,20 @@ struct MetadataSanitizationTests {
 
     // MARK: - CMTime
 
-    @Test("Valid finite duration passes through unchanged")
-    func cmTimePassesValid() {
-        let t = CMTime(value: 1001, timescale: 30_000)
-        #expect(t.sanitized == t)
-    }
-
-    @Test("Invalid / indefinite / infinite durations collapse to zero")
-    func cmTimeRejectsNonNumeric() {
-        #expect(CMTime.invalid.sanitized == .zero)
-        #expect(CMTime.indefinite.sanitized == .zero)
-        #expect(CMTime.positiveInfinity.sanitized == .zero)
-        #expect(CMTime.negativeInfinity.sanitized == .zero)
-    }
-
-    @Test("Negative time collapses to zero, including via a negative timescale")
-    func cmTimeRejectsNegative() {
-        #expect(CMTime(value: -5, timescale: 600).sanitized == .zero)
-        // A positive value with a negative timescale is a negative time; the
-        // `value >= 0` shortcut would wrongly accept it, `self >= .zero` rejects it.
-        #expect(CMTime(value: 5, timescale: -600).sanitized == .zero)
-    }
-
-    @Test("Implausibly large finite duration collapses to zero")
-    func cmTimeRejectsEnormous() {
+    @Test("A usable time passes unchanged; every damaged one becomes zero", arguments: [
+        (CMTime(value: 1001, timescale: 30_000), CMTime(value: 1001, timescale: 30_000)),
+        (.invalid, .zero),
+        (.indefinite, .zero),
+        (.positiveInfinity, .zero),
+        (.negativeInfinity, .zero),
+        (CMTime(value: -5, timescale: 600), .zero),
+        // A positive value with a negative timescale is a negative time.
+        (CMTime(value: 5, timescale: -600), .zero),
         // Would otherwise trap `Int(seconds)` in timecode formatting.
-        #expect(CMTime(value: Int64.max, timescale: 1).sanitized == .zero)
+        (CMTime(value: Int64.max, timescale: 1), .zero),
+    ])
+    func cmTime(input: CMTime, expected: CMTime) {
+        #expect(input.sanitized == expected)
     }
 
     // MARK: - CMTimeRange decode windows
@@ -91,26 +79,15 @@ struct MetadataSanitizationTests {
 
     // MARK: - CGSize
 
-    @Test("Valid finite size passes through unchanged")
-    func sizePassesValid() {
-        let s = CGSize(width: 1920, height: 1080)
-        #expect(s.sanitized == s)
-    }
-
-    @Test("Non-finite size collapses to zero")
-    func sizeRejectsNonFinite() {
-        #expect(CGSize(width: CGFloat.nan, height: 1080).sanitized == .zero)
-        #expect(CGSize(width: 1920, height: CGFloat.infinity).sanitized == .zero)
-    }
-
-    @Test("Negative dimensions clamp to zero")
-    func sizeClampsNegative() {
-        #expect(CGSize(width: -1920, height: -1080).sanitized == .zero)
-    }
-
-    @Test("Mixed-sign dimensions clamp only the negative axis to zero")
-    func sizeClampsMixedSign() {
-        #expect(CGSize(width: 1920, height: -1080).sanitized == CGSize(width: 1920, height: 0))
+    @Test("A usable size passes unchanged; damaged dimensions become zero", arguments: [
+        (CGSize(width: 1920, height: 1080), CGSize(width: 1920, height: 1080)),
+        (CGSize(width: CGFloat.nan, height: 1080), .zero),
+        (CGSize(width: 1920, height: CGFloat.infinity), .zero),
+        (CGSize(width: -1920, height: -1080), .zero),
+        (CGSize(width: 1920, height: -1080), CGSize(width: 1920, height: 0)),
+    ])
+    func size(input: CGSize, expected: CGSize) {
+        #expect(input.sanitized == expected)
     }
 
     @Test("Implausibly large finite dimensions clamp to the sane maximum")

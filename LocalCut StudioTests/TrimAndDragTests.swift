@@ -34,6 +34,21 @@ struct TrimAndDragTests {
 
     // MARK: - Trim left edge
 
+    /// Two 5 s clips side by side on the first video track.
+    private func makeAdjacentClips() -> (EditorModel, Track, Clip, Clip) {
+        let model = EditorModel()
+        let media = MediaItem(url: URL(filePath: "/dev/null"))
+        media.duration = time(20)
+        media.hasVideo = true
+        model.project.mediaItems.append(media)
+        let clips = [CMTime.zero, time(5)].map {
+            Clip(mediaID: media.id, sourceStart: .zero, duration: time(5), timelineStart: $0)
+        }
+        let track = model.project.videoTracks[0]
+        track.clips = clips
+        return (model, track, clips[0], clips[1])
+    }
+
     @Test("Trim left edge moves sourceStart and timelineStart, preserves end")
     func trimLeftBasic() {
         let (model, clipID) = makeModel()
@@ -70,18 +85,7 @@ struct TrimAndDragTests {
 
     @Test("Trim left edge stops at previous clip boundary")
     func trimLeftClampsToNeighbour() throws {
-        let model = EditorModel()
-        let media = MediaItem(url: URL(filePath: "/dev/null"))
-        media.duration = time(20)
-        media.hasVideo = true
-        model.project.mediaItems.append(media)
-        let track = model.project.videoTracks.first!
-
-        let clip1 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: .zero)
-        let clip2 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: time(5))
-        track.clips = [clip1, clip2]
+        let (model, track, _, clip2) = makeAdjacentClips()
 
         model.timeline.trim(id: clip2.id, edge: .left, to: time(3))
 
@@ -125,18 +129,7 @@ struct TrimAndDragTests {
 
     @Test("Trim right edge stops at next clip boundary")
     func trimRightClampsToNeighbour() throws {
-        let model = EditorModel()
-        let media = MediaItem(url: URL(filePath: "/dev/null"))
-        media.duration = time(20)
-        media.hasVideo = true
-        model.project.mediaItems.append(media)
-        let track = model.project.videoTracks.first!
-
-        let clip1 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: .zero)
-        let clip2 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: time(5))
-        track.clips = [clip1, clip2]
+        let (model, track, clip1, _) = makeAdjacentClips()
 
         model.timeline.trim(id: clip1.id, edge: .right, to: time(8))
 
@@ -181,19 +174,7 @@ struct TrimAndDragTests {
 
     @Test("Move resolves overlap by snapping to nearest gap")
     func moveResolvesOverlap() throws {
-        let model = EditorModel()
-        let media = MediaItem(url: URL(filePath: "/dev/null"))
-        media.duration = time(20)
-        media.hasVideo = true
-        model.project.mediaItems.append(media)
-
-        let track = model.project.videoTracks.first!
-
-        let clip1 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: .zero)
-        let clip2 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: time(5))
-        track.clips = [clip1, clip2]
+        let (model, track, _, clip2) = makeAdjacentClips()
 
         model.timeline.move(id: clip2.id, toTrack: track.id, start: time(2))
 
@@ -212,24 +193,12 @@ struct TrimAndDragTests {
 
         #expect(targets.contains(.zero))
         #expect(targets.contains(time(3)))
-        #expect(targets.contains(time(0)))
         #expect(targets.contains(time(10)))
     }
 
     @Test("Snap targets exclude only the dragged clip, not shared boundaries")
     func snapTargetsPreserveSharedBoundaries() {
-        let model = EditorModel()
-        let media = MediaItem(url: URL(filePath: "/dev/null"))
-        media.duration = time(20)
-        media.hasVideo = true
-        model.project.mediaItems.append(media)
-        let track = model.project.videoTracks.first!
-
-        let clip1 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: .zero)
-        let clip2 = Clip(mediaID: media.id, sourceStart: .zero,
-                         duration: time(5), timelineStart: time(5))
-        track.clips = [clip1, clip2]
+        let (model, _, _, clip2) = makeAdjacentClips()
 
         // Excluding clip2 should keep clip1's end at 5s (shared boundary).
         let targets = model.timeline.snapTargets(excluding: clip2.id)

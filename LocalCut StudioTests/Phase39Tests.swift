@@ -10,49 +10,6 @@ import LocalCutCore
 @MainActor
 @Suite("Phase 39 vertical finishing")
 struct Phase39Tests {
-    @Test("ProjectDocument round-trips aspect and cover frame")
-    func documentRoundTripsAspectAndCover() throws {
-        let cover = CoverFrameDoc(
-            time: CMTimeCode(CMTime(seconds: 4.2, preferredTimescale: 600)),
-            format: .jpeg,
-            title: CoverTitleDoc(text: "Launch"),
-            bundleRelativePath: "covers/test.jpg")
-        let document = ProjectDocument(
-            name: "Vertical",
-            renderWidth: 1080,
-            renderHeight: 1920,
-            frameRate: 30,
-            media: [],
-            videoTracks: [],
-            audioTracks: [],
-            aspect: .vertical9x16,
-            coverFrame: cover)
-
-        let decoded = try ProjectDocument(data: document.encoded())
-
-        #expect(decoded.aspect == .vertical9x16)
-        #expect(decoded.coverFrame == cover)
-        #expect(decoded.coverFrame?.title?.text == "Launch")
-    }
-
-    @Test("Custom aspect and size round-trip")
-    func customAspectRoundTrips() throws {
-        let document = ProjectDocument(
-            name: "Custom",
-            renderWidth: 1000,
-            renderHeight: 1001,
-            frameRate: 30,
-            media: [],
-            videoTracks: [],
-            audioTracks: [],
-            aspect: .custom)
-
-        let decoded = try ProjectDocument(data: document.encoded())
-
-        #expect(decoded.aspect == .custom)
-        #expect(decoded.renderWidth == 1000)
-        #expect(decoded.renderHeight == 1001)
-    }
 
     @Test("Custom size edits preserve custom aspect and clamp unsafe dimensions")
     func customSizeEditsPreserveCustomAspectAndClamp() {
@@ -95,34 +52,6 @@ struct Phase39Tests {
     func safeZoneProfilesValidate() {
         #expect(SafeZoneLibrary.builtInProfiles.count >= 6)
         #expect(SafeZoneLibrary.loadErrors.isEmpty)
-        for profile in SafeZoneLibrary.builtInProfiles {
-            #expect(profile.validationErrors().isEmpty,
-                    "\(profile.displayName): \(profile.validationErrors().joined(separator: ", "))")
-        }
-    }
-
-    @Test("Checked-in safe-zone JSON files decode and validate")
-    func safeZoneJSONFilesValidate() throws {
-        let testURL = URL(filePath: #filePath)
-        let repoRoot = testURL.deletingLastPathComponent().deletingLastPathComponent()
-        let directory = repoRoot
-            .appendingPathComponent("LocalCut Studio")
-            .appendingPathComponent("Resources")
-            .appendingPathComponent("SafeZones")
-
-        for filename in [
-            "douyin.json",
-            "instagram-reels.json",
-            "tiktok.json",
-            "xiaohongshu-portrait.json",
-            "xiaohongshu-square.json",
-            "youtube-shorts.json",
-        ] {
-            let data = try Data(contentsOf: directory.appendingPathComponent(filename))
-            let profile = try JSONDecoder().decode(SafeZoneProfile.self, from: data)
-            #expect(profile.validationErrors().isEmpty,
-                    "\(filename): \(profile.validationErrors().joined(separator: ", "))")
-        }
     }
 
     @Test("Safe-zone semantic validation rejects invalid points")

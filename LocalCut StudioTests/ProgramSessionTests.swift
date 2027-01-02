@@ -35,14 +35,6 @@ struct ProgramSessionTests {
         ])
     }
 
-    private func makeTestBuffer(width: Int = 64, height: Int = 64) throws -> CVReadOnlyPixelBuffer {
-        var attributes = CVPixelBufferCreationAttributes(
-            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
-            size: CVImageSize(width: width, height: height))
-        attributes.backing = .ioSurface
-        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
-    }
-
     @Test("Starting a second session fails clearly")
     func secondSessionFails() async throws {
         let budget = EncoderBudget(maxConcurrent: 4)
@@ -56,16 +48,14 @@ struct ProgramSessionTests {
         try await session.start(
             sources: [source],
             scenes: [scene],
-            renderSize: CGSize(width: 1920, height: 1080),
-            onFrame: { _ in })
+            renderSize: CGSize(width: 1920, height: 1080))
 
         // Second start should fail.
-        await #expect(throws: ProgramSessionError.self) {
+        await #expect(throws: ProgramSessionError.sessionAlreadyRunning) {
             try await session.start(
                 sources: [source],
                 scenes: [scene],
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
+                renderSize: CGSize(width: 1920, height: 1080))
         }
 
         // Clean up.
@@ -89,15 +79,14 @@ struct ProgramSessionTests {
             try await session.start(
                 sources: [source],
                 scenes: [scene],
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
+                renderSize: CGSize(width: 1920, height: 1080))
         }
         #expect(await !session.isRunning)
         await preLease.relinquish(budget: budget)
     }
 
-    @Test("Partial setup failure cleans up leases")
-    func partialFailureCleansUp() async throws {
+    @Test("No sources throws")
+    func noSourcesThrows() async throws {
         let budget = EncoderBudget(maxConcurrent: 4)
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -108,8 +97,7 @@ struct ProgramSessionTests {
             try await session.start(
                 sources: [],
                 scenes: [testScene(sourceId: UUID())],
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
+                renderSize: CGSize(width: 1920, height: 1080))
         }
         #expect(await !session.isRunning)
     }
@@ -126,11 +114,9 @@ struct ProgramSessionTests {
         try await session.start(
             sources: [source],
             scenes: [scene],
-            renderSize: CGSize(width: 1920, height: 1080),
-            onFrame: { _ in })
+            renderSize: CGSize(width: 1920, height: 1080))
 
         let result = try await session.stop()
-        #expect(result.sessionID != UUID())
         #expect(result.duration.isValid)
         #expect(await !session.isRunning)
     }
@@ -171,8 +157,7 @@ struct ProgramSessionTests {
         try await session.start(
             sources: [source],
             scenes: [sceneA, sceneB],
-            renderSize: CGSize(width: 1920, height: 1080),
-            onFrame: { _ in })
+            renderSize: CGSize(width: 1920, height: 1080))
 
         await session.switchScene(to: sceneB.id)
 
@@ -252,28 +237,11 @@ struct ProgramSessionTests {
         try await session.start(
             sources: sources,
             scenes: [scene],
-            renderSize: CGSize(width: 1920, height: 1080),
-            onFrame: { _ in })
+            renderSize: CGSize(width: 1920, height: 1080))
 
         let result = try await session.stop()
         // Should have header with all 3 sources.
         #expect(result.manifest.header?.sources.count == 3)
-    }
-
-    @Test("No sources throws error")
-    func noSourcesThrows() async throws {
-        let budget = EncoderBudget(maxConcurrent: 4)
-        let dir = try tempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let session = ProgramSession(budget: budget, rootURL: dir)
-
-        await #expect(throws: ProgramSessionError.noSources) {
-            try await session.start(
-                sources: [],
-                scenes: [testScene(sourceId: UUID())],
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
-        }
     }
 
     @Test("No scenes throws error")
@@ -287,8 +255,7 @@ struct ProgramSessionTests {
             try await session.start(
                 sources: [testSource()],
                 scenes: [],
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
+                renderSize: CGSize(width: 1920, height: 1080))
         }
     }
 
@@ -308,12 +275,11 @@ struct ProgramSessionTests {
             ]),
         ]
 
-        await #expect(throws: ProgramSessionError.self) {
+        await #expect(throws: ProgramSessionError.hotkeyConflict(["1"])) {
             try await session.start(
                 sources: [testSource(id: sourceId)],
                 scenes: scenes,
-                renderSize: CGSize(width: 1920, height: 1080),
-                onFrame: { _ in })
+                renderSize: CGSize(width: 1920, height: 1080))
         }
     }
 }

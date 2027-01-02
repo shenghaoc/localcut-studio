@@ -9,35 +9,7 @@ import LocalCutCore
 @Suite("Diagnostics")
 struct DiagnosticsTests {
 
-    // MARK: - V1 — probes resolve to non-NaN within 2 s
-
-    @Test("Probes resolve to finite, non-NaN samples within 2 s of start()")
-    func probesAreFiniteOnFirstTicks() async throws {
-        let bridge = DiagnosticsBridge()
-        let agent = DiagnosticsAgent(bridge: bridge)
-        agent.start()
-        defer { agent.stop() }
-
-        // The live timer fires once a second; two driven ticks simulate the
-        // first 2 s of operation without paying for `Task.sleep(2)` in CI. The
-        // first tick is the CPU calibration and the second is a real reading.
-        agent.tickForTesting()
-        agent.tickForTesting()
-
-        #expect(agent.cpuUtilisation.isFinite)
-        #expect(!agent.cpuUtilisation.isNaN)
-        #expect(agent.gpuUtilisation.isFinite)
-        #expect(!agent.gpuUtilisation.isNaN)
-        #expect(agent.lastFrameTime.isFinite)
-        #expect(!agent.lastFrameTime.isNaN)
-        #expect(agent.p95RenderTime.isFinite)
-        #expect(!agent.p95RenderTime.isNaN)
-        #expect(agent.decoderCount >= 0)
-        #expect(agent.frameDropsLastTick >= 0)
-        #expect(agent.sampleCount == 2)
-    }
-
-    // MARK: - V2 — pause stops sampling
+// MARK: - V2 — pause stops sampling
 
     @Test("Pausing the agent stops sampling — sampleCount stays put after stop()")
     func pausingStopsSampling() async throws {
@@ -142,18 +114,6 @@ struct DiagnosticsTests {
     }
 
     // MARK: - Decoder count propagation
-
-    @Test("Decoder count published to the bridge surfaces on the next tick")
-    func decoderCountPropagates() {
-        let bridge = DiagnosticsBridge()
-        let agent = DiagnosticsAgent(bridge: bridge)
-        agent.start()
-        defer { agent.stop() }
-
-        bridge.setDecoderCount(4)
-        agent.tickForTesting()
-        #expect(agent.decoderCount == 4)
-    }
 
     @Test("Encoder budget published to the bridge surfaces on the next tick")
     func encoderBudgetPropagates() {

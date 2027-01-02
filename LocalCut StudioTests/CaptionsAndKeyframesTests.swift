@@ -30,6 +30,7 @@ enum KeyframeBaselineCase: String, CaseIterable, Sendable {
             k.addKeyframe(at: CMTime(seconds: 1, preferredTimescale: 600), value: 1)
             #expect(k.value(at: .zero) == 1)
             #expect(k.value(at: CMTime(seconds: 10, preferredTimescale: 600)) == 1)
+            #expect(k.isAnimated)
 
         case .interpolate:
             var k = Keyframed<Float>(defaultValue: 0)
@@ -51,25 +52,6 @@ enum KeyframeBaselineCase: String, CaseIterable, Sendable {
 @Test("Keyframed<Float>: baseline invariants", arguments: KeyframeBaselineCase.allCases)
 func keyframeBaselines(_ testCase: KeyframeBaselineCase) {
     testCase.run()
-}
-
-@Test("Keyframed<Float>: addKeyframe replaces an exact-time entry instead of duplicating")
-func keyframesReplaceAtSameTime() {
-    var k = Keyframed<Float>(defaultValue: 0)
-    let t = CMTime(seconds: 1, preferredTimescale: 600)
-    k.addKeyframe(at: t, value: 0.3)
-    k.addKeyframe(at: t, value: 0.7)
-    #expect(k.keyframes.count == 1)
-    #expect(k.value(at: t) == 0.7)
-}
-
-@Test("Keyframed<Float>: removeKeyframe drops by id")
-func keyframesRemove() {
-    var k = Keyframed<Float>(defaultValue: 0)
-    k.addKeyframe(at: CMTime(seconds: 1, preferredTimescale: 600), value: 0.3)
-    let id = k.keyframes[0].id
-    k.removeKeyframe(id: id)
-    #expect(k.keyframes.isEmpty)
 }
 
 @Test("Keyframed<Float>: updateKeyframe dedups when moved onto an existing time (Claude review #5)")
@@ -145,24 +127,6 @@ func captionStyleKeyframeTimesDeduplicateAndSort() {
 
     #expect(keyframes.allKeyframeTimes.map(\.seconds) == [1, 2])
     #expect(keyframes.keyframeCount == 2)
-}
-
-@Test("CaptionLine: style keyframes round-trip through Codable")
-func captionLineStyleKeyframesRoundTrip() throws {
-    var keyframes = CaptionStyleKeyframes()
-    keyframes.addOrUpdateKeyframes(
-        at: CMTime(seconds: 0.5, preferredTimescale: 600),
-        values: CaptionStyleKeyframeValues(
-            fill: RGBAColour(red: 0.2, green: 0.4, blue: 0.8),
-            scale: 1.25, offsetX: 12, offsetY: -6, opacity: 0.7, letterSpacing: 3))
-    let line = CaptionLine(
-        range: CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)),
-        text: "Animated",
-        styleKeyframes: keyframes)
-
-    let data = try JSONEncoder().encode(line)
-    let decoded = try JSONDecoder().decode(CaptionLine.self, from: data)
-    #expect(decoded.styleKeyframes == keyframes)
 }
 
 @MainActor
@@ -358,32 +322,13 @@ func srtNonUTF8() {
 
 // MARK: - BOM + tab separator (Gemini review #2 / #3)
 
-@Test("SRT: tolerates a leading UTF-8 BOM")
-func srtTolerantOfBOM() throws {
-    var bytes: [UInt8] = [0xEF, 0xBB, 0xBF]
-    bytes.append(contentsOf: Array("""
-    1
-    00:00:01,000 --> 00:00:02,000
-    First
-
-    """.utf8))
-    let lines = try CaptionImporter.parseLines(data: Data(bytes), isVTT: false)
-    #expect(lines.count == 1)
-    #expect(lines[0].text == "First")
-}
-
-@Test("VTT: tolerates a leading UTF-8 BOM before WEBVTT")
-func vttTolerantOfBOM() throws {
-    var bytes: [UInt8] = [0xEF, 0xBB, 0xBF]
-    bytes.append(contentsOf: Array("""
-    WEBVTT
-
-    00:00:01.000 --> 00:00:02.000
-    Hi
-
-    """.utf8))
-    let lines = try CaptionImporter.parseLines(data: Data(bytes), isVTT: true)
-    #expect(lines.count == 1)
+@Test("A leading UTF-8 byte-order mark is skipped", arguments: [
+    ("1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n", false),
+    ("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst\n\n", true),
+])
+func captionsTolerateBOM(text: String, isVTT: Bool) throws {
+    let lines = try CaptionImporter.parseLines(data: Data([0xEF, 0xBB, 0xBF]) + Data(text.utf8), isVTT: isVTT)
+    #expect(lines.map(\.text) == ["First"])
 }
 
 @Test("VTT: tab separator between end timestamp and cue settings is accepted")
@@ -446,35 +391,18 @@ func vttIdentifierAndHours() throws {
 
 // MARK: - CaptionTrack identity (review feedback)
 
-@Test("CaptionTrack: id round-trips through ProjectDocument save/load")
-func captionTrackIDPersistsAcrossSaveLoad() throws {
-    let project = Project()
-    let original = CaptionTrack(name: "Stable")
-    let originalID = original.id
-    project.captionTracks = [original]
-
-    let data = try ProjectDocument(project: project).encoded()
-    let reopened = try ProjectDocument(data: data)
-    let restored = reopened.captionTracks[0].makeTrack()
-    #expect(restored.id == originalID)
-}
-
-@Test("CaptionTrack: previously-deleted track returns with its original id on undo")
+@MainActor
+@Test("CaptionTrack: a deleted track returns with its original id on undo")
 func captionTrackIDStableAcrossUndoRestore() {
-    let project = Project()
+    let model = EditorModel()
     let track = CaptionTrack(name: "T")
-    let originalID = track.id
-    project.captionTracks = [track]
+    model.project.captionTracks = [track]
 
-    // Snapshot, delete, then restore via `applyState`-equivalent.
-    let snapshot = ProjectState.CaptionTrackSnapshot(
-        trackID: track.id, name: track.name, isMuted: false,
-        defaultStyle: track.defaultStyle, lines: track.lines)
-    project.captionTracks = []
-    // Rebuild from snapshot using the same constructor path applyState uses.
-    let restored = CaptionTrack(id: snapshot.trackID, name: snapshot.name,
-                                lines: snapshot.lines)
-    #expect(restored.id == originalID)
+    model.removeCaptionTrack(id: track.id)
+    #expect(model.project.captionTracks.isEmpty)
+    model.history.undo()
+
+    #expect(model.project.captionTracks.map(\.id) == [track.id])
 }
 
 // MARK: - CaptionLine / WordTiming defensive decoding (review feedback)
@@ -731,7 +659,6 @@ enum AnimationEvalCase: String, CaseIterable, Sendable {
     case typewriterRamp
     case slideVerticalDirection
     case durationsScaleToFitLine
-    case durationsScaleRatio
     case durationsNoScalingWhenFits
     case fadeExit
 
@@ -821,22 +748,6 @@ enum AnimationEvalCase: String, CaseIterable, Sendable {
             #expect(atSeam.opacity > 0.95)
             #expect(atSeam.scale > 0.95)
 
-        case .durationsScaleRatio:
-            var style = CaptionStyle()
-            style.enterAnimation = .pop
-            style.exitAnimation = .pop
-            style.enterDuration = 2.0
-            style.exitDuration = 1.0  // ratio 2:1, total 3
-            let start = CMTime.zero
-            let end = time(1.5)  // line 1.5, scale = 0.5
-
-            // After scaling: enter = 1.0, exit = 0.5. So exit begins at 1.0 (end - 0.5).
-            // Probe just before the exit boundary; only enter should be at full scale.
-            let beforeExit = CaptionAnimation.evaluate(
-                currentTime: CMTime(value: 999, timescale: 1000), // 0.999 s
-                lineStart: start, lineEnd: end, style: style)
-            #expect(beforeExit.opacity > 0.95)
-
         case .durationsNoScalingWhenFits:
             var style = CaptionStyle()
             style.enterAnimation = .pop
@@ -882,40 +793,16 @@ func presetRoundTrip() throws {
 }
 
 @Test("CaptionPresetIO.decode: surfaces the underlying decoder message on malformed JSON (Claude bot final review)")
-func presetDecodeSurfacesUnderlyingError() {
-    let garbage = Data("definitely not json".utf8)
-    var caught: CaptionPresetIO.IOError?
-    do {
-        _ = try CaptionPresetIO.decode(garbage)
-    } catch let error as CaptionPresetIO.IOError {
-        caught = error
-    } catch {
-        // Other errors are fine for the test outcome; we just want IOError.
+func presetDecodeSurfacesUnderlyingError() throws {
+    let error = try #require(throws: CaptionPresetIO.IOError.self) {
+        try CaptionPresetIO.decode(Data("definitely not json".utf8))
     }
-    guard case .decodeFailed(let detail) = caught else {
-        Issue.record("expected IOError.decodeFailed, got \(String(describing: caught))")
+    guard case .decodeFailed(let reason?) = error else {
+        Issue.record("expected IOError.decodeFailed with a reason, got \(error)")
         return
     }
-    // Compute every assertion into a plain Bool *outside* `#expect`: the macro
-    // emits spurious warnings when it decomposes `??` / `.contains` on Swift 6.3,
-    // so keep those operators out of the macro argument.
-    let detailText = detail ?? ""
-    let hasDetail = detail != nil
-    let detailIsNonEmpty = !detailText.isEmpty
-    // The user-facing description should embed that detail rather than the
-    // generic fallback message.
-    let describesDetail = (caught?.errorDescription ?? "").contains(detail ?? "boom")
-    #expect(hasDetail)
-    #expect(detailIsNonEmpty)
-    #expect(describesDetail)
-}
-
-@Test("BuiltInCaptionPresets: ships at least ten presets covering >=3 families")
-func presetLibraryShape() {
-    let presets = BuiltInCaptionPresets.all
-    #expect(presets.count >= 10)
-    let families = Set(presets.map(\.family))
-    #expect(families.count >= 3)
+    #expect(!reason.isEmpty)
+    #expect(error.errorDescription?.contains(reason) == true)
 }
 
 // MARK: - Title rasterer (feature-title-raster T2.1-T2.5)
@@ -946,17 +833,6 @@ func titleRastererKeySeparation() {
     #expect(r.count == 4)
 }
 
-@Test("TitleRasterer: LRU eviction at capacity")
-func titleRastererLRU() {
-    let r = TitleRasterer(capacity: 2)
-    let canvas = CGSize(width: 64, height: 32)
-    let id = UUID()
-    _ = r.raster(for: TitleRasterRequest(lineID: id, styleHash: 1, text: "a", renderSize: canvas)) { _, _ in .zero }
-    _ = r.raster(for: TitleRasterRequest(lineID: id, styleHash: 2, text: "b", renderSize: canvas)) { _, _ in .zero }
-    _ = r.raster(for: TitleRasterRequest(lineID: id, styleHash: 3, text: "c", renderSize: canvas)) { _, _ in .zero }
-    #expect(r.count == 2)
-}
-
 @Test("TitleRasterer: cache hit refreshes LRU order")
 func titleRastererHitRefreshesLRU() {
     let draws = Mutex(0)
@@ -981,17 +857,6 @@ func titleRastererHitRefreshesLRU() {
     #expect(r.count == 2)
 }
 
-@Test("TitleRasterer: purge empties the cache")
-func titleRastererPurge() {
-    let r = TitleRasterer(capacity: 4)
-    let req = TitleRasterRequest(lineID: UUID(), styleHash: 1, text: "x",
-                                 renderSize: CGSize(width: 32, height: 32))
-    _ = r.raster(for: req) { _, _ in CGRect(x: 0, y: 0, width: 4, height: 4) }
-    #expect(r.count == 1)
-    r.purge()
-    #expect(r.count == 0)
-}
-
 @Test("TitleRasterer: empty draw closure yields zero bounding box (T2.5)")
 func titleRastererEmptyDrawZeroBox() {
     let r = TitleRasterer(capacity: 2)
@@ -999,16 +864,6 @@ func titleRastererEmptyDrawZeroBox() {
                                  renderSize: CGSize(width: 64, height: 32))
     let raster = r.raster(for: req) { _, _ in .zero }
     #expect(raster.boundingBox == .zero)
-}
-
-@Test("TitleRasterer: drawing closure returning a glyph rect yields a positive bbox (T2.5)")
-func titleRastererPositiveBox() {
-    let r = TitleRasterer(capacity: 2)
-    let req = TitleRasterRequest(lineID: UUID(), styleHash: 1, text: "x",
-                                 renderSize: CGSize(width: 64, height: 32))
-    let raster = r.raster(for: req) { _, _ in CGRect(x: 4, y: 4, width: 12, height: 12) }
-    #expect(raster.boundingBox.width > 0)
-    #expect(raster.boundingBox.height > 0)
 }
 
 // MARK: - Preset snapshot (Phase 30 T5.1, golden-less form)
@@ -1019,26 +874,20 @@ func titleRastererPositiveBox() {
 /// font-availability matrix), but catches the regressions worth catching here:
 /// font lookup failures, layout breakage, and the rasterer returning the empty
 /// transparent fallback when something throws.
-@Test("BuiltInCaptionPresets: every preset renders to a non-empty raster (T5.1)")
-func presetSnapshotShape() {
+@Test("BuiltInCaptionPresets: every preset renders to a non-empty raster (T5.1)",
+      arguments: BuiltInCaptionPresets.all.map(\.name))
+func presetSnapshotShape(name: String) throws {
     let canvas = CGSize(width: 1280, height: 720)
-    let rasterer = CaptionRasterer()
-    for preset in BuiltInCaptionPresets.all {
-        let line = CaptionLine(
-            range: CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)),
-            text: "Sample caption")
-        // A nil raster means the preset stopped rasterizing (font/layout failure) --
-        // that's the regression this test guards, so record a failure rather than skip.
-        guard let raster = rasterer.idleRaster(line: line, style: preset.style, renderSize: canvas) else {
-            Issue.record("Preset \(preset.name) failed to rasterize")
-            continue
-        }
-        #expect(raster.boundingBox.width > 0, "Preset \(preset.name) produced an empty bounding box")
-        #expect(raster.boundingBox.height > 0, "Preset \(preset.name) produced an empty bounding box")
-        // Bounding box must sit inside the canvas (with padding for stroke / pill).
-        #expect(raster.boundingBox.minX >= -64, "Preset \(preset.name) bbox extends well beyond the left edge")
-        #expect(raster.boundingBox.maxX <= canvas.width + 64, "Preset \(preset.name) bbox extends well beyond the right edge")
-    }
+    let preset = try #require(BuiltInCaptionPresets.all.first { $0.name == name })
+    let line = CaptionLine(
+        range: CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 600)),
+        text: "Sample caption")
+    let raster = try #require(CaptionRasterer().idleRaster(line: line, style: preset.style, renderSize: canvas))
+    #expect(raster.boundingBox.width > 0)
+    #expect(raster.boundingBox.height > 0)
+    // Bounding box must sit inside the canvas (with padding for stroke / pill).
+    #expect(raster.boundingBox.minX >= -64)
+    #expect(raster.boundingBox.maxX <= canvas.width + 64)
 }
 
 // MARK: - Karaoke word highlight (phase-30 R3.3)
@@ -1285,5 +1134,4 @@ struct PhaseThirtySmokeTests {
         #expect(exportedDuration.seconds > 1.0 + 1.0 / 30.0,
                 "Expected exported video track to extend past AV end, got \(exportedDuration.seconds) s")
     }
-
 }

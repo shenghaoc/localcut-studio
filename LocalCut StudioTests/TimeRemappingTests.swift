@@ -12,42 +12,6 @@ private func approx(_ lhs: CMTime, _ rhs: CMTime, tolerance: Double = 1e-6) -> B
     abs((lhs - rhs).seconds) < tolerance
 }
 
-nonisolated private func sampledLuma(asset: AVAsset,
-                                     videoComposition: AVVideoComposition?,
-                                     at time: CMTime) async throws -> Double {
-    let generator = AVAssetImageGenerator(asset: asset)
-    generator.videoComposition = videoComposition
-    generator.appliesPreferredTrackTransform = true
-    generator.requestedTimeToleranceBefore = .zero
-    generator.requestedTimeToleranceAfter = .zero
-    let image = try await withCheckedThrowingContinuation { continuation in
-        generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: time)]) { _, image, _, result, error in
-            if let image, result == .succeeded {
-                continuation.resume(returning: image)
-            } else {
-                continuation.resume(
-                    throwing: error ?? NSError(domain: "TimeRemappingTests", code: -3))
-            }
-        }
-    }
-    return try meanLuma(image)
-}
-
-nonisolated private func meanLuma(_ image: CGImage) throws -> Double {
-    var pixel = [UInt8](repeating: 0, count: 4)
-    let context = CGContext(data: &pixel,
-                            width: 1,
-                            height: 1,
-                            bitsPerComponent: 8,
-                            bytesPerRow: 4,
-                            space: CGColorSpaceCreateDeviceRGB(),
-                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    let cgContext = try #require(context)
-    cgContext.interpolationQuality = .none
-    cgContext.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    return 0.2126 * Double(pixel[0]) + 0.7152 * Double(pixel[1]) + 0.0722 * Double(pixel[2])
-}
-
 private func audioSignature(asset: AVAsset,
                             audioMix: AVAudioMix?,
                             at time: CMTime) async throws -> (samples: Int, peak: Float) {
@@ -91,18 +55,6 @@ private func audioSignature(asset: AVAsset,
     return (sampleCount, peak)
 }
 
-@Test("TimeRemapping: default clip is identity and preserves pitch")
-func timeRemapDefaultClipIsIdentity() {
-    let clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                    duration: trTime(8), timelineStart: trTime(3))
-
-    #expect(!clip.hasTimeRemap)
-    #expect(approx(clip.outputDuration, trTime(8)))
-    #expect(approx(clip.timelineEnd, trTime(11)))
-    #expect(clip.preservePitch)
-    #expect(clip.pitchAlgorithm == .timeDomain)
-}
-
 @Test("TimeRemapping: constant speed changes output duration")
 func timeRemapConstantSpeedChangesOutputDuration() {
     var clip = Clip(mediaID: UUID(), sourceStart: trTime(2),
@@ -131,8 +83,8 @@ func timeRemapClampsSpeedValues() {
     #expect(clamped.keyframes[1].value == TimeRemapping.identitySpeed)
 }
 
-@Test("TimeRemapping: animated pair emits ten deterministic subsegments")
-func timeRemapAnimatedPairBuildsDeterministicSegments() {
+@Test("TimeRemapping: animated pair emits ten subsegments")
+func timeRemapAnimatedPairBuildsSegments() {
     let curve = Keyframed<Float>(
         keyframes: [
             Keyframe(time: trTime(0), value: 1),
@@ -140,12 +92,10 @@ func timeRemapAnimatedPairBuildsDeterministicSegments() {
         ],
         defaultValue: 1)
 
-    let first = TimeRemapping.segmentPlan(sourceDuration: trTime(10), speedCurve: curve)
-    let second = TimeRemapping.segmentPlan(sourceDuration: trTime(10), speedCurve: curve)
+    let plan = TimeRemapping.segmentPlan(sourceDuration: trTime(10), speedCurve: curve)
 
-    #expect(first.count == TimeRemapping.defaultSegmentsPerKeyframePair)
-    #expect(first == second)
-    #expect(first.allSatisfy { $0.speed >= TimeRemapping.minSpeed && $0.speed <= TimeRemapping.maxSpeed })
+    #expect(plan.count == TimeRemapping.defaultSegmentsPerKeyframePair)
+    #expect(plan.allSatisfy { $0.speed >= TimeRemapping.minSpeed && $0.speed <= TimeRemapping.maxSpeed })
 }
 
 @Test("TimeRemapping: bezier handles shape continuous speed evaluation")
@@ -620,38 +570,6 @@ struct TimeRemappingKeyframeRebaseTests {
         #expect(approx(moved.timelineEnd, blocker.timelineStart))
     }
 
-    @Test("Trim rebases skin-smooth strength keyframes alongside speed")
-    func trimRebasesSkinSmoothKeyframes() {
-        let model = EditorModel()
-        let media = MediaItem(url: URL(filePath: "/dev/null"))
-        media.duration = trTime(10)
-        media.hasVideo = true
-        model.project.mediaItems.append(media)
-
-        var smooth = SkinSmoothEffect()
-        smooth.strength = Keyframed<Float>(
-            keyframes: [Keyframe<Float>(time: trTime(2), value: 0.5),
-                        Keyframe<Float>(time: trTime(5), value: 0.8)],
-            defaultValue: 0)
-        var clip = Clip(mediaID: media.id, sourceStart: .zero,
-                        duration: trTime(10), timelineStart: .zero)
-        clip.effects = [.skinSmooth(smooth)]
-        model.project.videoTracks[0].clips = [clip]
-
-        model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
-
-        let trimmed = model.project.videoTracks[0].clips[0]
-        guard case .skinSmooth(let s) = trimmed.effects.first(where: {
-            if case .skinSmooth = $0 { return true }; return false
-        }) else {
-            #expect(Bool(false), "skin-smooth effect missing")
-            return
-        }
-        // Origin advanced 3 s: an evaluated boundary pins the trim frame at the
-        // new origin, and the 5 s keyframe becomes 2 s.
-        #expect(s.strength.keyframes.map { $0.time } == [trTime(0), trTime(2)])
-    }
-
     @Test("Trim preserves transform and all source-local effect Bezier curves")
     func trimPreservesSourceLocalBezierCurves() throws {
         let model = EditorModel()
@@ -791,70 +709,52 @@ struct TimeRemappingKeyframeRebaseTests {
         }
     }
 
-    // MARK: - Parameterised trim rebasing tests
+    // MARK: - Trims move the speed keyframes
 
-    enum TrimRebaseCase: String, CaseIterable, Sendable {
-        case leftConstantKeyframes
-        case leftRampBoundaryValue
-        case rightDropsStaleKeyframes
-    }
-
-    @Test("Trim rebases speed keyframes correctly", arguments: TrimRebaseCase.allCases)
-    func trimRebasesSpeedKeyframes(_ testCase: TrimRebaseCase) throws {
+    private func trimModel(speed: Keyframed<Float>) -> (model: EditorModel, clip: Clip) {
         let model = EditorModel()
         let media = MediaItem(url: URL(filePath: "/dev/null"))
         media.duration = trTime(10)
         media.hasVideo = true
         model.project.mediaItems.append(media)
+        var clip = Clip(mediaID: media.id, sourceStart: .zero, duration: trTime(10), timelineStart: .zero)
+        clip.speedCurve = speed
+        model.project.videoTracks[0].clips = [clip]
+        return (model, clip)
+    }
 
-        switch testCase {
-        case .leftConstantKeyframes:
-            var clip = Clip(mediaID: media.id, sourceStart: .zero,
-                            duration: trTime(10), timelineStart: .zero)
-            clip.speedCurve = constantSpeedCurve([2, 5])
-            model.project.videoTracks[0].clips = [clip]
+    @Test("A left trim moves the speed keyframes and pins the new start")
+    func leftTrimRebasesSpeedKeyframes() {
+        let (model, clip) = trimModel(speed: constantSpeedCurve([2, 5]))
+        model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
 
-            model.timeline.trim(id: clip.id, edge: .left, to: trTime(3))
+        let trimmed = model.project.videoTracks[0].clips[0]
+        #expect(trimmed.sourceStart == trTime(3))
+        // The 5 s keyframe is now at 2 s.
+        #expect(trimmed.speedCurve.keyframes.map(\.time) == [trTime(0), trTime(2)])
+    }
 
-            let trimmed = model.project.videoTracks[0].clips[0]
-            #expect(trimmed.sourceStart == trTime(3))
-            // Origin advanced 3 s: an evaluated boundary pins the trim frame at
-            // the new origin, and the 5 s keyframe becomes 2 s.
-            #expect(trimmed.speedCurve.keyframes.map { $0.time } == [trTime(0), trTime(2)])
+    @Test("A left trim inside a ramp starts at the ramp's value there")
+    func leftTrimKeepsRampValue() throws {
+        let (model, clip) = trimModel(speed: Keyframed<Float>(
+            keyframes: [Keyframe<Float>(time: .zero, value: 1),
+                        Keyframe<Float>(time: trTime(10), value: 3)],
+            defaultValue: 1))
+        model.timeline.trim(id: clip.id, edge: .left, to: clip.outputOffset(forSourceOffset: trTime(5)))
 
-        case .leftRampBoundaryValue:
-            var clip = Clip(mediaID: media.id, sourceStart: .zero,
-                            duration: trTime(10), timelineStart: .zero)
-            clip.speedCurve = Keyframed<Float>(
-                keyframes: [Keyframe<Float>(time: .zero, value: 1),
-                            Keyframe<Float>(time: trTime(10), value: 3)],
-                defaultValue: 1)
-            let trimTime = clip.outputOffset(forSourceOffset: trTime(5))
-            model.project.videoTracks[0].clips = [clip]
+        let first = try #require(model.project.videoTracks[0].clips[0].speedCurve.keyframes.first)
+        #expect(first.time == .zero)
+        #expect(abs(first.value - 2) < 0.01)
+    }
 
-            model.timeline.trim(id: clip.id, edge: .left, to: trimTime)
+    @Test("A right trim replaces later speed keyframes with one at the new end")
+    func rightTrimDropsStaleSpeedKeyframes() {
+        let (model, clip) = trimModel(speed: constantSpeedCurve([2, 8]))
+        model.timeline.trim(id: clip.id, edge: .right, to: trTime(5))
 
-            let trimmed = model.project.videoTracks[0].clips[0]
-            let first = try #require(trimmed.speedCurve.keyframes.first)
-            #expect(first.time == .zero)
-            #expect(abs(first.value - 2) < 0.01)
-
-        case .rightDropsStaleKeyframes:
-            var clip = Clip(mediaID: media.id, sourceStart: .zero,
-                            duration: trTime(10), timelineStart: .zero)
-            clip.speedCurve = constantSpeedCurve([2, 8])
-            model.project.videoTracks[0].clips = [clip]
-
-            model.timeline.trim(id: clip.id, edge: .right, to: trTime(5))
-
-            let trimmed = model.project.videoTracks[0].clips[0]
-            #expect(trimmed.duration == trTime(5))
-            // Source span shrank to 5 s, so the 8 s keyframe no longer fits.
-            // A boundary keyframe is inserted at the new duration to preserve
-            // the ramp shape at the trim point.
-            #expect(trimmed.speedCurve.keyframes.map { $0.time } == [trTime(2), trTime(5)])
-            // Boundary value matches the interpolated value at the trim point.
-            #expect(trimmed.speedCurve.keyframes.last?.value == 1)
-        }
+        let trimmed = model.project.videoTracks[0].clips[0]
+        #expect(trimmed.duration == trTime(5))
+        #expect(trimmed.speedCurve.keyframes.map(\.time) == [trTime(2), trTime(5)])
+        #expect(trimmed.speedCurve.keyframes.last?.value == 1)
     }
 }

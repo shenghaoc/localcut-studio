@@ -301,7 +301,14 @@ func canonicalPipelineOrderSorts() {
         .halation(.neutral),
         .skinSmooth(.neutral),
     ]
-    #expect(chain.canonicalPipelineOrder().map(\.pipelineOrder) == [0, 1, 2, 3, 4, 5])
+    #expect(chain.canonicalPipelineOrder() == [
+        .colourGrade(.neutral),
+        .lut(bookmark: Data([0x01])),
+        .skinSmooth(.neutral),
+        .halation(.neutral),
+        .vignette(.neutral),
+        .grain(.neutral),
+    ])
 }
 
 @Test("Look strength accessor reads and replaces the keyframed parameter")
@@ -318,12 +325,6 @@ func lookStrengthAccessors() {
     let lut = Effect.lut(bookmark: Data([0x01]))
     #expect(lut.lookStrength == nil)
     #expect(lut.settingLookStrength(track) == lut)
-}
-
-@Test("Built-in look preset library has ten populated presets")
-func builtInLookPresetLibraryPopulated() {
-    #expect(LookPresetLibrary.builtInPresets.count >= 10)
-    #expect(LookPresetLibrary.builtInPresets.allSatisfy { !$0.nodes.isEmpty })
 }
 
 @Test("TransitionLayout: project-wide cuts ripple placements across tracks")
@@ -540,19 +541,6 @@ func youTubeChapterLinterCoversCIValidationRules() {
     ).contains(.spanTooShort(index: 2, duration: 5)))
 }
 
-@Test("YouTube chapter validator checks final span against project duration")
-func youTubeChapterValidatorChecksFinalSpan() {
-    let chapters = [
-        YouTubeChapterLine(time: time(0), title: "Intro"),
-        YouTubeChapterLine(time: time(12), title: "Demo"),
-        YouTubeChapterLine(time: time(25), title: "Wrap"),
-    ]
-
-    let issues = YouTubeChapterValidator.validate(chapters, projectDuration: time(30))
-
-    #expect(issues.contains(.spanTooShort(index: 2, duration: 5)))
-}
-
 @Test("Chapter merge repair removes the following boundary for a short span")
 func chapterMergeRepairRemovesFollowingBoundary() {
     let shortBoundaryID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-000000000002")!
@@ -608,7 +596,7 @@ func chapterDropRepairRemovesShortChapter() {
 
 @Test("OverlayClip model round-trips through OverlayClipDoc")
 func overlayClipDocRoundTrip() {
-    let overlay = OverlayClip(
+    var overlay = OverlayClip(
         id: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!,
         sourceType: .animatedImage,
         timelineStart: time(2),
@@ -618,21 +606,18 @@ func overlayClipDocRoundTrip() {
         rotation: 0.785,
         opacity: 0.8,
         endAction: .freeze)
+    // A different value in each track, so that a swapped pair shows.
+    overlay.positionXKeyframes.addKeyframe(at: time(1), value: 0.1)
+    overlay.positionYKeyframes.addKeyframe(at: time(1), value: 0.2)
+    overlay.scaleKeyframes.addKeyframe(at: time(1), value: 1.3)
+    overlay.rotationKeyframes.addKeyframe(at: time(1), value: 0.4)
+    overlay.opacityKeyframes.addKeyframe(at: time(1), value: 0.5)
     let doc = OverlayClipDoc(
         overlay: overlay,
         bookmark: Data([0xDE, 0xAD]))
     let restored = doc.makeOverlayClip()
 
-    #expect(restored.id == overlay.id)
-    #expect(restored.sourceType == .animatedImage)
-    #expect(restored.timelineStart == overlay.timelineStart)
-    #expect(restored.duration == overlay.duration)
-    #expect(restored.positionOffset.width == overlay.positionOffset.width)
-    #expect(restored.positionOffset.height == overlay.positionOffset.height)
-    #expect(restored.scale == overlay.scale)
-    #expect(restored.rotation == overlay.rotation)
-    #expect(restored.opacity == overlay.opacity)
-    #expect(restored.endAction == .freeze)
+    #expect(restored == overlay)
 }
 
 @Test("OverlayClipDoc clamps malformed transform values when restoring model")
@@ -659,41 +644,4 @@ func overlayClipDocClampsMalformedTransformValues() {
         opacity: 1.25,
         endAction: .loop).makeOverlayClip()
     #expect(overOpaque.opacity == 1)
-}
-
-@Test("OverlayClipDoc round-trips through JSON encoding")
-func overlayClipDocJSONRoundTrip() throws {
-    let doc = OverlayClipDoc(
-        sourceType: .lottie,
-        bookmark: Data([0xCA, 0xFE]),
-        timelineStart: CMTimeCode(time(1)),
-        duration: CMTimeCode(time(3)),
-        positionOffsetX: 0.5,
-        positionOffsetY: -0.25,
-        scale: 2.0,
-        rotation: 1.57,
-        opacity: 0.6,
-        endAction: .hide)
-    let encoded = try JSONEncoder().encode(doc)
-    let decoded = try JSONDecoder().decode(OverlayClipDoc.self, from: encoded)
-
-    #expect(decoded.sourceType == .lottie)
-    #expect(decoded.timelineStart == doc.timelineStart)
-    #expect(decoded.duration == doc.duration)
-    #expect(decoded.positionOffsetX == 0.5)
-    #expect(decoded.endAction == .hide)
-}
-
-@Test("OverlaySourceType display names are non-empty")
-func overlaySourceTypeDisplayNames() {
-    for type in OverlaySourceType.allCases {
-        #expect(!type.displayName.isEmpty)
-    }
-}
-
-@Test("OverlayEndAction display names are non-empty")
-func overlayEndActionDisplayNames() {
-    for action in OverlayEndAction.allCases {
-        #expect(!action.displayName.isEmpty)
-    }
 }

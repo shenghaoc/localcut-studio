@@ -5,8 +5,6 @@ import CoreMedia
 
 // MARK: - PCM sample type
 
-/// Discriminated union over the two PCM sample types used in audio tests,
-/// avoiding the need for three near-identical buffer-creation functions.
 enum PCMSampleType {
     case int16([Int16])
     case float32([Float])
@@ -15,10 +13,6 @@ enum PCMSampleType {
 // MARK: - Generic PCM sample-buffer factory
 
 /// Creates a `CMSampleBuffer` containing interleaved PCM audio data.
-///
-/// Replaces the three private helpers that previously lived in
-/// `AudioMasterBusTests.swift` (`makePCMInt16SampleBuffer`,
-/// `makeFragmentedPCMInt16SampleBuffer`, `makePCMFloat32SampleBuffer`).
 ///
 /// - Parameters:
 ///   - sampleType: An enum carrying either `[Int16]` or `[Float]` samples.
@@ -226,48 +220,6 @@ func makePCMSampleBuffer(
                       userInfo: [NSLocalizedDescriptionKey: "CMSampleBufferCreate failed (\(sampleStatus))"])
     }
     return sampleBuffer
-}
-
-// MARK: - Convenience wrappers for existing call-sites
-
-/// Creates a contiguous Int16 PCM sample buffer.
-func makePCMInt16SampleBuffer(
-    samples: [Int16],
-    channels: Int,
-    sampleRate: Int = 48_000
-) throws -> CMSampleBuffer {
-    try makePCMSampleBuffer(
-        sampleType: .int16(samples),
-        channels: channels,
-        sampleRate: sampleRate
-    )
-}
-
-/// Creates a fragmented Int16 PCM sample buffer (two appended memory blocks).
-func makeFragmentedPCMInt16SampleBuffer(
-    samples: [Int16],
-    channels: Int,
-    sampleRate: Int = 48_000
-) throws -> CMSampleBuffer {
-    try makePCMSampleBuffer(
-        sampleType: .int16(samples),
-        channels: channels,
-        sampleRate: sampleRate,
-        fragmented: true
-    )
-}
-
-/// Creates a contiguous Float32 PCM sample buffer.
-func makePCMFloat32SampleBuffer(
-    samples: [Float],
-    channels: Int,
-    sampleRate: Int = 48_000
-) throws -> CMSampleBuffer {
-    try makePCMSampleBuffer(
-        sampleType: .float32(samples),
-        channels: channels,
-        sampleRate: sampleRate
-    )
 }
 
 // MARK: - CMTime helper

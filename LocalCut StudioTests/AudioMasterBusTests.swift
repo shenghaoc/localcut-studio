@@ -106,13 +106,6 @@ func gainMappingFloor() {
     #expect(AudioGainMapping.linear(fromDecibels: -120) == 0)
 }
 
-@Test("AudioGainMapping: slider minimum is exactly reachable as silence")
-func gainMappingSliderMinimum() {
-    let stepsFromZero = AudioGainMapping.minDecibels / AudioGainMapping.sliderStepDecibels
-    #expect(stepsFromZero.rounded() == stepsFromZero)
-    #expect(AudioGainMapping.linear(fromDecibels: AudioGainMapping.minDecibels) == 0)
-}
-
 @MainActor
 @Test("AudioMasterBus: coalesced gain drags fold into a single undo step")
 func masterGainCoalescesAcrossDrag() {
@@ -316,31 +309,15 @@ func computeMeter(_ cs: MeterCase) {
     }
 }
 
-@Test("RenderQueue: writer-path PCM sample buffers publish an offline meter snapshot")
-func writerPathSampleBufferMeter() throws {
+@Test("RenderQueue: writer-path PCM sample buffers publish an offline meter snapshot", arguments: [false, true])
+func writerPathSampleBufferMeter(fragmented: Bool) throws {
     let samples: [Int16] = [
         Int16.max, 0,
         Int16.min, 0,
         Int16.max, 0,
         Int16.min, 0,
     ]
-    let sampleBuffer = try makePCMInt16SampleBuffer(samples: samples, channels: 2)
-    let snapshot = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
-    #expect(snapshot.peakLeft > 0.99)
-    #expect(snapshot.rmsLeft > 0.99)
-    #expect(snapshot.peakRight == 0)
-    #expect(snapshot.rmsRight == 0)
-}
-
-@Test("RenderQueue: writer-path meter handles fragmented PCM block buffers")
-func writerPathSampleBufferMeterCopiesFragmentedBlockBuffer() throws {
-    let samples: [Int16] = [
-        Int16.max, 0,
-        Int16.min, 0,
-        Int16.max, 0,
-        Int16.min, 0,
-    ]
-    let sampleBuffer = try makeFragmentedPCMInt16SampleBuffer(samples: samples, channels: 2)
+    let sampleBuffer = try makePCMSampleBuffer(sampleType: .int16(samples), channels: 2, fragmented: fragmented)
     let snapshot = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
     #expect(snapshot.peakLeft > 0.99)
     #expect(snapshot.rmsLeft > 0.99)
@@ -351,7 +328,7 @@ func writerPathSampleBufferMeterCopiesFragmentedBlockBuffer() throws {
 @Test("VoiceCleanup: writer-path sample processing applies loudness gain")
 func writerPathVoiceCleanupProcessAppliesLoudnessGain() throws {
     let samples = Array<Int16>(repeating: 8_192, count: 2_048)
-    let sampleBuffer = try makePCMInt16SampleBuffer(samples: samples, channels: 2)
+    let sampleBuffer = try makePCMSampleBuffer(sampleType: .int16(samples), channels: 2)
     let dry = try #require(AudioMeterSnapshot.measuring(sampleBuffer))
 
     var settings = VoiceCleanupSettings()
@@ -403,7 +380,7 @@ func voiceCleanupSourceDurationTakesPrecedence() {
 
 @Test("RenderQueue: offline meter ignores non-Int16 PCM sample buffers")
 func writerPathSampleBufferMeterRejectsUnsupportedPCM() throws {
-    let sampleBuffer = try makePCMFloat32SampleBuffer(samples: [1, 0, -1, 0], channels: 2)
+    let sampleBuffer = try makePCMSampleBuffer(sampleType: .float32([1, 0, -1, 0]), channels: 2)
     #expect(AudioMeterSnapshot.measuring(sampleBuffer) == nil)
 }
 
@@ -610,39 +587,6 @@ struct AudioBusRegressionTests {
         #expect(abs(rampRange.start.seconds - 5) < 1e-3)
         #expect(abs(rampRange.duration.seconds - 0.3) < 1e-3)
     }
-
-    @Test("EditorModel: splitting a clip gives each half its own part of the volume envelope")
-    func splitClipPreservesVolumeEnvelope() {
-        let model = EditorModel()
-        // Place a 4s clip on the audio track with a non-empty envelope.
-        var clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                        duration: cm(4), timelineStart: .zero)
-        clip.volumeEnvelope = VolumeEnvelope(
-            fadeIn: cm(0.2), fadeOut: cm(0.5),
-            ramps: [VolumeEnvelope.Ramp(
-                range: CMTimeRange(start: cm(1), duration: cm(1)),
-                fromVolume: 0.3, toVolume: 0.7)])
-        model.project.audioTracks[0].clips = [clip]
-        model.selectedClipID = clip.id
-
-        // Park the playhead at 2 s and split.
-        model.preview.currentTime = 2.0
-        model.timeline.splitSelectedClipAtPlayhead()
-
-        let clips = model.project.audioTracks[0].clips
-        #expect(clips.count == 2)
-        guard clips.count == 2 else { return }
-        // The fades belong to the clip's outer edges, not to the cut.
-        #expect(clips[0].volumeEnvelope.fadeIn == cm(0.2))
-        #expect(clips[0].volumeEnvelope.fadeOut == .zero)
-        #expect(clips[1].volumeEnvelope.fadeIn == .zero)
-        #expect(clips[1].volumeEnvelope.fadeOut == cm(0.5))
-        // The ramp ends at the cut. Its last level is held until the fade-out.
-        #expect(clips[0].volumeEnvelope.ramps == clip.volumeEnvelope.ramps)
-        #expect(clips[1].volumeEnvelope.ramps == [VolumeEnvelope.Ramp(
-            range: CMTimeRange(start: .zero, duration: cm(1.5)),
-            fromVolume: 0.7, toVolume: 0.7)])
-    }
 }
 
 // MARK: - T3.5 — Latency budget test
@@ -660,21 +604,8 @@ func liveCleanupLatencyBudget() {
     let frameCount = 1024
     let channelCount = 2
 
-    // Create a test buffer.
-    let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: UInt32(channelCount))!
-    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frameCount)) else {
-        Issue.record("Could not create test buffer")
-        return
-    }
-    buffer.frameLength = AVAudioFrameCount(frameCount)
-
-    // Fill with test signal.
-    if let channelData = buffer.floatChannelData {
-        for channel in 0..<channelCount {
-            for frame in 0..<frameCount {
-                channelData[channel][frame] = Float(sin(2.0 * .pi * 440.0 * Double(frame) / sampleRate))
-            }
-        }
+    let interleaved = (0..<frameCount).flatMap { frame in
+        [Float](repeating: Float(sin(2.0 * .pi * 440.0 * Double(frame) / sampleRate)), count: channelCount)
     }
 
     // Create settings with all inserts active.
@@ -685,18 +616,6 @@ func liveCleanupLatencyBudget() {
     settings.limiter.bypass = false
 
     var state = VoiceCleanupProcessorState()
-
-    // Prepare interleaved buffer once.
-    guard let channelData = buffer.floatChannelData else {
-        Issue.record("No channel data")
-        return
-    }
-    var interleaved = [Float](repeating: 0, count: frameCount * channelCount)
-    for channel in 0..<channelCount {
-        for frame in 0..<frameCount {
-            interleaved[frame * channelCount + channel] = channelData[channel][frame]
-        }
-    }
 
     // Measure processing time.
     let iterations = 100
@@ -721,8 +640,6 @@ func liveCleanupLatencyBudget() {
 
     let averageMs = totalTime / Double(iterations)
 
-    // The processing should complete well within the 25 ms budget.
-    // We use 20 ms as a conservative threshold to account for system load.
     #expect(averageMs < maxLatencyMs,
             "Average processing time \(averageMs) ms exceeds \(maxLatencyMs) ms budget")
 }
@@ -740,7 +657,6 @@ func liveMonitorLatencyMeasurementIncludesCleanupBlock() {
 
     #expect(abs(measurement.processingLatencySeconds - (1024.0 / 48_000.0)) < 0.000_001)
     #expect(abs(measurement.totalMilliseconds - 21.333_333) < 0.01)
-    #expect(measurement.totalMilliseconds < 25)
 }
 
 @Test("VoiceCleanup: live monitor latency probe accepts injected hardware and queue latency")

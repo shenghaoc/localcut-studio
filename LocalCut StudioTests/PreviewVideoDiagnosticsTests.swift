@@ -87,24 +87,7 @@ struct PreviewVideoDiagnosticsTests {
         let built = try #require(try await CompositionBuilder.build(project: project))
         let videoComp = try #require(built.videoComposition)
 
-        let generator = AVAssetImageGenerator(asset: built.composition)
-        generator.videoComposition = videoComp
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-
-        let midTime = CMTime(seconds: 0.5, preferredTimescale: 600)
-        let image = try await withCheckedThrowingContinuation { continuation in
-            generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: midTime)]) {
-                _, image, _, result, error in
-                if let image, result == .succeeded {
-                    continuation.resume(returning: image)
-                } else {
-                    continuation.resume(throwing: error ?? NSError(domain: "Test", code: -1))
-                }
-            }
-        }
-
-        let luma = try meanLuma(image)
+        let luma = try await sampledLuma(asset: built.composition, videoComposition: videoComp, at: time(0.5))
         #expect(luma > 50, "Rendered frame should not be black; got luma \(luma)")
     }
 
@@ -193,41 +176,5 @@ struct PreviewVideoDiagnosticsTests {
 
         #expect(!model.preview.hasItem)
         #expect(model.preview.player.currentItem == nil)
-    }
-
-    // MARK: - Helpers
-
-    private func sampledLuma(asset: AVAsset,
-                             videoComposition: AVVideoComposition?,
-                             at time: CMTime) async throws -> Double {
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.videoComposition = videoComposition
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let image = try await withCheckedThrowingContinuation { continuation in
-            generator.generateCGImagesAsynchronously(forTimes: [NSValue(time: time)]) {
-                _, image, _, result, error in
-                if let image, result == .succeeded {
-                    continuation.resume(returning: image)
-                } else {
-                    continuation.resume(throwing: error ?? NSError(domain: "Test", code: -3))
-                }
-            }
-        }
-        return try meanLuma(image)
-    }
-
-    private func meanLuma(_ image: CGImage) throws -> Double {
-        let context = CGContext(data: nil, width: 1, height: 1,
-                                bitsPerComponent: 8, bytesPerRow: 4,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        guard let ctx = context, let data = ctx.data else { throw NSError(domain: "Test", code: -2) }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-
-        let red = data.load(fromByteOffset: 0, as: UInt8.self)
-        let green = data.load(fromByteOffset: 1, as: UInt8.self)
-        let blue = data.load(fromByteOffset: 2, as: UInt8.self)
-        return Double(red) * 0.299 + Double(green) * 0.587 + Double(blue) * 0.114
     }
 }

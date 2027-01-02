@@ -45,12 +45,6 @@ func validateEdl(_ edl: String) -> [EdlValidationError] {
 
         // Comment lines start with *
         if trimmed.hasPrefix("*") {
-            // Check for LocalCut comment.
-            if trimmed.hasPrefix("* LOCALCUT:") {
-                // Valid LocalCut comment.
-                continue
-            }
-            // Other comments are valid.
             continue
         }
 

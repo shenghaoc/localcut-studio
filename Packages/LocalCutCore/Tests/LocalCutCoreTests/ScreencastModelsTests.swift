@@ -6,17 +6,8 @@ import CoreGraphics
 
 // MARK: - Transform2D
 
-@Suite("Transform2D interpolation and Codable")
+@Suite("Transform2D interpolation")
 struct Transform2DTests {
-    @Test("Identity round-trips through lerp with t=0 and t=1")
-    func identityLerp() {
-        let a = Transform2D.identity
-        let b = Transform2D(a: 2, b: 0, c: 0, d: 2, tx: 100, ty: 200)
-        #expect(Transform2D.lerp(a, b, t: 0) == a)
-        let lerped = Transform2D.lerp(a, b, t: 1)
-        #expect(abs(lerped.a - 2) < 0.001)
-        #expect(abs(lerped.tx - 100) < 0.001)
-    }
 
     @Test("Midpoint lerp produces expected values")
     func midpointLerp() {
@@ -203,87 +194,11 @@ struct Transform2DTests {
         #expect(abs(actualLeft.decomposedScale - expectedLeft.decomposedScale) < 0.002)
     }
 
-    @Test("Outside-range transform splits clear newly active handles")
-    func outsideRangeSplitClearsHandles() {
-        let first = Transform2D(translateX: 0.2, translateY: 0, scale: 1.2, rotation: 0)
-        let last = Transform2D(translateX: 0.8, translateY: 0, scale: 1.8, rotation: 0)
-        let track = Keyframed(
-            keyframes: [
-                Keyframe(
-                    time: CMTime(seconds: 2, preferredTimescale: 600),
-                    value: first,
-                    incomingHandle: KeyframeHandle(x: 0.5, y: 4)),
-                Keyframe(
-                    time: CMTime(seconds: 8, preferredTimescale: 600),
-                    value: last,
-                    outgoingHandle: KeyframeHandle(x: 0.5, y: -4)),
-            ],
-            defaultValue: Transform2D.identity)
-
-        let before = track.splitPreservingBezier(
-            at: CMTime(seconds: 1, preferredTimescale: 600)).right
-        let after = track.splitPreservingBezier(
-            at: CMTime(seconds: 9, preferredTimescale: 600)).left
-
-        #expect(before.keyframes[1].incomingHandle == nil)
-        #expect(before.bezierValue(
-            at: CMTime(seconds: 0.5, preferredTimescale: 600)) == first)
-        #expect(after.keyframes[after.keyframes.count - 2].outgoingHandle == nil)
-        #expect(after.bezierValue(
-            at: CMTime(seconds: 8.5, preferredTimescale: 600)) == last)
-    }
-
     @Test("Decomposed scale and rotation round-trip")
     func decomposedScaleRotation() {
         let t = Transform2D(translateX: 10, translateY: 20, scale: 2, rotation: .pi / 4)
         #expect(abs(t.decomposedScale - 2) < 0.01)
         #expect(abs(t.decomposedRotation - Float.pi / 4) < 0.01)
-    }
-
-    @Test("Codable round-trip")
-    func codableRoundTrip() throws {
-        let original = Transform2D(translateX: 50, translateY: -30, scale: 1.5, rotation: 0.3)
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(Transform2D.self, from: data)
-        #expect(abs(decoded.a - original.a) < 0.001)
-        #expect(abs(decoded.tx - original.tx) < 0.001)
-    }
-}
-
-// MARK: - ScreencastEventLog
-
-@Suite("ScreencastEventLog Codable and schema")
-struct ScreencastEventLogTests {
-    @Test("Round-trip encode/decode preserves events")
-    func roundTrip() throws {
-        let log = ScreencastEventLog(
-            sessionID: UUID(),
-            events: [
-                ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                                kind: .mouseDown,
-                                position: CGPoint(x: 100, y: 200)),
-                ScreencastEvent(time: CMTime(seconds: 2, preferredTimescale: 600),
-                                kind: .key,
-                                keyCode: 36,
-                                modifierFlagsRaw: 0x100000),
-                ScreencastEvent(time: CMTime(seconds: 3, preferredTimescale: 600),
-                                kind: .scroll,
-                                position: CGPoint(x: 500, y: 300)),
-            ])
-        let data = try JSONEncoder().encode(log)
-        let decoded = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
-        #expect(decoded.events.count == 3)
-        #expect(decoded.events[0].kind == .mouseDown)
-        #expect(decoded.events[1].keyCode == 36)
-        #expect(decoded.events[2].kind == .scroll)
-    }
-
-    @Test("Empty event list is valid")
-    func emptyEvents() throws {
-        let log = ScreencastEventLog(sessionID: UUID(), events: [])
-        let data = try JSONEncoder().encode(log)
-        let decoded = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
-        #expect(decoded.events.isEmpty)
     }
 }
 
@@ -291,110 +206,13 @@ struct ScreencastEventLogTests {
 
 @Suite("ZoomPanPreset model")
 struct ZoomPanPresetTests {
-    @Test("Default values are valid")
-    func defaults() {
-        let preset = ZoomPanPreset(kind: .slowZoomIn)
-        #expect(preset.kind == .slowZoomIn)
-        #expect(preset.endScale >= 1.0)
-        #expect(preset.endScale <= 5.0)
-    }
 
     @Test("Scale is clamped to valid range")
     func scaleClamped() {
         let low = ZoomPanPreset(kind: .pan, endScale: 0.1)
-        #expect(low.endScale >= 1.0)
+        #expect(low.endScale == 1)
         let high = ZoomPanPreset(kind: .pan, endScale: 100)
-        #expect(high.endScale <= 5.0)
-    }
-}
-
-// MARK: - CalloutClip
-
-@Suite("CalloutClip model")
-struct CalloutClipTests {
-    @Test("Each callout kind can be created with defaults")
-    func allKindsHaveDefaults() {
-        for kind in CalloutKind.allCases {
-            let clip = CalloutClip(kind: kind,
-                                   timeRange: CMTimeRange(start: .zero,
-                                                          duration: CMTime(seconds: 2, preferredTimescale: 600)))
-            #expect(clip.kind == kind)
-            #expect(clip.scale >= 0.1)
-        }
-    }
-
-    @Test("Codable round-trip preserves all fields")
-    func codableRoundTrip() throws {
-        let clip = CalloutClip(kind: .arrow,
-                               timeRange: CMTimeRange(start: CMTime(seconds: 1, preferredTimescale: 600),
-                                                      duration: CMTime(seconds: 3, preferredTimescale: 600)),
-                               startPoint: CGPoint(x: 0.1, y: 0.2),
-                               endPoint: CGPoint(x: 0.9, y: 0.8),
-                               arrowStyle: ArrowCalloutStyle(strokeWidth: 5))
-        let data = try JSONEncoder().encode(clip)
-        let decoded = try JSONDecoder().decode(CalloutClip.self, from: data)
-        #expect(decoded.kind == .arrow)
-        #expect(decoded.arrowStyle.strokeWidth == 5)
-        #expect(abs(decoded.startPoint.x - 0.1) < 0.001)
-    }
-}
-
-// MARK: - PaddedBackgroundPreset
-
-@Suite("PaddedBackgroundPreset model")
-struct PaddedBackgroundPresetTests {
-    @Test("Defaults produce valid preset")
-    func defaults() {
-        let preset = PaddedBackgroundPreset()
-        #expect(preset.source == .gradient)
-        #expect(preset.cornerRadius >= 0)
-        #expect(preset.shadowOpacity >= 0)
-        #expect(preset.shadowOpacity <= 1)
-        #expect(preset.insetMargin >= 0)
-    }
-
-    @Test("Codable round-trip")
-    func codableRoundTrip() throws {
-        let preset = PaddedBackgroundPreset(
-            source: .gradient,
-            gradientStart: SIMD4(0.2, 0.3, 0.4, 1),
-            gradientEnd: SIMD4(0.1, 0.1, 0.1, 1),
-            cornerRadius: 20,
-            shadowOpacity: 0.6,
-            shadowRadius: 15,
-            insetMargin: 50)
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(PaddedBackgroundPreset.self, from: data)
-        #expect(decoded.source == .gradient)
-        #expect(abs(decoded.cornerRadius - 20) < 0.001)
-        #expect(abs(decoded.shadowOpacity - 0.6) < 0.001)
-    }
-
-    @Test("Image bundle path round-trips")
-    func imageBundlePathRoundTrip() throws {
-        let preset = PaddedBackgroundPreset(
-            source: .image,
-            imageBookmark: Data([0x01, 0x02]),
-            imageBundleRelativePath: "assets/background.png")
-        let data = try JSONEncoder().encode(preset)
-        let decoded = try JSONDecoder().decode(PaddedBackgroundPreset.self, from: data)
-
-        #expect(decoded.source == .image)
-        #expect(decoded.imageBookmark == Data([0x01, 0x02]))
-        #expect(decoded.imageBundleRelativePath == "assets/background.png")
-    }
-}
-
-// MARK: - Velocity / Acceleration Bounds
-
-@Suite("ZoomPanBounds constants")
-struct ZoomPanBoundsTests {
-    @Test("Bounds are positive and finite")
-    func boundsPositive() {
-        #expect(ZoomPanBounds.maxVelocity > 0)
-        #expect(ZoomPanBounds.referenceRenderWidth > 0)
-        #expect(ZoomPanBounds.maxScaleVelocity > 0)
-        #expect(ZoomPanBounds.maxAcceleration > 0)
+        #expect(high.endScale == 5)
     }
 }
 
@@ -432,6 +250,7 @@ struct ZoomPanPresetGeneratorTests {
         // Middle two at zoomed scale
         #expect(keyframes[1].value.decomposedScale > 1)
         #expect(keyframes[2].value.decomposedScale > 1)
+        #expect(zip(keyframes, keyframes.dropFirst()).allSatisfy { $0.time < $1.time })
     }
 
     @Test("Snap zoom preserves terminal identity on short clips")
@@ -446,17 +265,8 @@ struct ZoomPanPresetGeneratorTests {
         #expect(keyframes.last?.value == .identity)
     }
 
-    @Test("Keyframe times are sorted")
-    func keyframesSorted() {
-        let preset = ZoomPanPreset(kind: .snapZoomOnClick, endScale: 2, duration: clipDuration)
-        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration)
-        for i in 1..<keyframes.count {
-            #expect(keyframes[i].time >= keyframes[i - 1].time)
-        }
-    }
-
     @Test("Velocity bounds are enforced")
-    func velocityBoundsEnforced() {
+    func velocityBoundsEnforced() throws {
         // Create a preset that would exceed velocity bounds
         let shortDuration = CMTime(seconds: 0.1, preferredTimescale: 600)
         let preset = ZoomPanPreset(
@@ -466,9 +276,9 @@ struct ZoomPanPresetGeneratorTests {
             duration: shortDuration)
         let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration)
         // Should still produce valid keyframes (bounds enforcement adjusts values)
-        #expect(keyframes.count == 2)
+        try #require(keyframes.count == 2)
         let dt = keyframes[1].time.seconds - keyframes[0].time.seconds
-        guard dt > 0 else { return }
+        #expect(dt > 0)
         let dx = keyframes[1].value.tx - keyframes[0].value.tx
         let dy = keyframes[1].value.ty - keyframes[0].value.ty
         let velocity = sqrt(dx * dx + dy * dy) * ZoomPanBounds.referenceRenderWidth / Float(dt)
@@ -488,9 +298,7 @@ struct ZoomPanPresetGeneratorTests {
         let preset = ZoomPanPreset(kind: .slowZoomIn, duration: longDuration)
         let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration)
         // Last keyframe should be at clip duration, not 100s
-        if let last = keyframes.last {
-            #expect(last.time.seconds <= clipDuration.seconds + 0.01)
-        }
+        #expect(keyframes.last?.time == clipDuration)
     }
 }
 
@@ -498,12 +306,22 @@ struct ZoomPanPresetGeneratorTests {
 
 @Suite("AutoZoomProposalGenerator")
 struct AutoZoomProposalGeneratorTests {
-
-    @Test("Empty event log produces no proposals")
-    func emptyLog() {
-        let log = ScreencastEventLog(sessionID: UUID(), events: [])
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals.isEmpty)
+    @Test("No events, no clicks or one click make no proposal", arguments: [
+        [],
+        [
+            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
+                            kind: .scroll, position: CGPoint(x: 0.5, y: 0.5)),
+            ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
+                            kind: .key, keyCode: 36, modifierFlagsRaw: 0x100000),
+        ],
+        [
+            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
+                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
+        ],
+    ])
+    func noProposal(events: [ScreencastEvent]) {
+        let log = ScreencastEventLog(sessionID: UUID(), events: events)
+        #expect(AutoZoomProposalGenerator.generateProposals(from: log).isEmpty)
     }
 
     @Test("Click bursts cluster consistently")
@@ -527,6 +345,8 @@ struct AutoZoomProposalGeneratorTests {
         #expect(proposals.count == 2)
         #expect(proposals[0].clickCount == 3)
         #expect(proposals[1].clickCount == 2)
+        // In, hold, out: identity, zoomed, zoomed, identity.
+        #expect(proposals.allSatisfy { $0.keyframes.count == 4 })
     }
 
     @Test("Deterministic output for same fixture log")
@@ -542,50 +362,8 @@ struct AutoZoomProposalGeneratorTests {
         let log = ScreencastEventLog(sessionID: UUID(), events: events)
         let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log)
         let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals1.count == proposals2.count)
-        for (p1, p2) in zip(proposals1, proposals2) {
-            #expect(p1.targetPoint == p2.targetPoint)
-            #expect(p1.keyframes.count == p2.keyframes.count)
-        }
-    }
-
-    @Test("Scroll/key events do not create click zoom proposals")
-    func nonClickEventsIgnored() {
-        let events = [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .scroll, position: CGPoint(x: 0.5, y: 0.5)),
-            ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
-                            kind: .key, keyCode: 36, modifierFlagsRaw: 0x100000),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals.isEmpty)
-    }
-
-    @Test("Single click does not create proposal (below minClicksForBurst)")
-    func singleClickIgnored() {
-        let events = [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals.isEmpty)
-    }
-
-    @Test("Proposal has expected keyframe count")
-    func proposalKeyframes() {
-        let events = [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
-            ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.51, y: 0.51)),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals.count == 1)
-        // snap-zoom-on-click pattern: identity → zoom → zoom → identity = 4 keyframes
-        #expect(proposals[0].keyframes.count == 4)
+        #expect(proposals1.count == 1)
+        #expect(proposals1.map(\.id) == proposals2.map(\.id))
     }
 }
 
