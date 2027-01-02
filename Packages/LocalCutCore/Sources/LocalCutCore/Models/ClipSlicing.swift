@@ -72,16 +72,9 @@ extension Clip {
     }
 }
 
-extension Keyframed where T == Float {
+extension Keyframed where T: BezierInterpolatable {
     /// Drops `headCut` from the front, then everything past `tailCut` in the
     /// re-based time.
-    fileprivate func sliced(headCut: CMTime, tailCut: CMTime?) -> Self {
-        let rebased = shiftedPreservingBezier(by: headCut)
-        return tailCut.map { rebased.splitPreservingBezier(at: $0).left } ?? rebased
-    }
-}
-
-extension Keyframed where T == Transform2D {
     fileprivate func sliced(headCut: CMTime, tailCut: CMTime?) -> Self {
         let rebased = shiftedPreservingBezier(by: headCut)
         return tailCut.map { rebased.splitPreservingBezier(at: $0).left } ?? rebased

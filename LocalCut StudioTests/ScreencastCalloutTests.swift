@@ -274,7 +274,7 @@ struct ScreencastCalloutTransformKeyframeTests {
             shadowRadius: 0,
             insetMargin: 20)
 
-        let image = EffectCompositor.paddedBackgroundComposite(
+        let image = PaddedBackgroundRenderer.composite(
             foreground: foreground,
             background: background,
             preset: preset,

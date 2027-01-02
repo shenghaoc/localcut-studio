@@ -151,15 +151,7 @@ nonisolated final class ProgramCompositor {
         t = t.translatedBy(x: tx, y: ty)
         t = t.scaledBy(x: scale, y: scale)
 
-        // SceneLayer.transform is normalised: tx/ty are in ±0.5 canvas units.
-        // Scale translations to render-space pixels before concatenating.
-        let lt = layer.transform.cgTransform
-        let scaledLt = CGAffineTransform(
-            a: lt.a, b: lt.b, c: lt.c, d: lt.d,
-            tx: lt.tx * canvasW, ty: lt.ty * canvasH)
-        let centreT = CGAffineTransform(translationX: canvasW / 2, y: canvasH / 2)
-        let invCentreT = centreT.inverted()
-        t = t.concatenating(invCentreT).concatenating(scaledLt).concatenating(centreT)
+        t = t.concatenating(layer.transform(inCanvas: canvasSize))
 
         var result = ciImage.transformed(by: t)
 
@@ -177,31 +169,7 @@ nonisolated final class ProgramCompositor {
     }
 
     private func colourImage(hex: String) -> CIImage {
-        CIImage(color: ciColor(hex: hex))
+        CIImage(color: CIColor(hex: hex))
             .cropped(to: CGRect(origin: .zero, size: renderSize))
-    }
-
-    private func ciColor(hex: String) -> CIColor {
-        let trimmed = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        guard trimmed.count == 6 || trimmed.count == 8,
-              let value = UInt64(trimmed, radix: 16) else {
-            return CIColor(red: 0, green: 0, blue: 0, alpha: 1)
-        }
-        let red: CGFloat
-        let green: CGFloat
-        let blue: CGFloat
-        let alpha: CGFloat
-        if trimmed.count == 8 {
-            red = CGFloat((value >> 24) & 0xff) / 255
-            green = CGFloat((value >> 16) & 0xff) / 255
-            blue = CGFloat((value >> 8) & 0xff) / 255
-            alpha = CGFloat(value & 0xff) / 255
-        } else {
-            red = CGFloat((value >> 16) & 0xff) / 255
-            green = CGFloat((value >> 8) & 0xff) / 255
-            blue = CGFloat(value & 0xff) / 255
-            alpha = 1
-        }
-        return CIColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 }

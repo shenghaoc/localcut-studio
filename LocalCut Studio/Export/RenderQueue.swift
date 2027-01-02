@@ -7,11 +7,6 @@ import os
 import LocalCutCore
 import LocalCutPlatform
 
-nonisolated struct BookmarkResolution: Equatable, Sendable {
-    let url: URL
-    let refreshedBookmark: Data?
-}
-
 // MARK: - RenderQueue
 
 /// The serial render queue. Owns the in-memory job list, the run loop, the
@@ -57,17 +52,6 @@ final class RenderQueue {
     @ObservationIgnored
     private var runnerToken: UUID?
 
-    /// Tracks the most recent `persist()` write task so the next persist can
-    /// await it, guaranteeing writes land on disk in call order even though
-    /// they run off the main actor.
-    /// Without this chain, two successive `persist()` calls could spawn two
-    /// overlapping writes where the second finishes first.
-    @ObservationIgnored
-    private var pendingWriteTask: Task<Bool, Never>?
-
-    @ObservationIgnored
-    private var pendingWriteToken: UUID?
-
     @ObservationIgnored
     private var suppressAutoRestartAfterRunnerStops = false
 
@@ -84,16 +68,10 @@ final class RenderQueue {
     @ObservationIgnored
     private var activeExport: Task<Void, any Error>?
 
-    /// `persistsToDisk: false` keeps every transition in memory only — tests
-    /// rely on this so the suite never mutates the user container's
-    /// `queue.json`.
-    @ObservationIgnored private let persistsToDisk: Bool
-
+    /// Nil keeps every transition in memory only — tests rely on this so the
+    /// suite never mutates the user container's `queue.json`.
     @ObservationIgnored
-    private let queueFileURLProvider: @Sendable () -> URL?
-
-    @ObservationIgnored
-    private let queueDocumentWriter: @Sendable (Data, URL) throws -> Void
+    private let store: RenderQueueStore?
 
     @ObservationIgnored
     private let outputBookmarkResolver: @Sendable (Data) -> BookmarkResolution?
@@ -125,12 +103,12 @@ final class RenderQueue {
         self.totalProgress = 0
         self.isRunning = false
         self.statusMessage = nil
-        self.persistsToDisk = persistsToDisk
-        self.queueFileURLProvider = queueFileURLProvider ?? Self.queueFileURL
-        self.queueDocumentWriter = queueDocumentWriter ?? { data, url in
-            try data.write(to: url, options: .atomic)
-        }
+        self.store = persistsToDisk
+            ? RenderQueueStore(fileURL: queueFileURLProvider ?? RenderQueueStore.defaultFileURL,
+                               write: queueDocumentWriter ?? { try $0.write(to: $1, options: .atomic) })
+            : nil
         self.outputBookmarkResolver = outputBookmarkResolver ?? Self.resolveSecurityScopedBookmark
+        store?.onFailure = { [weak self] in self?.statusMessage = $0 }
     }
 
     func setOfflineMeterSink(_ sink: (@Sendable (AudioMeterSnapshot) -> Void)?,
@@ -234,7 +212,7 @@ final class RenderQueue {
     /// bookmark no longer resolves.
     func outputURL(forJobID jobID: UUID) -> URL? {
         guard let index = jobs.firstIndex(where: { $0.id == jobID }),
-              let resolution = resolveBookmark(jobs[index].outputBookmark) else { return nil }
+              let resolution = outputBookmarkResolver(jobs[index].outputBookmark) else { return nil }
         if let refreshed = resolution.refreshedBookmark {
             jobs[index].outputBookmark = refreshed
             persist()
@@ -346,7 +324,7 @@ final class RenderQueue {
         // Resolve the output bookmark. A stale / missing target is a clean
         // `.failed` rather than a crash — the user can retry by adding a fresh
         // destination.
-        guard let outputResolution = resolveBookmark(outputBookmark) else {
+        guard let outputResolution = outputBookmarkResolver(outputBookmark) else {
             markRetryUnavailable(jobID: id)
             finish(jobID: id, status: .failed,
                    message: RenderQueueError.outputDestinationUnavailable.localizedDescription,
@@ -440,19 +418,7 @@ final class RenderQueue {
 
             let chapterMarkers = snapshot.markers.filter { $0.kind == .chapter }
             let chapterDuration = CMTime(seconds: built.duration, preferredTimescale: 600)
-            if !chapterMarkers.isEmpty {
-                let chapters = YouTubeChapterValidator.chapters(
-                    from: chapterMarkers)
-                let chapterIssues = YouTubeChapterValidator.validate(
-                    chapters,
-                    projectDuration: chapterDuration)
-                if !chapterIssues.isEmpty {
-                    let detail = chapterIssues
-                        .map(\.localizedDescription)
-                        .joined(separator: " ")
-                    throw RenderQueueError.chapterValidationFailed(detail)
-                }
-            }
+            try ChapterExporter.validate(chapterMarkers, projectDuration: chapterDuration)
 
             // Acquire an encoder lease from the shared budget immediately
             // before opening the export encoder. If the budget is exhausted
@@ -480,35 +446,20 @@ final class RenderQueue {
             didBeginEncoding = true
 
             let hasAudio = !built.composition.tracks(withMediaType: .audio).isEmpty
-            let shouldUseWriterForOfflineMeter = offlineMeterSink != nil && hasAudio
-            let shouldUseWriterForVoiceCleanup = built.audioCleanup.requiresOfflineProcessing && hasAudio
-            let shouldUseWriterForChapters = !chapterMarkers.isEmpty
-            let shouldUseWriter = shouldUseWriterForOfflineMeter
-                || shouldUseWriterForVoiceCleanup
-                || shouldUseWriterForChapters
-            if shouldUseWriterForOfflineMeter {
-                offlineMeterActivitySink?(true)
-            }
+            let meter = hasAudio ? offlineMeterSink : nil
+            if meter != nil { offlineMeterActivitySink?(true) }
             defer {
-                if shouldUseWriterForOfflineMeter {
-                    offlineMeterActivitySink?(false)
-                }
+                if meter != nil { offlineMeterActivitySink?(false) }
             }
 
             if cancelInFlightID == id { throw CancellationError() }
             let export = Task {
-                if !shouldUseWriter, let presetName = preset.assetExportSessionPresetName {
-                    try await exportWithSession(
-                        presetName: presetName, preset: preset,
-                        built: built, outputURL: outputURL, jobID: id)
-                } else {
-                    try await MovieWriter.write(
-                        built, preset: preset, to: outputURL,
-                        chapterMarkers: chapterMarkers, chapterDuration: chapterDuration,
-                        meter: offlineMeterSink) { fraction in
-                            self.updateProgress(jobID: id, fraction: fraction)
-                        }
-                }
+                try await MovieExport.run(
+                    built, preset: preset, to: outputURL,
+                    chapterMarkers: chapterMarkers, chapterDuration: chapterDuration,
+                    meter: meter) { fraction in
+                        self.updateProgress(jobID: id, fraction: fraction)
+                    }
             }
             activeExport = export
             try await withTaskCancellationHandler {
@@ -532,25 +483,8 @@ final class RenderQueue {
             // Write YouTube chapter sidecar when chapter markers exist. The
             // sidecar is part of the promised output, so a write failure must be
             // visible in the queue instead of completing silently.
-            if !chapterMarkers.isEmpty {
-                let sidecarResult = ChapterExporter.writeYouTubeSidecar(
-                    markers: chapterMarkers,
-                    projectDuration: chapterDuration,
-                    outputURL: outputURL)
-                if !sidecarResult.issues.isEmpty {
-                    let detail = sidecarResult.issues
-                        .map(\.localizedDescription)
-                        .joined(separator: " ")
-                    throw RenderQueueError.chapterValidationFailed(detail)
-                }
-                guard sidecarResult.sidecarPath != nil else {
-                    throw RenderQueueError.chapterSidecarWriteFailed(
-                        sidecarResult.embeddedChapterNote ?? "unknown write error")
-                }
-                if let note = sidecarResult.embeddedChapterNote {
-                    logger.warning("Chapter sidecar write issue: \(note)")
-                }
-            }
+            try ChapterExporter.writeSidecar(
+                markers: chapterMarkers, projectDuration: chapterDuration, outputURL: outputURL)
 
             if cancelInFlightID == id {
                 cancelInFlightID = nil
@@ -737,7 +671,7 @@ final class RenderQueue {
 
     private func discardOutputReservation(for job: QueueJob) {
         guard job.outputReservationCreated,
-              let resolution = resolveBookmark(job.outputBookmark) else { return }
+              let resolution = outputBookmarkResolver(job.outputBookmark) else { return }
         let scopedOutputURL = resolution.url
         let outputURL = Self.outputDestinationURL(
             resolvedURL: scopedOutputURL,
@@ -747,128 +681,6 @@ final class RenderQueue {
         guard let size = try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size == 0 else { return }
         try? FileManager.default.removeItem(at: outputURL)
-    }
-
-    // MARK: AVAssetExportSession path
-
-    private func exportWithSession(presetName: String, preset: ExportPreset,
-                                   built: BuiltComposition, outputURL: URL,
-                                   jobID: UUID) async throws {
-        guard let session = AVAssetExportSession(asset: built.composition,
-                                                 presetName: presetName) else {
-            throw RenderQueueError.exportSessionCreationFailed
-        }
-        session.videoComposition = built.videoComposition
-        session.audioMix = built.audioMix
-        let progressTask = Task { [weak self] in
-            for await state in session.states(updateInterval: 0.25) {
-                if case .exporting(let progress) = state {
-                    await MainActor.run {
-                        self?.updateProgress(jobID: jobID, fraction: progress.fractionCompleted)
-                    }
-                }
-            }
-        }
-        defer { progressTask.cancel() }
-
-        try await session.export(to: outputURL, as: preset.containerType)
-    }
-
-    nonisolated static func audioMeterSnapshot(from sample: CMSampleBuffer) -> AudioMeterSnapshot? {
-        let frameCount = CMSampleBufferGetNumSamples(sample)
-        guard frameCount > 0,
-              let dataBuffer = CMSampleBufferGetDataBuffer(sample) else { return nil }
-
-        guard let channels = int16PCMChannelCount(for: sample) else { return nil }
-        let totalLength = CMBlockBufferGetDataLength(dataBuffer)
-        let byteCount = min(totalLength, frameCount * channels * MemoryLayout<Int16>.size)
-        guard byteCount >= MemoryLayout<Int16>.size else { return nil }
-
-        var lengthAtOffset = 0
-        var contiguousTotalLength = 0
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        let status = CMBlockBufferGetDataPointer(
-            dataBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: &lengthAtOffset,
-            totalLengthOut: &contiguousTotalLength,
-            dataPointerOut: &dataPointer)
-        if status == noErr, let dataPointer, lengthAtOffset >= byteCount {
-            let bytes = UnsafeRawBufferPointer(start: dataPointer, count: byteCount)
-            return audioMeterSnapshot(rawPCMBytes: bytes, channels: channels)
-        }
-
-        var copied = Data(count: byteCount)
-        let copyStatus = copied.withUnsafeMutableBytes { bytes in
-            guard let destination = bytes.baseAddress else { return OSStatus(-1) }
-            return CMBlockBufferCopyDataBytes(
-                dataBuffer,
-                atOffset: 0,
-                dataLength: byteCount,
-                destination: destination)
-        }
-        guard copyStatus == noErr else { return nil }
-        return copied.withUnsafeBytes { bytes in
-            audioMeterSnapshot(rawPCMBytes: bytes, channels: channels)
-        }
-    }
-
-    private nonisolated static func audioMeterSnapshot(rawPCMBytes bytes: UnsafeRawBufferPointer,
-                                                       channels: Int) -> AudioMeterSnapshot? {
-        let sampleCount = bytes.count / MemoryLayout<Int16>.size
-        guard sampleCount > 0 else { return nil }
-        var peak = Array(repeating: Float(0), count: min(2, channels))
-        var sumSquares = Array(repeating: Float(0), count: min(2, channels))
-        var counts = Array(repeating: 0, count: min(2, channels))
-
-        for index in 0..<sampleCount {
-            let channel = index % channels
-            guard channel < 2 else { continue }
-            let byteOffset = index * MemoryLayout<Int16>.size
-            let bits = UInt16(bytes[byteOffset])
-                | (UInt16(bytes[byteOffset + 1]) << 8)
-            let value = max(-1, Float(Int16(bitPattern: bits)) / 32768)
-            let magnitude = abs(value)
-            peak[channel] = max(peak[channel], magnitude)
-            sumSquares[channel] += value * value
-            counts[channel] += 1
-        }
-
-        if channels == 1, peak.count == 1 {
-            return AudioMeterSnapshot(
-                peakLeft: peak[0], peakRight: peak[0],
-                rmsLeft: counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0,
-                rmsRight: counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0)
-        }
-
-        let leftRMS = counts[0] > 0 ? sqrt(sumSquares[0] / Float(counts[0])) : 0
-        let rightRMS = counts.count > 1 && counts[1] > 0
-            ? sqrt(sumSquares[1] / Float(counts[1]))
-            : leftRMS
-        let rightPeak = peak.count > 1 ? peak[1] : peak[0]
-        return AudioMeterSnapshot(
-            peakLeft: peak[0], peakRight: rightPeak,
-            rmsLeft: leftRMS, rmsRight: rightRMS)
-    }
-
-    private nonisolated static func int16PCMChannelCount(for sample: CMSampleBuffer) -> Int? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sample),
-              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription) else {
-            return nil
-        }
-        let description = asbd.pointee
-        let flags = description.mFormatFlags
-        guard description.mFormatID == kAudioFormatLinearPCM,
-              description.mBitsPerChannel == 16,
-              description.mChannelsPerFrame > 0,
-              description.mBytesPerFrame == description.mChannelsPerFrame * UInt32(MemoryLayout<Int16>.size),
-              flags & kAudioFormatFlagIsSignedInteger != 0,
-              flags & kAudioFormatFlagIsFloat == 0,
-              flags & kAudioFormatFlagIsBigEndian == 0,
-              flags & kAudioFormatFlagIsNonInterleaved == 0 else {
-            return nil
-        }
-        return Int(description.mChannelsPerFrame)
     }
 
     // MARK: Progress / status
@@ -904,137 +716,34 @@ final class RenderQueue {
 
     // MARK: Persistence
 
-    /// Sandbox-friendly location: the container's Application Support folder.
-    /// App Sandbox grants this directly, so no security-scoped bookmark is
-    /// needed for the queue file itself (R3.5). Output URLs do still need
-    /// bookmarks because the user picks them outside the container.
-    nonisolated static func queueFileURL() -> URL? {
-        guard let support = try? FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true) else { return nil }
-        let dir = support.appendingPathComponent("LocalCut Studio", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir,
-                                                 withIntermediateDirectories: true)
-        return dir.appendingPathComponent("queue.json", isDirectory: false)
-    }
-
-    /// Writes the current queue to disk atomically. Called on every state
-    /// transition; the encode happens on the MainActor (where `jobs` lives)
-    /// but the file is written off it so a slow disk can't stall the UI.
-    /// `pendingWriteTask` keeps the writes in the order of the calls.
+    /// Saves the queue. Called on every state transition.
     private func persist() {
-        guard persistsToDisk else { return }
-        guard let url = queueFileURLProvider() else {
-            logger.error("queue persist skipped: Application Support directory unavailable")
-            statusMessage = "Render queue was not saved: Application Support directory unavailable."
-            return
-        }
-        let encoded: Data
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoded = try encoder.encode(jobs)
-        } catch {
-            logger.error("queue persist failed: \(error.localizedDescription, privacy: .public)")
-            statusMessage = "Render queue was not saved: \(error.localizedDescription)"
-            return
-        }
-        let log = logger
-        let writer = queueDocumentWriter
-        let previousTask = pendingWriteTask
-        let token = UUID()
-        pendingWriteToken = token
-        pendingWriteTask = Task(priority: .utility) { @concurrent [weak self] in
-            _ = await previousTask?.value
-            do {
-                try writer(encoded, url)
-            } catch {
-                let message = "Render queue was not saved: \(error.localizedDescription)"
-                log.error("queue persist failed: \(error.localizedDescription, privacy: .public)")
-                await self?.recordPersistenceFailure(message)
-                await self?.clearPendingWriteTask(token: token)
-                return false
-            }
-            await self?.clearPendingWriteTask(token: token)
-            return true
-        }
+        store?.save(jobs)
     }
 
-    /// Schedules the current queue state and waits for that exact write. This
-    /// is reserved for output-safety boundaries where touching the selected
-    /// file before queue.json reaches disk would reopen an overwrite window.
+    /// Saves the queue and waits for that exact write. This is reserved for
+    /// output-safety boundaries where touching the selected file before
+    /// queue.json reaches disk would reopen an overwrite window.
     private func persistDurably() async -> Bool {
-        guard persistsToDisk else { return true }
-        let priorToken = pendingWriteToken
-        persist()
-        guard let token = pendingWriteToken,
-              token != priorToken,
-              let writeTask = pendingWriteTask else {
-            return false
-        }
-        return await writeTask.value
+        guard let store else { return true }
+        return await store.saveDurably(jobs)
     }
 
-    private func recordPersistenceFailure(_ message: String) {
-        statusMessage = message
-    }
-
-    private func clearPendingWriteTask(token: UUID) {
-        guard pendingWriteToken == token else { return }
-        pendingWriteTask = nil
-        pendingWriteToken = nil
-    }
-
-    /// Lets tests observe the detached persistence chain without making
-    /// production callers wait for fire-and-forget writes.
+    /// Lets tests observe the write chain without making production callers
+    /// wait for fire-and-forget writes.
     func waitForPendingPersistenceForTesting() async {
-        _ = await pendingWriteTask?.value
+        await store?.waitForPendingWrites()
     }
 
-    /// Reads the on-disk queue and reconciles state. Called once at app
-    /// launch from the editor model. The file read and bookmark resolution
-    /// happen off the MainActor so `EditorModel.init()` doesn't block the
-    /// main thread on disk I/O at launch.
+    /// Reads the on-disk queue and reconciles state. Called once at app launch.
     func load() {
-        guard let url = Self.queueFileURL() else { return }
-        let log = logger
-        Task(priority: .userInitiated) { @concurrent [weak self] in
-            guard FileManager.default.fileExists(atPath: url.path) else { return }
-            let data: Data
-            do {
-                data = try Data(contentsOf: url)
-            } catch {
-                log.error("queue load failed: \(error.localizedDescription, privacy: .public)")
-                await self?.recordPersistenceFailure("The saved render queue can't be read.")
-                return
-            }
-            // Decode off-MainActor where possible, then reconcile bookmarks
-            // off-MainActor to avoid blocking the UI on network volumes.
-            await self?.decodeAndApplyLoadedQueue(data: data)
+        guard let store else { return }
+        Task(priority: .userInitiated) {
+            if let loaded = await store.load() { applyLoadedQueue(loaded) }
         }
     }
 
-    /// Decodes the queue document and reconciles bookmark state. The decode
-    /// runs on the MainActor (Codable conformance is MainActor-isolated),
-    /// but bookmark resolution runs off-MainActor via the reconcile method.
-    private func decodeAndApplyLoadedQueue(data: Data) {
-        do {
-            applyLoadedQueue(try JSONDecoder().decode([QueueJob].self, from: data))
-        } catch {
-            logger.error("queue decode failed: \(error.localizedDescription, privacy: .public)")
-            statusMessage = "The saved render queue can't be read. It may be damaged or saved by another build."
-        }
-    }
-
-    /// MainActor entry that absorbs a decoded queue document. Split out so
-    /// the file I/O can run off-thread and only the observable state
-    /// mutation (`jobs`, `statusMessage`) + runner kick-off happens here.
     private func applyLoadedQueue(_ loaded: [QueueJob]) {
-        // Reconcile bookmark resolution off the MainActor to avoid blocking
-        // the UI when there are many queued jobs with bookmarks pointing to
-        // network drives or sleeping external volumes.
         let reconciled = Self.reconcile(loaded: loaded)
         let didMutate = reconciled != loaded
         jobs = reconciled
@@ -1049,161 +758,7 @@ final class RenderQueue {
         start()
     }
 
-    /// Implements R3.2 + R3.3: a `running` job that never took ownership of its
-    /// output rewinds to `queued`. Once output writing began, recovery instead
-    /// fails the row and leaves the destination untouched because it may hold
-    /// user data, a partial encode, or a completed movie. Any job with a now-
-    /// unresolvable `outputBookmark` also flips to `failed`. A stale but
-    /// resolvable bookmark is refreshed in-place.
-    static func reconcile(
-        loaded: [QueueJob],
-        resolver: (Data) -> BookmarkResolution? = resolveSecurityScopedBookmark
-    ) -> [QueueJob] {
-        loaded.map { job in
-            var copy = job
-            if !copy.isTerminal {
-                switch copy.destinationProtection {
-                case .completedPreserved:
-                    copy.status = .failed
-                    copy.applyDestinationProtection(.completedPreserved)
-                    copy.errorMessage = "Rendered output was preserved after an interrupted export. Choose a new output destination before retrying."
-                case .writeStarted:
-                    copy.status = .failed
-                    copy.applyDestinationProtection(.permanentlyUnavailable)
-                    copy.errorMessage = "Export was interrupted after output writing began. The destination was left untouched; choose a new output destination before retrying."
-                case .permanentlyUnavailable:
-                    copy.status = .failed
-                    copy.applyDestinationProtection(.permanentlyUnavailable)
-                    copy.errorMessage = copy.errorMessage
-                        ?? "Export destination is no longer reusable. Choose a new output destination before retrying."
-                case .reusable:
-                    if copy.status == .running {
-                        copy.status = .queued
-                        copy.progress = 0
-                        copy.errorMessage = nil
-                    }
-                }
-            }
-            if copy.status == .queued {
-                if let resolution = resolver(copy.outputBookmark) {
-                    if let refreshed = resolution.refreshedBookmark {
-                        copy.outputBookmark = refreshed
-                    }
-                } else {
-                    copy.status = .failed
-                    copy.errorMessage = RenderQueueError.outputDestinationUnavailable.localizedDescription
-                    copy.applyDestinationProtection(.permanentlyUnavailable)
-                }
-            }
-            return copy
-        }
-    }
-
-    private nonisolated static func resolveSecurityScopedBookmark(_ bookmark: Data) -> BookmarkResolution? {
-        guard !bookmark.isEmpty else { return nil }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark,
-                                 options: [.withSecurityScope],
-                                 relativeTo: nil,
-                                 bookmarkDataIsStale: &stale) else { return nil }
-        let refreshed = stale ? refreshBookmark(for: url) : nil
-        return BookmarkResolution(url: url, refreshedBookmark: refreshed)
-    }
-
-    private nonisolated static func refreshBookmark(for url: URL) -> Data? {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        return try? url.bookmarkData(options: .withSecurityScope,
-                                     includingResourceValuesForKeys: nil,
-                                     relativeTo: nil)
-    }
-
-    struct PreparedOutputBookmark {
-        let data: Data
-        let placeholderURL: URL?
-
-        nonisolated func discardPlaceholder() {
-            guard let placeholderURL else { return }
-            try? FileManager.default.removeItem(at: placeholderURL)
-        }
-    }
-
-    nonisolated static func prepareOutputBookmark(for outputURL: URL) -> PreparedOutputBookmark? {
-        let didStartOutput = outputURL.startAccessingSecurityScopedResource()
-        defer { if didStartOutput { outputURL.stopAccessingSecurityScopedResource() } }
-
-        if let bookmark = rawSecurityScopedBookmark(for: outputURL) {
-            return PreparedOutputBookmark(data: bookmark, placeholderURL: nil)
-        }
-
-        // A Save-panel URL can be authorized before it exists on disk. Create
-        // an exclusive zero-byte reservation so Foundation can encode a file
-        // bookmark; the queue replaces it when encoding begins. The caller
-        // removes the reservation if enqueueing is rejected.
-        let createdPlaceholder: Bool
-        do {
-            try Data().write(to: outputURL, options: .withoutOverwriting)
-            createdPlaceholder = true
-        } catch {
-            createdPlaceholder = false
-        }
-        if let bookmark = rawSecurityScopedBookmark(for: outputURL) {
-            return PreparedOutputBookmark(
-                data: bookmark,
-                placeholderURL: createdPlaceholder ? outputURL : nil)
-        }
-        if createdPlaceholder {
-            try? FileManager.default.removeItem(at: outputURL)
-        }
-
-        // Fall back to the directory, for a caller that has access to it.
-        guard let bookmark = securityScopedBookmark(for: outputURL.deletingLastPathComponent()) else {
-            return nil
-        }
-        return PreparedOutputBookmark(data: bookmark, placeholderURL: nil)
-    }
-
-    nonisolated static func outputBookmark(
-        for outputURL: URL,
-        bookmarkData: (URL) -> Data?
-    ) -> Data? {
-        // NSSavePanel grants the sandbox extension for the selected output
-        // file, not for its parent directory. Bookmark that exact URL first
-        // so a freshly selected destination can be queued in a sandboxed app.
-        // `outputDestinationURL` accepts file and directory bookmarks.
-        if let bookmark = bookmarkData(outputURL) {
-            return bookmark
-        }
-
-        // Fall back to the directory, for a caller that has access to it.
-        return bookmarkData(outputURL.deletingLastPathComponent())
-    }
-
-    private nonisolated static func securityScopedBookmark(for url: URL) -> Data? {
-        let didStart = url.startAccessingSecurityScopedResource()
-        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
-        return rawSecurityScopedBookmark(for: url)
-    }
-
-    private nonisolated static func rawSecurityScopedBookmark(for url: URL) -> Data? {
-        return try? url.bookmarkData(options: .withSecurityScope,
-                                     includingResourceValuesForKeys: nil,
-                                     relativeTo: nil)
-    }
-
-    private nonisolated static func outputDestinationURL(
-        resolvedURL: URL,
-        displayName: String
-    ) -> URL {
-        guard resolvedURL.hasDirectoryPath else { return resolvedURL }
-        return resolvedURL.appendingPathComponent(displayName, isDirectory: false)
-    }
-
     // MARK: Helpers
-
-    private func resolveBookmark(_ data: Data) -> BookmarkResolution? {
-        outputBookmarkResolver(data)
-    }
 
     private func refreshOutputBookmark(jobID: UUID, bookmark: Data) {
         guard let index = jobs.firstIndex(where: { $0.id == jobID }) else { return }

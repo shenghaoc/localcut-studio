@@ -77,3 +77,10 @@ public final class CaptionTrack: Identifiable {
         lines.reduce(.zero) { CMTimeMaximum($0, $1.endTime) }
     }
 }
+
+public enum TrackKind: String, Hashable, Codable, Sendable {
+    case video
+    case audio
+    /// Phase 45: layout track for Program Mode scene-switch replay.
+    case layout
+}

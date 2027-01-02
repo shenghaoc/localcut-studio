@@ -77,7 +77,7 @@ enum MovieWriter {
                         try await write(from: audio) { sample in
                             await reporter.update(sample.presentationTimeStamp)
                             let sample = cleanup.flatMap { cleaned(sample, settings: $0, state: &state) } ?? sample
-                            if let meter, let levels = sample.withUnsafeSampleBuffer({ RenderQueue.audioMeterSnapshot(from: $0) }) {
+                            if let meter, let levels = sample.withUnsafeSampleBuffer({ AudioMeterSnapshot.measuring($0) }) {
                                 meter(levels)
                             }
                             return sample

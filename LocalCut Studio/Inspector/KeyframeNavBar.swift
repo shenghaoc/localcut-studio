@@ -1,4 +1,6 @@
+import CoreMedia
 import SwiftUI
+import LocalCutCore
 
 /// Reusable keyframe navigation bar: previous / add-or-update / remove / next.
 /// Used across speed, look, skin-smooth, clip-transform, and callout-transform
@@ -90,5 +92,33 @@ struct KeyframeNavBar: View {
             .disabled(!canGoToNext)
         }
         .controlSize(.small)
+    }
+}
+
+/// A track's value and keyframe count at the playhead, above its navigation bar.
+struct KeyframeTrackGroup: View {
+    let title: LocalizedStringKey
+    let timeTitle: LocalizedStringKey
+    let localTime: CMTime?
+    let valueTitle: LocalizedStringKey
+    let value: String
+    let count: Int
+    let navigation: KeyframeNavBar
+
+    var body: some View {
+        DisclosureGroup(title) {
+            row(timeTitle, localTime.map { TimeFormatting.timecode($0.seconds) } ?? "Outside clip")
+            row(valueTitle, value)
+            row("Keyframe Count", "\(count)")
+            navigation
+        }
+    }
+
+    private func row(_ title: LocalizedStringKey, _ value: String) -> some View {
+        LabeledContent(title) {
+            Text(value)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
     }
 }

@@ -92,72 +92,10 @@ final class TitleRasterer: Sendable {
         CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     }()
 
-    nonisolated private final class CacheNode {
-        let key: TitleRasterRequest
-        var previous: CacheNode?
-        var next: CacheNode?
-
-        init(key: TitleRasterRequest) {
-            self.key = key
-        }
-    }
-
-    /// `head` is least-recent; `tail` is most-recently-used.
     nonisolated private struct CacheState {
-        var entries: [TitleRasterRequest: TitleRaster] = [:]
-        var nodes: [TitleRasterRequest: CacheNode] = [:]
-        var head: CacheNode?
-        var tail: CacheNode?
-
-        mutating func touch(_ request: TitleRasterRequest) {
-            guard let node = nodes[request], tail !== node else { return }
-            unlink(node)
-            appendNode(node)
-        }
-
-        mutating func insert(_ raster: TitleRaster, for request: TitleRasterRequest) {
-            if entries[request] != nil {
-                entries[request] = raster
-                touch(request)
-                return
-            }
-            entries[request] = raster
-            let node = CacheNode(key: request)
-            nodes[request] = node
-            appendNode(node)
-        }
-
-        mutating func popLeastRecent() {
-            guard let oldest = head else { return }
-            let key = oldest.key
-            unlink(oldest)
-            nodes.removeValue(forKey: key)
-            entries.removeValue(forKey: key)
-        }
-
-        mutating func removeAll() {
-            entries.removeAll()
-            nodes.removeAll()
-            head = nil
-            tail = nil
-        }
-
-        private mutating func appendNode(_ node: CacheNode) {
-            node.previous = tail
-            node.next = nil
-            tail?.next = node
-            tail = node
-            if head == nil { head = node }
-        }
-
-        private mutating func unlink(_ node: CacheNode) {
-            if head === node { head = node.next }
-            if tail === node { tail = node.previous }
-            node.previous?.next = node.next
-            node.next?.previous = node.previous
-            node.previous = nil
-            node.next = nil
-        }
+        var entries: [TitleRasterRequest: (raster: TitleRaster, lastUse: Int)] = [:]
+        /// Counts lookups, so the lowest `lastUse` is the least recent entry.
+        var clock = 0
     }
     private let cache = Mutex(CacheState())
 
@@ -190,7 +128,7 @@ final class TitleRasterer: Sendable {
     /// implicitly by the cache key.
     nonisolated func purge() {
         cache.withLock { state in
-            state.removeAll()
+            state.entries.removeAll()
         }
     }
 
@@ -201,18 +139,20 @@ final class TitleRasterer: Sendable {
     // MARK: - Internals
 
     nonisolated private func lookup(_ request: TitleRasterRequest) -> TitleRaster? {
-        cache.withLock { state -> TitleRaster? in
-            guard let cached = state.entries[request] else { return nil }
-            state.touch(request)
-            return cached
+        cache.withLock { state in
+            state.clock += 1
+            state.entries[request]?.lastUse = state.clock
+            return state.entries[request]?.raster
         }
     }
 
     nonisolated private func insert(_ raster: TitleRaster, for request: TitleRasterRequest) {
         cache.withLock { state in
-            state.insert(raster, for: request)
-            while state.entries.count > cap {
-                state.popLeastRecent()
+            state.clock += 1
+            state.entries[request] = (raster, state.clock)
+            if state.entries.count > cap,
+               let oldest = state.entries.min(by: { $0.value.lastUse < $1.value.lastUse }) {
+                state.entries[oldest.key] = nil
             }
         }
     }
