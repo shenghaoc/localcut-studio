@@ -24,7 +24,6 @@ struct BeatToolsInspectorView: View {
                 if let analysis = model.beatAnalyses[source.id] {
                     LabeledContent("Tempo", value: "\(Int(analysis.tempoBPM.rounded())) BPM")
                     LabeledContent("Beats", value: "\(analysis.beatTimes.count)")
-                    LabeledContent("Confidence", value: "\(Int(analysis.confidence * 100))%")
                 }
             } else {
                 Text("Select an audio source or clip.")

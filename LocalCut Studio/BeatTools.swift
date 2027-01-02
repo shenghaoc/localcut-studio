@@ -1,133 +1,76 @@
-import Foundation
 import AVFoundation
-import AVFAudio
 import CoreMedia
 import LocalCutCore
+import MusicUnderstanding
 
 // MARK: - Analyzer
 
-/// Decodes an asset to mono `Float` samples and runs the pure, deterministic
-/// `BeatDetectionCore` analysis over them. The DSP, the `BeatAnalysis` model,
-/// and the `.beat` cache live in `LocalCutCore`; only the AVFoundation decode
-/// stays in the app target.
-///
-/// No mutable instance state — the actor isolation was unnecessary overhead.
-/// The `analyze` method is async because it performs AVFoundation I/O.
+/// Finds the beats of an asset with the Music Understanding framework.
 struct BeatAnalyzer {
-    private let targetSampleRate: Double = 22_050
-    /// Practical decode budget: one hour covers any realistic music source and
-    /// bounds memory when metadata or media is hostile/corrupt.
-    private static let maxDecodeSeconds: Double = 3_600
-    private var maxDecodeSamples: Int {
-        Int(min(Self.maxDecodeSeconds * targetSampleRate, Double(Int.max / 2)))
-    }
-
     func analyze(url: URL) async throws -> BeatAnalysis {
-        let samples = try await decodeMonoSamples(from: url)
-        return try BeatDetectionCore.analyze(samples: samples, sampleRate: targetSampleRate)
+        let analysis = await AnalysisLine.shared.add { try await analyzeNow(url: url) }
+        return try await withTaskCancellationHandler {
+            try await analysis.value
+        } onCancel: {
+            analysis.cancel()
+        }
     }
 
-    private func decodeMonoSamples(from url: URL) async throws -> [Float] {
+    private nonisolated func analyzeNow(url: URL) async throws -> BeatAnalysis {
+        // Beat times are only as good as the asset's own clock: without precise
+        // timing a VBR file reports estimated positions.
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        guard let audioTrack = try await asset.loadTracks(withMediaType: .audio).first else {
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
             throw BeatAnalysisError.noAudioTrack
         }
+        let duration = try await asset.load(.duration)
 
-        let reader = try AVAssetReader(asset: asset)
-        // Bound the reader window from sanitized metadata before startReading so
-        // a corrupt multi-day duration cannot force an unbounded decode.
-        let assetDuration = try? await asset.load(.duration).sanitized
-        if let assetDuration, assetDuration > .zero,
-           let bounded = CMTimeRange(start: .zero, duration: assetDuration)
-            .sanitized(maxDurationSeconds: Self.maxDecodeSeconds) {
-            reader.timeRange = bounded
+        let result: MusicUnderstandingSession.SessionResult
+        do {
+            result = try await MusicUnderstandingSession(asset: asset).analyze(for: [.rhythm, .loudness])
+        } catch MusicUnderstandingError.hasProtectedContent {
+            throw BeatAnalysisError.protectedContent
+        } catch let error as MusicUnderstandingError {
+            throw BeatAnalysisError.analysisFailed(String(describing: error))
+        }
+        // A cancelled session returns an empty result instead of throwing.
+        try Task.checkCancellation()
+        guard let rhythm = result.rhythm else {
+            throw BeatAnalysisError.analysisFailed("no rhythm result")
         }
 
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: targetSampleRate,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false
-        ]
-        let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: settings)
-        output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw BeatAnalysisError.readerConfigurationFailed }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw BeatAnalysisError.readerFailed(reader.error?.localizedDescription ?? "unknown error")
+        // The framework reports a tempo and beats even for digital silence.
+        if let peak = result.loudness?.peak.value, !peak.isFinite {
+            return BeatAnalysis(tempoBPM: 0, beatTimes: [])
         }
 
-        let sampleBudget = maxDecodeSamples
-        var samples: [Float] = []
-        if let assetDuration, assetDuration.seconds.isFinite, assetDuration.seconds > 0 {
-            // Cap the speculative reservation: a corrupt or hostile asset can
-            // report an implausibly large duration, and Int(seconds * rate) would
-            // otherwise trap on overflow or balloon allocation before the reader
-            // has validated a single sample. One hour covers any realistic source.
-            let cappedSeconds = min(assetDuration.seconds, Self.maxDecodeSeconds)
-            let estimatedSamplesDouble = cappedSeconds * targetSampleRate
-            let estimatedSamples = Int(min(estimatedSamplesDouble, Double(sampleBudget)))
-            if estimatedSamples > 0 {
-                samples.reserveCapacity(estimatedSamples)
-            }
-        }
-
-        while reader.status == .reading, samples.count < sampleBudget {
-            try Task.checkCancellation()
-            guard let buffer = output.copyNextSampleBuffer() else { break }
-            // Validate the actual sample rate matches the requested rate.
-            // AVAssetReader may silently deliver audio at a different rate
-            // if the codec doesn't support the requested rate.
-            let format = CMSampleBufferGetFormatDescription(buffer)
-            if let streamDesc = format?.audioStreamBasicDescription {
-                let actualRate = streamDesc.mSampleRate
-                if actualRate > 0 && abs(actualRate - targetSampleRate) > 1 {
-                    throw BeatAnalysisError.readerFailed(
-                        "Audio sample rate mismatch: requested \(targetSampleRate) Hz, got \(actualRate) Hz")
-                }
-            }
-            let chunk = floats(from: buffer)
-            let remaining = sampleBudget - samples.count
-            if chunk.count > remaining {
-                samples.append(contentsOf: chunk.prefix(remaining))
-                break
-            }
-            samples.append(contentsOf: chunk)
-        }
-
-        if reader.status == .failed || reader.status == .cancelled {
-            throw BeatAnalysisError.readerFailed(reader.error?.localizedDescription ?? "\(reader.status.rawValue)")
-        }
-        guard !samples.isEmpty else { throw BeatAnalysisError.insufficientSamples }
-        return samples
+        // The last beat can land on or just after the end of the file. Rounding can
+        // move it across in both directions.
+        let beatTimes = rhythm.beats
+            .filter { $0 < duration }
+            .map { $0.convertScale(BeatAnalysis.timescale, method: .roundHalfAwayFromZero) }
+            .filter { $0 >= .zero && $0 < duration }
+        return BeatAnalysis(tempoBPM: Double(rhythm.beatsPerMinute ?? 0), beatTimes: beatTimes)
     }
+}
 
-    private nonisolated func floats(from sampleBuffer: CMSampleBuffer) -> [Float] {
-        var audioBufferList = AudioBufferList(
-            mNumberBuffers: 1,
-            mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: nil))
-        var blockBuffer: CMBlockBuffer?
-        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sampleBuffer,
-            bufferListSizeNeededOut: nil,
-            bufferListOut: &audioBufferList,
-            bufferListSize: MemoryLayout<AudioBufferList>.size,
-            blockBufferAllocator: nil,
-            blockBufferMemoryAllocator: nil,
-            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            blockBufferOut: &blockBuffer)
-        guard status == noErr else { return [] }
+/// Runs one analysis at a time. The framework blocks a thread that Swift tasks
+/// share while Core ML works, and Core ML needs one of those to finish: as many
+/// analyses as processor cores would wait for each other forever. A cancelled
+/// analysis keeps its place until it has stopped.
+private actor AnalysisLine {
+    static let shared = AnalysisLine()
 
-        var result: [Float] = []
-        for buffer in UnsafeMutableAudioBufferListPointer(&audioBufferList) {
-            guard let data = buffer.mData else { continue }
-            let count = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-            let floats = data.assumingMemoryBound(to: Float.self)
-            result.append(contentsOf: UnsafeBufferPointer(start: floats, count: count))
+    private var last: Task<BeatAnalysis, any Error>?
+
+    func add(_ analyze: @escaping @Sendable () async throws -> BeatAnalysis) -> Task<BeatAnalysis, any Error> {
+        let previous = last
+        let task = Task {
+            _ = await previous?.result
+            try Task.checkCancellation()
+            return try await analyze()
         }
-        return result
+        last = task
+        return task
     }
 }
