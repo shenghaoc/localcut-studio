@@ -2,7 +2,6 @@ import Foundation
 import AVFoundation
 import CoreMedia
 import LocalCutCore
-import LocalCutDomain
 
 public actor CaptureCoordinator {
     private enum State {

@@ -1,5 +1,5 @@
 import Testing
-import LocalCutDomain
+import LocalCutCore
 
 @Test("Time formatting clamps invalid values and rounds hundredths")
 func timeFormattingClampAndRound() {

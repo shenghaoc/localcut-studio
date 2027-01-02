@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import Testing
 import LocalCutCore
-import LocalCutDomain
 @testable import LocalCutPlatform
 
 @Suite("Capture pixel sizes")

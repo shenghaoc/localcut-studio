@@ -1,7 +1,6 @@
 import Foundation
 import os
 import LocalCutCore
-import LocalCutDomain
 import WebRTC
 
 // MARK: - Publish state

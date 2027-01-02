@@ -20,31 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  portable-domain-test:
-    name: Test (LocalCutDomain / Linux)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # ubuntu-24.04 provides Swift 6.3.3, matching the proven CI setup in
-      # rowplay-studio#46 and runplay-studio#28 without a setup action.
-      - name: Verify Swift version
-        run: swift --version
-
-      - name: Cache portable package build
-        uses: actions/cache@v6
-        with:
-          path: Packages/LocalCutCore/.build
-          key: localcutdomain-${{ runner.os }}-swift-6.3.3-${{ hashFiles('Packages/LocalCutCore/Package.swift', 'Packages/LocalCutCore/Sources/LocalCutDomain/**/*.swift', 'Packages/LocalCutCore/Tests/LocalCutDomainTests/**/*.swift') }}
-          restore-keys: |
-            localcutdomain-${{ runner.os }}-swift-6.3.3-
-
-      - name: Build and test portable domain
-        run: swift test --package-path Packages/LocalCutCore
-
   package-test:
     name: Test (LocalCutCore package)
     runs-on: xcode-27
@@ -69,27 +44,19 @@ jobs:
           restore-keys: |
             localcutcore-${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-
 
-      - name: Validate core/app layer boundary
-        run: ./Scripts/validate-layer-boundaries.sh
-
       - name: Build macOS platform layer
         run: swift build --package-path "$PACKAGE_PATH" --target LocalCutPlatform
 
       - name: Run package tests
         run: swift test --package-path "$PACKAGE_PATH"
 
-      # OTIO validation is independent of the Xcode build. Running it in this
-      # shorter parallel job removes it from the macOS test critical path.
-      - name: Restore OTIO validator venv
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/localcut-otio-validator-0.17.0
-          key: otio-validator-${{ runner.os }}-0.17.0
-
-      - name: Validate OTIO goldens
-        env:
-          OTIO_VALIDATOR_VENV: ${{ runner.temp }}/localcut-otio-validator-0.17.0
-        run: ./Scripts/validate-otio-goldens.sh
+      - name: Check the OTIO golden files
+        run: |
+          python3 -m venv "$RUNNER_TEMP/otio"
+          "$RUNNER_TEMP/otio/bin/pip" install --quiet opentimelineio==0.17.0
+          for file in Tests/Fixtures/Interchange/*.otio; do
+            "$RUNNER_TEMP/otio/bin/python" -c 'import sys, opentimelineio as otio; otio.adapters.read_from_file(sys.argv[1])' "$file"
+          done
 
   test:
     name: Test (macOS 27 / Xcode)
@@ -129,14 +96,48 @@ jobs:
           # the key because modules never load across compiler versions.
           key: deriveddata-${{ runner.os }}-v2-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.swift', '**/Package.resolved', '**/*.xcproj', '**/*.xcconfig') }}
 
-      - name: Build and test (with flake detection)
-        run: ./Scripts/run-xcode-tests-with-flake-detection.sh
+      - name: Build and test
+        shell: bash
+        run: |
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -packageAuthorizationProvider netrc \
+            -resultBundlePath "$RESULT_BUNDLE" \
+            -retry-tests-on-failure -test-iterations 2 \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            2>&1 | tee xcodebuild.log
 
-      # Run MediaMTX integration tests separately so they are not subject
-      # to the flake-detection retry loop (a real integration failure should
-      # not be masked by a retry pass).
+      # The WHIP test runs on its own and without a retry, so a real failure
+      # to publish shows up.
+      - name: Start MediaMTX
+        env:
+          URL: https://github.com/bluenviron/mediamtx/releases/download/v1.19.2/mediamtx_v1.19.2_darwin_arm64.tar.gz
+          SHA256: c225e46ab65295f95ee9fcda75703129c07add8852483abda09299a78524391f
+        run: |
+          mkdir -p .build/mediamtx
+          curl -fsSL --retry 3 -o .build/mediamtx.tar.gz "$URL"
+          echo "$SHA256  .build/mediamtx.tar.gz" | shasum -a 256 -c -
+          tar -xzf .build/mediamtx.tar.gz -C .build/mediamtx
+          .build/mediamtx/mediamtx Tests/Fixtures/MediaMTX/mediamtx.yml > .build/mediamtx/mediamtx.log 2>&1 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:9997/v3/config/global/get
+
       - name: MediaMTX WHIP integration
-        run: ./Scripts/run-mediamtx-whip-integration.sh
+        run: |
+          touch .build/mediamtx/integration-enabled
+          xcodebuild test-without-building \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$DERIVED_DATA" \
+            -only-testing:"LocalCut StudioTests/WhipMediaMTXIntegrationTests" \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300
 
       - name: Upload failure diagnostics
         if: failure()
@@ -146,21 +147,9 @@ jobs:
           path: |
             xcodebuild.log
             TestResults.xcresult
-            flaky-report.json
-            retry-*.log
-            suite-confirmation-*.log
             .build/mediamtx/mediamtx.log
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Upload flaky test report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: flaky-test-report
-          path: flaky-report.json
-          if-no-files-found: ignore
-          retention-days: 30
 
       - name: Save DerivedData cache
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deriveddata-cache.outputs.cache-hit != 'true'

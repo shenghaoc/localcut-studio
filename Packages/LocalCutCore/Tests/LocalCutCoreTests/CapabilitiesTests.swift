@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-import LocalCutDomain
+import LocalCutCore
 
 // MARK: - Tier ordering (R1.1)
 

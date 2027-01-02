@@ -1,18 +1,17 @@
 import Foundation
 import Testing
 import LocalCutCore
-import LocalCutDomain
 @testable import LocalCut_Studio
 @testable import LocalCutPlatform
 
 /// MediaMTX WHIP integration test.
 ///
 /// Verifies that LocalCut can publish to a real WHIP ingest endpoint
-/// (MediaMTX started by the integration script), assert ingest, and tear down cleanly.
+/// (MediaMTX, started by CI), assert ingest, and tear down cleanly.
 ///
 /// This test requires MediaMTX running on localhost:8889. Normal local test
-/// runs leave the suite disabled; the integration script creates a short-lived
-/// marker after starting MediaMTX and removes it during cleanup.
+/// runs leave the suite disabled; CI creates the marker file after it starts
+/// MediaMTX.
 private enum MediaMTXIntegrationGate {
     nonisolated static let markerURL = URL(filePath: #filePath)
         .deletingLastPathComponent()

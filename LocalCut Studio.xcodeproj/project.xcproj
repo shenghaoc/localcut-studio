@@ -61,9 +61,6 @@
           "product-name": "LocalCutCore",
           "build-phase": { "build-phase": "frameworks" },
         }, {
-          "product-name": "LocalCutDomain",
-          "build-phase": { "build-phase": "frameworks" },
-        }, {
           "product-name": "LocalCutPlatform",
           "build-phase": { "build-phase": "frameworks" },
         },
@@ -89,9 +86,6 @@
       "package-product-members": [
         {
           "product-name": "LocalCutCore",
-          "build-phase": { "build-phase": "frameworks" },
-        }, {
-          "product-name": "LocalCutDomain",
           "build-phase": { "build-phase": "frameworks" },
         }, {
           "product-name": "LocalCutPlatform",

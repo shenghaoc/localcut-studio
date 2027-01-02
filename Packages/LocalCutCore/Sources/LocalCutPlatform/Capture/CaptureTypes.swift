@@ -2,7 +2,6 @@ import Foundation
 import CoreGraphics
 import CoreMedia
 import LocalCutCore
-import LocalCutDomain
 
 public nonisolated enum CaptureEngineError: LocalizedError, Equatable {
     case alreadyRecording

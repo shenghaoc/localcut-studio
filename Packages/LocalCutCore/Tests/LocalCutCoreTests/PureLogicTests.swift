@@ -3,7 +3,6 @@ import Foundation
 import CoreMedia
 import CoreGraphics
 import LocalCutCore
-import LocalCutDomain
 
 private func time(_ seconds: Double) -> CMTime {
     CMTime(seconds: seconds, preferredTimescale: 600)

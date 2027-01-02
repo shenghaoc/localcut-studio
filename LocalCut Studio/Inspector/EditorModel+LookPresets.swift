@@ -3,7 +3,6 @@ import AppKit
 import CoreMedia
 import UniformTypeIdentifiers
 import LocalCutCore
-import LocalCutDomain
 
 extension UTType {
     static let localCutLookPreset = UTType(filenameExtension: LookPreset.fileExtension,
