@@ -1,0 +1,7 @@
+// LocalCut StudioUITests.xcconfig: the UI tests, which drive the app from
+// their own process.
+
+PRODUCT_BUNDLE_IDENTIFIER = com.shenghaoc.LocalCutStudioUITests
+GENERATE_INFOPLIST_FILE = YES
+TEST_TARGET_NAME = LocalCut Studio
+SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated

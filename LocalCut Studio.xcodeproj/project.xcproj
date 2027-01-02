@@ -1,0 +1,123 @@
+{
+  "default-configuration": "Release",
+  "configurations": [
+    { "name": "Debug", "file": "Configuration/Debug.xcconfig" },
+    { "name": "Release", "file": "Configuration/Release.xcconfig" },
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base",
+    ],
+  },
+  "packages": [
+    {
+      "kind": "local",
+      "path": "Packages/LocalCutCore",
+    },
+  ],
+  "files": [
+    { "kind": "folder", "path": "LocalCut Studio", "target-membership": [ "LocalCut Studio" ] },
+    { "kind": "folder", "path": "LocalCut StudioTests", "target-membership": [ "LocalCut StudioTests" ] },
+    { "kind": "folder", "path": "LocalCut StudioUITests", "target-membership": [ "LocalCut StudioUITests" ] },
+    {
+      "kind": "group",
+      "path": "Configuration",
+      "children": [
+        { "path": "Shared.xcconfig" },
+        { "path": "Debug.xcconfig" },
+        { "path": "Release.xcconfig" },
+        { "path": "LocalCut Studio.xcconfig" },
+        { "path": "LocalCut StudioTests.xcconfig" },
+        { "path": "LocalCut StudioUITests.xcconfig" },
+      ],
+    }, {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        { "path": "<PRODUCTS>/LocalCut Studio.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/LocalCut StudioTests.xctest", "id": "000000000000000000000220", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/LocalCut StudioUITests.xctest", "id": "000000000000000000000320", "type": "wrapper.cfbundle", "index": false },
+      ],
+    },
+  ],
+  "targets": [
+    {
+      "name": "LocalCut Studio",
+      "id": "000000000000000100000000",
+      "product": "Products/LocalCut Studio.app",
+      "product-type": "application",
+      "specialized-configurations": [
+        { "name": "Debug", "file": "Configuration/LocalCut Studio.xcconfig" },
+        { "name": "Release", "file": "Configuration/LocalCut Studio.xcconfig" },
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "LocalCutCore",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "LocalCutDomain",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "LocalCutPlatform",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+    }, {
+      "name": "LocalCut StudioTests",
+      "id": "000000000000000200000000",
+      "product": "Products/LocalCut StudioTests.xctest",
+      "product-type": "bundle.unit-test",
+      "test-host-target": "LocalCut Studio",
+      "specialized-configurations": [
+        { "name": "Debug", "file": "Configuration/LocalCut StudioTests.xcconfig" },
+        { "name": "Release", "file": "Configuration/LocalCut StudioTests.xcconfig" },
+      ],
+      "dependencies": [
+        "LocalCut Studio",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "LocalCutCore",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "LocalCutDomain",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "product-name": "LocalCutPlatform",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+    }, {
+      "name": "LocalCut StudioUITests",
+      "id": "000000000000000300000000",
+      "product": "Products/LocalCut StudioUITests.xctest",
+      "product-type": "bundle.ui-testing",
+      "test-host-target": "LocalCut Studio",
+      "specialized-configurations": [
+        { "name": "Debug", "file": "Configuration/LocalCut StudioUITests.xcconfig" },
+        { "name": "Release", "file": "Configuration/LocalCut StudioUITests.xcconfig" },
+      ],
+      "dependencies": [
+        "LocalCut Studio",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+    },
+  ],
+  "last-upgrade": "26.3",
+  "last-swift-update": "26.3",
+}
