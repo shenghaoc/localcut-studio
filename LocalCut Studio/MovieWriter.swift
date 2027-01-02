@@ -10,7 +10,18 @@ import os
 /// live audio levels.
 enum MovieWriter {
     private typealias SampleProvider = AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>
-    private typealias Connection = (provider: SampleProvider, receiver: AVAssetWriterInput.SampleBufferReceiver)
+
+    /// `@unchecked Sendable`: only the one task that feeds this input uses it.
+    private nonisolated struct Connection: @unchecked Sendable {
+        let provider: SampleProvider
+        let receiver: AVAssetWriterInput.SampleBufferReceiver
+    }
+
+    /// `@unchecked Sendable`: only the one task that feeds this input uses it.
+    private nonisolated struct Chapters: @unchecked Sendable {
+        let groups: [AVTimedMetadataGroup]
+        let receiver: AVAssetWriterInput.MetadataReceiver
+    }
 
     private nonisolated static let logger = Logger(subsystem: "com.shenghaoc.LocalCutStudio", category: "movieWriter")
 
@@ -30,10 +41,9 @@ enum MovieWriter {
         writer.metadata = ChapterExporter.chapterMetadataItems(from: chapterMarkers, projectDuration: chapterDuration)
         let reader = try AVAssetReader(asset: built.composition)
 
-        // The compiler can't tell that each of these belongs to one task.
-        nonisolated(unsafe) let video = try makeVideo(preset: preset, built: built, writer: writer, reader: reader)
-        nonisolated(unsafe) let audio = try makeAudio(preset: preset, built: built, writer: writer, reader: reader)
-        nonisolated(unsafe) let chapters = makeChapters(markers: chapterMarkers, duration: chapterDuration, writer: writer)
+        let video = try makeVideo(preset: preset, built: built, writer: writer, reader: reader)
+        let audio = try makeAudio(preset: preset, built: built, writer: writer, reader: reader)
+        let chapters = makeChapters(markers: chapterMarkers, duration: chapterDuration, writer: writer)
 
         do {
             try reader.start()
@@ -50,7 +60,6 @@ enum MovieWriter {
             // is behind, so all of them have to be fed at the same time.
             try await withThrowingTaskGroup(of: Void.self) { group in
                 if let video {
-                    nonisolated(unsafe) let video = video
                     group.addTask(executorPreference: FeederExecutor()) {
                         var reporter = ProgressReporter(duration: duration, report: progress)
                         try await write(from: video) { sample in
@@ -60,7 +69,6 @@ enum MovieWriter {
                     }
                 }
                 if let audio {
-                    nonisolated(unsafe) let audio = audio
                     // Only a project without pictures reports the progress of its audio.
                     let progress = video == nil ? progress : nil
                     group.addTask(executorPreference: FeederExecutor()) {
@@ -77,8 +85,7 @@ enum MovieWriter {
                     }
                 }
                 if let chapters {
-                    nonisolated(unsafe) let chapters = chapters
-                    group.addTask { await writeChapters(chapters.groups, to: chapters.receiver) }
+                    group.addTask { await write(chapters) }
                 }
                 try await group.waitForAll()
             }
@@ -131,7 +138,7 @@ enum MovieWriter {
         guard writer.canAdd(input), reader.canAdd(output) else {
             throw RenderQueueError.writerInitializationFailed("Video input rejected for codec \(preset.videoCodec).")
         }
-        return (reader.outputProvider(for: output), writer.inputReceiver(for: input))
+        return Connection(provider: reader.outputProvider(for: output), receiver: writer.inputReceiver(for: input))
     }
 
     private static func makeAudio(preset: ExportPreset, built: BuiltComposition,
@@ -164,14 +171,14 @@ enum MovieWriter {
         guard writer.canAdd(input), reader.canAdd(output) else {
             throw RenderQueueError.writerInitializationFailed("The audio format was rejected.")
         }
-        return (reader.outputProvider(for: output), writer.inputReceiver(for: input))
+        return Connection(provider: reader.outputProvider(for: output), receiver: writer.inputReceiver(for: input))
     }
 
     /// `nil` when there are no chapters or the container can't hold them. The
     /// chapter file next to the movie has them in any case.
     private static func makeChapters(
         markers: [TimelineMarker], duration: CMTime, writer: AVAssetWriter
-    ) -> (groups: [AVTimedMetadataGroup], receiver: AVAssetWriterInput.MetadataReceiver)? {
+    ) -> Chapters? {
         let groups = ChapterExporter.chapterTimedMetadataGroups(from: markers, projectDuration: duration)
         guard !groups.isEmpty, let format = ChapterExporter.chapterMetadataFormatDescription() else { return nil }
         let input = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: format)
@@ -179,7 +186,7 @@ enum MovieWriter {
             logger.warning("This container can't hold chapters; they are only in the chapter file.")
             return nil
         }
-        return (groups, writer.inputMetadataReceiver(for: input))
+        return Chapters(groups: groups, receiver: writer.inputMetadataReceiver(for: input))
     }
 
     // MARK: - Feeding the writer
@@ -217,11 +224,9 @@ enum MovieWriter {
         settings: VoiceCleanupSettings, state: inout VoiceCleanupProcessorState
     ) -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent>? {
         sample.withUnsafeSampleBuffer { buffer in
-            VoiceCleanupAudioProcessing.process(sample: buffer, settings: settings, state: &state).map {
-                // `process` just made it, so nothing else uses it.
-                nonisolated(unsafe) let cleaned = $0
-                return CMReadySampleBuffer(unsafeBuffer: cleaned)
-            }
+            guard let cleaned = VoiceCleanupAudioProcessing.process(sample: buffer, settings: settings, state: &state)
+            else { return nil }
+            return CMReadySampleBuffer(unsafeBuffer: cleaned)
         }
     }
 
@@ -244,14 +249,12 @@ enum MovieWriter {
         }
     }
 
-    private nonisolated static func writeChapters(
-        _ groups: [AVTimedMetadataGroup], to receiver: AVAssetWriterInput.MetadataReceiver
-    ) async {
-        defer { receiver.finish() }
+    private nonisolated static func write(_ chapters: Chapters) async {
+        defer { chapters.receiver.finish() }
         do {
-            for group in groups {
+            for group in chapters.groups {
                 try Task.checkCancellation()
-                try await receiver.append(group)
+                try await chapters.receiver.append(group)
             }
         } catch is CancellationError {
         } catch {

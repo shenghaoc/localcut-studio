@@ -1,11 +1,8 @@
 import Foundation
-import os
+import Synchronization
 
-/// `@unchecked Sendable`: reconnect state (`attemptCount`, `etag`,
-/// `iceServers`, `shouldTryIceRestart`, `disconnectTime`) is behind
-/// `OSAllocatedUnfairLock`.
 /// `clock` and `sleep` are immutable test-seam closures set once in `init`.
-final class ReconnectController: @unchecked Sendable {
+final class ReconnectController: Sendable {
     nonisolated let maxAttempts: Int = 5
     private let backoffLadder: [Double] = [2, 4, 8, 16, 16]
     nonisolated let gracePeriod: TimeInterval = 3.0
@@ -21,7 +18,7 @@ final class ReconnectController: @unchecked Sendable {
         var disconnectTime: TimeInterval?
     }
 
-    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let state = Mutex(State())
 
     nonisolated init(
         clock: @escaping @Sendable () -> TimeInterval = { Date.timeIntervalSinceReferenceDate },

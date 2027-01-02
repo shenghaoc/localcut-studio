@@ -364,6 +364,7 @@ struct ExportMatchesPreviewTests {
 
     private func frame(of asset: AVAsset, videoComposition: AVVideoComposition? = nil,
                        at seconds: Double) async throws -> CGImage {
+        // `image(at:)` runs off the main actor; nothing else uses the generator.
         nonisolated(unsafe) let generator = AVAssetImageGenerator(asset: asset)
         generator.videoComposition = videoComposition
         generator.requestedTimeToleranceBefore = .zero

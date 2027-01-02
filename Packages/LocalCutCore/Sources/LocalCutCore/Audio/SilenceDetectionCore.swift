@@ -97,20 +97,9 @@ public enum SilenceDetectionCore: Sendable {
     // MARK: - Helpers
 
     private static func computeBlockRMS(samples: [Float], blockSize: Int) -> [Float] {
-        let blockCount = samples.count / blockSize
-        guard blockCount > 0 else { return [] }
-        var rmsValues = [Float](repeating: 0, count: blockCount)
-        samples.withUnsafeBufferPointer { ptr in
-            guard let base = ptr.baseAddress else { return }
-            for i in 0..<blockCount {
-                let offset = i * blockSize
-                let count = min(blockSize, ptr.count - offset)
-                var meanSquare: Float = 0
-                vDSP_measqv(base + offset, 1, &meanSquare, vDSP_Length(count))
-                rmsValues[i] = sqrt(meanSquare)
-            }
+        (0..<samples.count / blockSize).map { block in
+            sqrt(vDSP.meanSquare(samples[block * blockSize..<(block + 1) * blockSize]))
         }
-        return rmsValues
     }
 
     private static func appendSilence(
@@ -162,7 +151,8 @@ public enum SilenceDetectionCore: Sendable {
         mix(UInt64(UInt32(bitPattern: silence.unpaddedRange.duration.timescale)))
 
         let tail = fingerprint & 0x0000_ffff_ffff_ffff
-        let uuidString = String(format: "00000000-0000-4000-8000-%012llx", tail)
-        return UUID(uuidString: uuidString) ?? UUID()
+        let digits = String(tail, radix: 16)
+        let padding = String(repeating: "0", count: 12 - digits.count)
+        return UUID(uuidString: "00000000-0000-4000-8000-\(padding)\(digits)") ?? UUID()
     }
 }

@@ -186,6 +186,7 @@ enum ReplayBufferFinalizer: Sendable {
                 guard let copy = ReplayBufferFinalizer.sampleByMoving(buffer, by: timelineOffset) else {
                     throw ReplayBufferError.finalizeFailed("A sample could not be retimed.")
                 }
+                // Only this copy is new; the compiler ties it to `buffer`.
                 nonisolated(unsafe) let moved = copy
                 return CMReadySampleBuffer(unsafeBuffer: moved)
             }

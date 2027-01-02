@@ -2,7 +2,6 @@ import Foundation
 import CoreImage
 import CoreVideo
 import Metal
-import os
 import LocalCutCore
 
 // MARK: - ProgramCompositor
@@ -13,10 +12,8 @@ import LocalCutCore
 ///
 /// Scene switches update only the current scene state; no pipeline rebuild,
 /// no texture reallocation, no encoder restart.
-/// `@unchecked Sendable`: per-source buffers, scene state, and transition
-/// timing are protected by `lock`; `CIContext` is a non-`Sendable` framework
-/// object.
-nonisolated final class ProgramCompositor: @unchecked Sendable {
+/// The session that owns it calls it on its own actor.
+nonisolated final class ProgramCompositor {
 
     /// The render canvas size (matches the project's render size).
     let renderSize: CGSize
@@ -25,105 +22,64 @@ nonisolated final class ProgramCompositor: @unchecked Sendable {
     private let ciContext: CIContext
 
     /// Pool for recycling output pixel buffers.
-    private let pixelBufferPool: CVPixelBufferPool?
-
-    /// Lock protecting all mutable state below.
-    private let lock = OSAllocatedUnfairLock(initialState: ())
+    private let pixelBufferPool: CVMutablePixelBuffer.Pool?
 
     /// Per-source latest pixel buffer.
-    private var sourceBuffers: [UUID: CVPixelBuffer] = [:]
+    private var sourceBuffers: [UUID: CVReadOnlyPixelBuffer] = [:]
 
-    /// The current scene definition being composited.
-    private var currentScene: SceneDefinition?
+    /// The scene being composited.
+    private(set) var activeScene: SceneDefinition?
     private var scenes: [SceneDefinition] = []
-
-    /// Thread-safe read-only access to the current scene.
-    nonisolated var activeScene: SceneDefinition? {
-        lock.withLock { currentScene }
-    }
 
     /// Transition state: when non-nil, we're lerping opacity over 200ms.
     private var transitionStartTime: Date?
     private let transitionDuration: TimeInterval = 0.2
 
-    nonisolated init(renderSize: CGSize) {
+    init(renderSize: CGSize) {
         self.renderSize = renderSize
         if let device = MTLCreateSystemDefaultDevice() {
             self.ciContext = CIContext(mtlDevice: device)
         } else {
             self.ciContext = CIContext()
         }
-        let poolAttrs: [String: Any] = [
-            kCVPixelBufferPoolMinimumBufferCountKey as String: 2
-        ]
-        let pixelAttrs: [String: Any] = [
-            kCVPixelBufferWidthKey as String: Int(renderSize.width),
-            kCVPixelBufferHeightKey as String: Int(renderSize.height),
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        var pool: CVPixelBufferPool?
-        CVPixelBufferPoolCreate(nil, poolAttrs as CFDictionary, pixelAttrs as CFDictionary, &pool)
-        self.pixelBufferPool = pool
+        // Core Video refuses a size it can't allocate; then there are no frames.
+        var attributes = CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(renderSize))
+        attributes.backing = .ioSurface
+        self.pixelBufferPool = try? CVMutablePixelBuffer.Pool(
+            pixelBufferAttributes: attributes, configuration: .init(minimumBufferCount: 2))
     }
 
     /// Updates the source buffer for a given source.
-    func updateSource(_ sourceID: UUID, buffer: CVPixelBuffer) {
-        lock.withLockUnchecked { _ in sourceBuffers[sourceID] = buffer }
+    func updateSource(_ sourceID: UUID, buffer: CVReadOnlyPixelBuffer) {
+        sourceBuffers[sourceID] = buffer
     }
 
     /// Removes a source's buffer (on source disconnect).
     func removeSource(_ sourceID: UUID) {
-        lock.withLockUnchecked { _ in
-            _ = sourceBuffers.removeValue(forKey: sourceID)
-        }
+        sourceBuffers[sourceID] = nil
     }
 
     /// Sets the current scene. Called when the user switches scenes.
     func switchScene(to sceneId: UUID, enableTransitions: Bool = false) {
-        lock.withLock { _ in
-            let newScene = scenes.first(where: { $0.id == sceneId })
-            let changed = currentScene?.id != sceneId
-            currentScene = newScene
-            if changed && enableTransitions {
-                transitionStartTime = Date()
-            } else if changed {
-                transitionStartTime = nil
-            }
-        }
+        let changed = activeScene?.id != sceneId
+        activeScene = scenes.first(where: { $0.id == sceneId })
+        if changed { transitionStartTime = enableTransitions ? Date() : nil }
     }
 
     /// Updates the full scene list (called when scenes are edited).
     func updateScenes(_ scenes: [SceneDefinition]) {
-        lock.withLock { _ in
-            self.scenes = scenes
-            if let currentId = currentScene?.id {
-                currentScene = scenes.first(where: { $0.id == currentId })
-            }
+        self.scenes = scenes
+        if let currentId = activeScene?.id {
+            activeScene = scenes.first(where: { $0.id == currentId })
         }
     }
 
     /// Composites one output frame from the current scene's layers.
     func compositeFrame() -> CIImage? {
-        // Snapshot mutable state under lock; render outside lock.
-        let (scene, transitionAlpha, buffers) = lock.withLockUnchecked { _ -> (SceneDefinition?, Float, [UUID: CVPixelBuffer]) in
-            let scene = currentScene
-            let alpha: Float
-            if let start = transitionStartTime {
-                let elapsed = Date().timeIntervalSince(start)
-                let progress = min(elapsed / transitionDuration, 1.0)
-                let t = 1.0 - pow(1.0 - progress, 3)
-                alpha = Float(t)
-                if progress >= 1.0 {
-                    transitionStartTime = nil
-                }
-            } else {
-                alpha = 1.0
-            }
-            return (scene, alpha, sourceBuffers)
-        }
-
-        guard let scene else { return nil }
+        guard let scene = activeScene else { return nil }
+        let transitionAlpha = advanceTransition()
 
         let layers = scene.layers
             .filter { $0.visible }
@@ -136,8 +92,8 @@ nonisolated final class ProgramCompositor: @unchecked Sendable {
             let ciImage: CIImage
             switch layer.sourceRef {
             case .captureSource(let id), .still(let id):
-                guard let buffer = buffers[id] else { continue }
-                ciImage = CIImage(cvPixelBuffer: buffer)
+                guard let buffer = sourceBuffers[id] else { continue }
+                ciImage = buffer.withUnsafeBuffer { CIImage(cvPixelBuffer: $0) }
             case .colour(let hex):
                 ciImage = colourImage(hex: hex)
             }
@@ -156,33 +112,20 @@ nonisolated final class ProgramCompositor: @unchecked Sendable {
         return composite
     }
 
-    /// Renders the composited frame into a `CVPixelBuffer`.
-    func renderFrame() -> CVPixelBuffer? {
-        guard let composited = compositeFrame() else { return nil }
+    /// The opacity of the active scene, which eases in after a switch.
+    private func advanceTransition() -> Float {
+        guard let start = transitionStartTime else { return 1 }
+        let progress = min(Date().timeIntervalSince(start) / transitionDuration, 1)
+        if progress >= 1 { transitionStartTime = nil }
+        return Float(1 - pow(1 - progress, 3))
+    }
 
-        var pixelBuffer: CVPixelBuffer?
-        if let pool = pixelBufferPool {
-            let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer)
-            guard status == kCVReturnSuccess, let output = pixelBuffer else { return nil }
-            ciContext.render(composited, to: output)
-            return output
-        }
-
-        // Fallback: one-shot allocation.
-        let width = Int(renderSize.width)
-        let height = Int(renderSize.height)
-        let attrs: [String: Any] = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        let status = CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width, height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &pixelBuffer)
-        guard status == kCVReturnSuccess, let output = pixelBuffer else { return nil }
-        ciContext.render(composited, to: output)
-        return output
+    /// Renders the composited frame into a pixel buffer.
+    func renderFrame() -> CVReadOnlyPixelBuffer? {
+        guard let composited = compositeFrame(),
+              let output = try? pixelBufferPool?.makeMutablePixelBuffer() else { return nil }
+        output.withUnsafeBuffer { ciContext.render(composited, to: $0) }
+        return CVReadOnlyPixelBuffer(output)
     }
 
     // MARK: - Private

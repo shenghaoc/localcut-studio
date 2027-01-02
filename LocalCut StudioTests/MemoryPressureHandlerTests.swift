@@ -3,22 +3,21 @@ import Foundation
 import CoreGraphics
 import CoreImage
 import CoreMedia
-import os
+import Synchronization
 import LocalCutCore
 @testable import LocalCut_Studio
 @testable import LocalCutPlatform
 
-private nonisolated final class PurgeableOverlaySource: OverlayFrameSource, @unchecked Sendable {
+private nonisolated final class PurgeableOverlaySource: OverlayFrameSource {
     nonisolated let naturalSize = CGSize(width: 8, height: 8)
-    private let lock = OSAllocatedUnfairLock(initialState: ())
-    private var retainedFrames: Int
+    private let retainedFrames: Mutex<Int>
 
     init(cachedFrames: Int) {
-        self.retainedFrames = cachedFrames
+        retainedFrames = Mutex(cachedFrames)
     }
 
     nonisolated var cachedFrameCount: Int {
-        lock.withLock { _ in retainedFrames }
+        retainedFrames.withLock { $0 }
     }
 
     nonisolated func frame(at time: CMTime, endAction: OverlayEndAction) async -> CIImage? {
@@ -26,7 +25,7 @@ private nonisolated final class PurgeableOverlaySource: OverlayFrameSource, @unc
     }
 
     nonisolated func purgeCachedFrames() {
-        lock.withLock { _ in retainedFrames = 0 }
+        retainedFrames.withLock { $0 = 0 }
     }
 }
 
@@ -45,9 +44,7 @@ struct MemoryPressureHandlerTests {
 
     @Test("memory-pressure purge clears context and overlay frame caches")
     func memoryPressurePurgeClearsCaches() throws {
-        EffectCompositor.purgeContextCache()
-
-        _ = EffectCompositor.context(for: .sRGB)
+        let context = EffectCompositor.context(for: .sRGB)
         let paddedBackgroundImage = try #require(CIContext().createCGImage(
             memoryPressureTestImage(),
             from: CGRect(x: 0, y: 0, width: 16, height: 16)))
@@ -67,18 +64,17 @@ struct MemoryPressureHandlerTests {
         defer {
             EffectCompositor.releaseOverlaySources(for: registryID)
             EffectCompositor.releaseOverlaySources(for: transientRegistryID)
-            EffectCompositor.purgeContextCache()
             PaddedBackgroundRenderer.purgeCache()
         }
 
-        #expect(EffectCompositor.contextCacheCount > 0)
         #expect(source.cachedFrameCount == 3)
         #expect(transientSource.cachedFrameCount == 2)
         #expect(PaddedBackgroundRenderer.cacheEntryCount == 1)
 
         MemoryPressureHandler.shared.purgeCachesForMemoryPressure()
 
-        #expect(EffectCompositor.contextCacheCount == 0)
+        // Tests that render at the same time refill the cache, so compare contexts.
+        #expect(EffectCompositor.context(for: .sRGB) !== context)
         #expect(source.cachedFrameCount == 0)
         #expect(transientSource.cachedFrameCount == 0)
         #expect(PaddedBackgroundRenderer.cacheEntryCount == 0)

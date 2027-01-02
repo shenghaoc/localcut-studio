@@ -19,7 +19,7 @@ public enum VoiceCleanupAudioProcessing: Sendable {
 
     public nonisolated static func process(sample: CMSampleBuffer,
                                            settings: VoiceCleanupSettings,
-                                           state: inout VoiceCleanupProcessorState) -> CMSampleBuffer? {
+                                           state: inout VoiceCleanupProcessorState) -> sending CMSampleBuffer? {
         guard var block = floatBlock(from: sample) else { return nil }
         VoiceCleanupDSP.processInterleaved(
             &block.samples,
@@ -156,7 +156,7 @@ public enum VoiceCleanupAudioProcessing: Sendable {
     private nonisolated static func makeInt16SampleBuffer(from samples: [Float],
                                                           channels: Int,
                                                           sampleRate: Double,
-                                                          source: CMSampleBuffer) -> CMSampleBuffer? {
+                                                          source: CMSampleBuffer) -> sending CMSampleBuffer? {
         guard channels > 0, !samples.isEmpty else { return nil }
         let frameCount = samples.count / channels
         let byteCount = samples.count * MemoryLayout<Int16>.size

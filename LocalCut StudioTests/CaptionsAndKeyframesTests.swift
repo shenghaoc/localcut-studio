@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 import AVFoundation
 import CoreGraphics
@@ -921,15 +922,14 @@ func presetLibraryShape() {
 
 @Test("TitleRasterer: identical requests hit the cache exactly once")
 func titleRastererCacheHit() {
-    final class Counter: @unchecked Sendable { nonisolated(unsafe) var n = 0 }
-    let counter = Counter()
+    let draws = Mutex(0)
     let r = TitleRasterer(capacity: 4)
     let id = UUID()
     let req = TitleRasterRequest(lineID: id, styleHash: 0, text: "hi",
                                  renderSize: CGSize(width: 64, height: 32))
-    let first = r.raster(for: req) { _, _ in counter.n += 1; return CGRect(x: 0, y: 0, width: 10, height: 10) }
-    let second = r.raster(for: req) { _, _ in counter.n += 1; return CGRect(x: 0, y: 0, width: 10, height: 10) }
-    #expect(counter.n == 1)
+    let first = r.raster(for: req) { _, _ in draws.withLock { $0 += 1 }; return CGRect(x: 0, y: 0, width: 10, height: 10) }
+    let second = r.raster(for: req) { _, _ in draws.withLock { $0 += 1 }; return CGRect(x: 0, y: 0, width: 10, height: 10) }
+    #expect(draws.withLock { $0 } == 1)
     #expect(first.boundingBox == second.boundingBox)
     #expect(r.count == 1)
 }
@@ -959,8 +959,7 @@ func titleRastererLRU() {
 
 @Test("TitleRasterer: cache hit refreshes LRU order")
 func titleRastererHitRefreshesLRU() {
-    final class Counter: @unchecked Sendable { nonisolated(unsafe) var draws = 0 }
-    let counter = Counter()
+    let draws = Mutex(0)
     let r = TitleRasterer(capacity: 2)
     let canvas = CGSize(width: 64, height: 32)
     let id = UUID()
@@ -971,14 +970,14 @@ func titleRastererHitRefreshesLRU() {
     let b = request(2, "b")
     let c = request(3, "c")
 
-    _ = r.raster(for: a) { _, _ in counter.draws += 1; return .zero }
-    _ = r.raster(for: b) { _, _ in counter.draws += 1; return .zero }
-    _ = r.raster(for: a) { _, _ in counter.draws += 1; return .zero }
-    _ = r.raster(for: c) { _, _ in counter.draws += 1; return .zero }
-    _ = r.raster(for: a) { _, _ in counter.draws += 1; return .zero }
-    _ = r.raster(for: b) { _, _ in counter.draws += 1; return .zero }
+    _ = r.raster(for: a) { _, _ in draws.withLock { $0 += 1 }; return .zero }
+    _ = r.raster(for: b) { _, _ in draws.withLock { $0 += 1 }; return .zero }
+    _ = r.raster(for: a) { _, _ in draws.withLock { $0 += 1 }; return .zero }
+    _ = r.raster(for: c) { _, _ in draws.withLock { $0 += 1 }; return .zero }
+    _ = r.raster(for: a) { _, _ in draws.withLock { $0 += 1 }; return .zero }
+    _ = r.raster(for: b) { _, _ in draws.withLock { $0 += 1 }; return .zero }
 
-    #expect(counter.draws == 4, "A was touched before C inserted, so B should be the evicted entry")
+    #expect(draws.withLock { $0 } == 4, "A was touched before C inserted, so B should be the evicted entry")
     #expect(r.count == 2)
 }
 

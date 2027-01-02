@@ -1,46 +1,49 @@
 import Foundation
 import CoreVideo
-import os
+import Synchronization
 import WebRTC
 
-/// `@unchecked Sendable`: WebRTC source/capturer and frame delivery state
-/// (`isClosed`, `isInFlight`, and `pendingBuffer`) are protected by `lock`.
-public nonisolated final class VideoPublishTap: @unchecked Sendable {
-    private var videoSource: RTCVideoSource?
-    private var capturer: TapCapturer?
+/// Hands program frames to WebRTC, one at a time. While a frame is being
+/// delivered only the newest one is kept.
+public nonisolated final class VideoPublishTap: Sendable {
+    /// `@unchecked Sendable`: WebRTC's objects run every call on WebRTC's own
+    /// threads, but its headers don't say so to Swift.
+    private struct Output: @unchecked Sendable {
+        let source: RTCVideoSource
+        let capturer: TapCapturer
+    }
+
+    private struct State {
+        var output: Output?
+        var isClosed = false
+        var isInFlight = false
+        var pendingBuffer: CVReadOnlyPixelBuffer?
+    }
+
+    private let state = Mutex(State())
 
     public init() {}
 
-    nonisolated func attach(to factory: RTCPeerConnectionFactory) -> RTCVideoSource {
-        lock.withLockUnchecked { _ in
-            if let videoSource { return videoSource }
-            let source = factory.videoSource()
-            videoSource = source
-            capturer = TapCapturer(source: source)
-            return source
-        }
+    func attach(to factory: RTCPeerConnectionFactory) -> RTCVideoSource {
+        if let output = state.withLock({ $0.output }) { return output.source }
+        let source = factory.videoSource()
+        let output = Output(source: source, capturer: TapCapturer(source: source))
+        state.withLock { $0.output = output }
+        return source
     }
 
-    nonisolated func detachFromWebRTC() {
-        lock.withLockUnchecked { _ in
-            videoSource = nil
-            capturer = nil
-        }
+    func detachFromWebRTC() {
+        state.withLock { $0.output = nil }
     }
 
-    private let lock = OSAllocatedUnfairLock(initialState: ())
-    private var isClosed = false
-    private var isInFlight = false
-    private var pendingBuffer: CVPixelBuffer?
-
-    public nonisolated func capturePixelBuffer(_ buffer: CVPixelBuffer) {
-        let shouldDeliver = lock.withLockUnchecked { _ -> Bool in
-            guard !isClosed else { return false }
-            if isInFlight {
-                pendingBuffer = buffer
+    public func capturePixelBuffer(_ buffer: CVReadOnlyPixelBuffer) {
+        let shouldDeliver = state.withLock { state in
+            guard !state.isClosed else { return false }
+            if state.isInFlight {
+                state.pendingBuffer = buffer
                 return false
             }
-            isInFlight = true
+            state.isInFlight = true
             return true
         }
         if shouldDeliver {
@@ -48,31 +51,30 @@ public nonisolated final class VideoPublishTap: @unchecked Sendable {
         }
     }
 
-    public nonisolated func close() {
-        lock.withLock { _ in
-            guard !isClosed else { return }
-            isClosed = true
-            pendingBuffer = nil
-            isInFlight = false
+    public func close() {
+        state.withLock { state in
+            guard !state.isClosed else { return }
+            state.isClosed = true
+            state.pendingBuffer = nil
+            state.isInFlight = false
         }
     }
 
-    private nonisolated func deliverFrame(_ buffer: CVPixelBuffer) {
-        let activeCapturer = lock.withLockUnchecked { _ in capturer }
-        if let activeCapturer {
-            let frame = RTCVideoFrame(
-                buffer: RTCCVPixelBuffer(pixelBuffer: buffer),
-                rotation: ._0,
-                timeStampNs: Int64(Date().timeIntervalSince1970 * 1_000_000_000)
-            )
-            activeCapturer.didCapture(frame)
+    private func deliverFrame(_ buffer: CVReadOnlyPixelBuffer) {
+        if let capturer = state.withLock({ $0.output })?.capturer {
+            buffer.withUnsafeBuffer { pixelBuffer in
+                capturer.didCapture(RTCVideoFrame(
+                    buffer: RTCCVPixelBuffer(pixelBuffer: pixelBuffer),
+                    rotation: ._0,
+                    timeStampNs: Int64(Date().timeIntervalSince1970 * 1_000_000_000)))
+            }
         }
 
-        let next = lock.withLockUnchecked { _ -> CVPixelBuffer? in
-            let n = pendingBuffer
-            pendingBuffer = nil
-            if n == nil { isInFlight = false }
-            return n
+        let next = state.withLock { state in
+            let next = state.pendingBuffer
+            state.pendingBuffer = nil
+            if next == nil { state.isInFlight = false }
+            return next
         }
         if let next {
             deliverFrame(next)

@@ -19,14 +19,6 @@ import LocalCutPlatform
 ///
 /// **Cross-cutting notes:**
 ///
-/// - **`nonisolated(unsafe)` overlap** — cleanup handles carry both
-///   `@ObservationIgnored` and `nonisolated(unsafe)`: `silenceDetectionTask`,
-///   `autoCaptionTask`, `loudnessTask`, `timeObserver`, `endObserver`, `recordingMonitorTask`,
-///   `beatAnalysisTask`, `activeOverlaySourceRegistryID`, `coalescedCommitTask`,
-///   `recordingsFolderAccessURL`, `accessedURLs`, `bundleAccessURL`. The
-///   `nonisolated(unsafe)` exists for `deinit` access; the `@ObservationIgnored`
-///   exists because the properties are opaque handles or cleanup bookkeeping.
-///   Neither annotation implies the other.
 /// - **Task handles** include `coalescedCommitTask` for undo coalescing and
 ///   standalone cancellation handles for capture or analysis work.
 /// - **`replayBufferManager`** is a framework object, not capture-internal
@@ -92,15 +84,14 @@ final class EditorModel {
     /// Phase 44 silence detection proposals for review-before-apply.
     var silenceProposals: [ProposedCut] = []
     /// Tracks the in-flight silence detection task for cancellation.
-    /// nonisolated(unsafe) so deinit can cancel from any thread.
-    @ObservationIgnored nonisolated(unsafe) var silenceDetectionTask: Task<Void, Never>?
+    @ObservationIgnored var silenceDetectionTask: Task<Void, Never>?
     /// Incremented on each detection invocation to prevent stale results.
     var silenceDetectionGeneration: Int = 0
 
     // Auto captions (Phase 29)
     var autoCaptions = AutoCaptionState()
-    /// In-flight transcription. nonisolated(unsafe) so deinit can cancel it.
-    @ObservationIgnored nonisolated(unsafe) var autoCaptionTask: Task<Void, Never>?
+    /// In-flight transcription, cancelled in `deinit`.
+    @ObservationIgnored var autoCaptionTask: Task<Void, Never>?
     /// Identifies the current transcription, so a cancelled one cannot report.
     @ObservationIgnored var autoCaptionRunID: UUID?
     /// Injected service; replaced in tests.
@@ -215,11 +206,7 @@ final class EditorModel {
 
     /// In-flight loudness measurement task. Cancelled on the next invocation
     /// to prevent concurrent full-composition decode + DSP operations.
-    ///
-    /// **Isolation invariant:** Mutated on `@MainActor`; read in `deinit`
-    /// after the model has left normal main-actor workflows. The read only
-    /// issues an idempotent `Task.cancel()`.
-    @ObservationIgnored nonisolated(unsafe) var loudnessTask: Task<Void, Never>?
+    @ObservationIgnored var loudnessTask: Task<Void, Never>?
 
     /// Session cache of imported LUT filenames keyed by their bookmark, so the
     /// inspector can show a LUT's name without resolving the security-scoped
@@ -261,18 +248,9 @@ final class EditorModel {
     var importingRecoveredSessionIDs: Set<UUID> = []
     /// Security-scoped URL for the recordings folder. Owned by `EditorModel`;
     /// updated on `@MainActor` recording setup/teardown and stopped in `deinit`.
-    ///
-    /// **Isolation invariant:** Normal isolation cannot express this final
-    /// nonisolated cleanup read, but the model is no longer reachable by
-    /// main-actor workflows during `deinit`; the read only balances any
-    /// remaining security-scoped grant.
-    @ObservationIgnored nonisolated(unsafe) var recordingsFolderAccessURL: URL?
+    @ObservationIgnored var recordingsFolderAccessURL: URL?
     /// In-flight recording monitor task. Cancelled in `deinit` for cleanup.
-    ///
-    /// **Isolation invariant:** All runtime reads/writes occur on `@MainActor`.
-    /// `nonisolated(unsafe)` allows the nonisolated `deinit` to cancel it;
-    /// task cancellation is idempotent.
-    @ObservationIgnored nonisolated(unsafe) var recordingMonitorTask: Task<Void, Never>?
+    @ObservationIgnored var recordingMonitorTask: Task<Void, Never>?
     /// Accumulated wall-clock time spent paused, subtracted from elapsed display.
     /// Ignored: consumed only by `recordingElapsedSeconds` computation; the
     /// elapsed-seconds readout IS observed.
@@ -317,33 +295,20 @@ final class EditorModel {
     @ObservationIgnored let floatingPanelController = FloatingPanelController()
 
     /// AVPlayer time observer. Installed on `@MainActor`, removed in `deinit`.
-    ///
-    /// **Isolation invariant:** `removeTimeObserver` is thread-safe; `deinit`
-    /// access is benign.
-    @ObservationIgnored nonisolated(unsafe) private var timeObserver: Any?
+    @ObservationIgnored private var timeObserver: Any?
     /// AVPlayer end-of-item observer. Installed on `@MainActor`, removed in `deinit`.
-    ///
-    /// **Isolation invariant:** `NotificationCenter.removeObserver` is
-    /// thread-safe; `deinit` access is benign.
-    @ObservationIgnored nonisolated(unsafe) private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored let beatAnalyzer = BeatAnalyzer()
     // Beat-analysis cache — ignored: these are memoisation plumbing for
     // `projectedBeatTimes`; the UI reads the computed output, not these tokens.
     /// In-flight beat-analysis task.
-    ///
-    /// **Isolation invariant:** Owned and mutated by `EditorModel` on
-    /// `@MainActor`; read in nonisolated `deinit` only to issue idempotent task
-    /// cancellation after the model has left normal main-actor workflows.
-    @ObservationIgnored nonisolated(unsafe) var beatAnalysisTask: Task<Void, Never>?
+    @ObservationIgnored var beatAnalysisTask: Task<Void, Never>?
     @ObservationIgnored var beatAnalysisKeys: [MediaItem.ID: String] = [:]
     @ObservationIgnored var cachedProjectedBeatTimes: [CMTime] = []
     @ObservationIgnored var projectedBeatTimesRevision: Int = 0
     @ObservationIgnored var lastProjectedBeatTimesRevision: Int = -1
     /// Active overlay source registry ID for the current preview.
-    ///
-    /// **Isolation invariant:** Mutated on `@MainActor`; read in `deinit`
-    /// (nonisolated) for resource cleanup via `EffectCompositor.releaseOverlaySources`.
-    @ObservationIgnored nonisolated(unsafe) var activeOverlaySourceRegistryID: UUID?
+    @ObservationIgnored var activeOverlaySourceRegistryID: UUID?
 
     // MARK: - Clip lookup index
 
@@ -408,8 +373,7 @@ final class EditorModel {
     @ObservationIgnored var isEditingText = false {
         didSet { if oldValue, !isEditingText { commitCoalescedUndo() } }
     }
-    /// nonisolated(unsafe) so deinit can cancel from any thread.
-    @ObservationIgnored nonisolated(unsafe) var coalescedCommitTask: Task<Void, Never>?
+    @ObservationIgnored var coalescedCommitTask: Task<Void, Never>?
     /// `isDirty` at the start of the current coalesced gesture, restored if the
     /// gesture settles with no net change (so a no-op edit doesn't prompt to save).
     @ObservationIgnored var coalescedUndoWasDirty = false
@@ -426,21 +390,14 @@ final class EditorModel {
     /// to `project.mediaItems.map(\.url)`) can't accidentally revoke it on
     /// undo/redo (the bundle URL is never equal to any media item URL —
     /// item URLs point at files *inside* the bundle).
-    ///
-    /// **Isolation invariant:** Mutated on `@MainActor`; iterated in nonisolated
-    /// `deinit` after the model has left normal main-actor workflows. The read
-    /// is only for balancing remaining security-scoped grants.
     // Security-scoped access bookkeeping — ignored: these URLs exist only for
     // `start/stopAccessingSecurityScopedResource()` in `deinit`; never rendered.
-    @ObservationIgnored nonisolated(unsafe) var accessedURLs: Set<URL> = []
+    @ObservationIgnored var accessedURLs: Set<URL> = []
 
     /// Security-scoped access on the outer `.lcbundle` directory, when the
     /// current document is a bundle. Tracked separately from `accessedURLs`
     /// for the reason in that property's doc. Stopped on session teardown.
-    ///
-    /// **Isolation invariant:** Mutated on `@MainActor`; read from nonisolated
-    /// teardown only to balance a remaining bundle security-scoped grant.
-    @ObservationIgnored nonisolated(unsafe) var bundleAccessURL: URL?
+    @ObservationIgnored var bundleAccessURL: URL?
 
     /// Bumped on every session swap (New/Open). Async import/relink capture it
     /// and bail if it changes across their awaits, so work started for one
@@ -506,7 +463,7 @@ final class EditorModel {
         renderQueue.load()
     }
 
-    deinit {
+    isolated deinit {
         previewRebuildCoordinator.cancelAll()
         beatAnalysisTask?.cancel()
         recordingMonitorTask?.cancel()

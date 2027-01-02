@@ -18,6 +18,12 @@ swift test --package-path Packages/LocalCutCore
 
 The package graph already stops Core from importing Platform, WebRTC or Lottie, and both from importing the app. The rest is checked in review.
 
+## Concurrency and memory safety
+
+Swift checks both. State that threads share is in a `Mutex`, an actor or on the main actor. `@unchecked Sendable`, `nonisolated(unsafe)` and `unsafe` need a reason next to them, such as an Apple API that has no checked form.
+
+`LocalCutCore` builds with strict memory safety. `LocalCutPlatform` doesn't, because most of its code calls C APIs, and `unsafe` on nearly every call would say little.
+
 ## Module layout
 
 ```

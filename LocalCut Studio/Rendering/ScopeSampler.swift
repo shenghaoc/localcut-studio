@@ -1,7 +1,7 @@
 import Foundation
 import CoreImage
 import CoreGraphics
-import os
+import Synchronization
 import LocalCutCore
 
 /// One frame's worth of scope data, sampled from the compositor's output.
@@ -45,10 +45,6 @@ struct VectorPoint: Sendable, Equatable {
 /// singleton would force the entire sampling path through the main actor.
 final class ScopeSampler: Sendable {
 
-    /// `nonisolated` opts the static out of the project's default `MainActor`
-    /// isolation — the type is `@unchecked Sendable` with explicitly
-    /// nonisolated accessors, so the compiler proves the singleton safe
-    /// without the `(unsafe)` escape hatch.
     nonisolated static let shared = ScopeSampler()
 
     /// 1 / 30 s — the floor between two samples. A 60 fps preview pays the
@@ -68,7 +64,7 @@ final class ScopeSampler: Sendable {
     nonisolated static let readbackMaxWidth: Int = 160
     nonisolated static let readbackMaxHeight: Int = 90
 
-    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let state = Mutex(State())
 
     private struct ScopeReadback: Sendable {
         let width: Int

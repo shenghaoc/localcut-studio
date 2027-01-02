@@ -1,8 +1,8 @@
 import Foundation
-import os
+import Synchronization
 
 /// Thread-safe handoff between the AVFoundation render queue and the
-/// main-actor `DiagnosticsAgent`. All state is guarded by `OSAllocatedUnfairLock`.
+/// main-actor `DiagnosticsAgent`. All state is guarded by a `Mutex`.
 public final class DiagnosticsBridge: Sendable {
 
     public static let shared = DiagnosticsBridge()
@@ -34,8 +34,8 @@ public final class DiagnosticsBridge: Sendable {
         var encoderLedger: [String] = []
     }
 
-    private let state = OSAllocatedUnfairLock(initialState: State())
-    private let enabledFlag = OSAllocatedUnfairLock(initialState: false)
+    private let state = Mutex(State())
+    private let enabledFlag = Mutex(false)
 
     public var isEnabled: Bool {
         enabledFlag.withLock { $0 }

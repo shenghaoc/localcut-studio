@@ -138,7 +138,7 @@ struct ScreencastEventCoordinateMapperTests {
 @Suite("ScreencastEventLogWriter lifecycle")
 struct ScreencastEventLogWriterTests {
     @Test("Writer creates events.json on flush")
-    func flushCreatesFile() throws {
+    func flushCreatesFile() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -149,7 +149,7 @@ struct ScreencastEventLogWriterTests {
             startHostTimeUs: 0,
             directoryURL: dir,
             target: .display(displayID: 1, width: 1920, height: 1080))
-        try writer.flush(events: [])
+        try await writer.flush(events: [])
 
         let eventsURL = dir.appendingPathComponent("events.json")
         #expect(FileManager.default.fileExists(atPath: eventsURL.path))

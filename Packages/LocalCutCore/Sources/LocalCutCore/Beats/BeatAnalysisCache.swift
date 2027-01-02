@@ -55,19 +55,13 @@ public enum BeatAnalysisCache: Sendable {
     }
 
     private static func appendUInt32(_ value: UInt32, to data: inout Data) {
-        var littleEndian = value.littleEndian
-        withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+        for shift in stride(from: 0, to: 32, by: 8) {
+            data.append(UInt8(truncatingIfNeeded: value >> shift))
+        }
     }
 
     private static func readUInt32(from data: Data, offset: Int) -> UInt32 {
-        // Copy the four bytes into an aligned local rather than `load(as:)`,
-        // which requires the source offset to be 4-byte aligned — not guaranteed
-        // for a sliced or arbitrarily backed `Data`, and an alignment fault on ARM.
-        var value: UInt32 = 0
         let start = data.startIndex + offset
-        withUnsafeMutableBytes(of: &value) { dest in
-            _ = data.copyBytes(to: dest, from: start ..< start + 4)
-        }
-        return UInt32(littleEndian: value)
+        return data[start..<start + 4].reversed().reduce(0) { $0 << 8 | UInt32($1) }
     }
 }

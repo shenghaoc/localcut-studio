@@ -3,8 +3,7 @@ import AVFoundation
 import CoreGraphics
 import CoreImage
 import CoreMedia
-@preconcurrency import CoreVideo
-import os
+import Synchronization
 import LocalCutCore
 
 /// Decodes frames from a video file with an alpha channel using AVFoundation.
@@ -12,22 +11,20 @@ import LocalCutCore
 ///
 /// Uses the modern `AVAssetImageGenerator.image(at:)` async API for
 /// frame-accurate random access without deprecation warnings.
-/// `@unchecked Sendable`: frame cache (`cache`, `cacheOrder`) is protected by
-/// `lock`; `AVAssetImageGenerator` is non-`Sendable` but its async
-/// `image(at:)` API handles concurrent requests internally.
-public nonisolated final class AlphaVideoSource: OverlayFrameSource, @unchecked Sendable {
+public nonisolated final class AlphaVideoSource: OverlayFrameSource {
     public nonisolated let naturalSize: CGSize
     private let url: URL
-    private let generator: AVAssetImageGenerator
+    // Not `Sendable`, but only its `image(at:)` is called, which takes
+    // concurrent requests.
+    private nonisolated(unsafe) let generator: AVAssetImageGenerator
     private let frameStarts: [TimeInterval]
     private let duration: TimeInterval
 
-    /// CIImage is Sendable; the lock provides thread safety.
     private struct CacheState: Sendable {
         var cache: [Int: CIImage] = [:]
         var cacheOrder: [Int] = []
     }
-    private let cacheState = OSAllocatedUnfairLock(initialState: CacheState())
+    private let cacheState = Mutex(CacheState())
     /// Maximum cached frames retained for smooth short overlay playback.
     private let maxCachedFrames = 4
 
@@ -47,13 +44,8 @@ public nonisolated final class AlphaVideoSource: OverlayFrameSource, @unchecked 
         self.duration = duration
     }
 
+    @concurrent
     public static func make(url: URL) async -> AlphaVideoSource? {
-        await Task.detached(priority: .userInitiated) {
-            await makeWithScopedAccess(url: url)
-        }.value
-    }
-
-    private static func makeWithScopedAccess(url: URL) async -> AlphaVideoSource? {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 

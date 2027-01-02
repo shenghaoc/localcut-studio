@@ -6,9 +6,7 @@ import Observation
 
 /// An ordered lane of clips of a single kind.
 ///
-/// All mutations must happen on `@MainActor` (enforced by the `EditorModel`
-/// that owns the project). The `@MainActor` isolation replaces the previous
-/// `@unchecked Sendable` conformance, making the threading contract explicit.
+/// The `EditorModel` that owns the project changes it on the main actor.
 @Observable
 @MainActor
 public final class Track: Identifiable {

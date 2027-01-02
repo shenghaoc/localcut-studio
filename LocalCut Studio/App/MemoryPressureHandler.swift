@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// Listens for system memory pressure notifications and coordinates
 /// cache eviction across all singletons to prevent "out of application
@@ -11,33 +12,32 @@ nonisolated final class MemoryPressureHandler: Sendable {
     nonisolated static let shared = MemoryPressureHandler()
 
     private let logger = Logger(subsystem: "com.shenghaoc.LocalCutStudio", category: "MemoryPressure")
-    private let state = OSAllocatedUnfairLock<State>(uncheckedState: State())
+    private let source = Mutex<(any DispatchSourceMemoryPressure)?>(nil)
 
     private init() {}
 
     /// Activates memory pressure monitoring. Safe to call multiple times;
     /// only the first call has any effect.
     func activate() {
-        let source = state.withLock { state -> (any DispatchSourceMemoryPressure)? in
-            guard state.source == nil else { return nil }
-            let source = DispatchSource.makeMemoryPressureSource(
+        let isFirst = source.withLock { source in
+            guard source == nil else { return false }
+            let new = DispatchSource.makeMemoryPressureSource(
                 eventMask: [.warning, .critical],
                 queue: .global(qos: .utility)
             )
-            state.source = source
-            return source
+            new.setEventHandler { [weak self] in
+                self?.handlePressure()
+            }
+            new.resume()
+            source = new
+            return true
         }
-        guard let source else { return }
-        source.setEventHandler { [weak self] in
-            self?.handlePressure()
-        }
-        source.resume()
-
+        guard isFirst else { return }
         logger.info("Memory pressure handler activated")
     }
 
     var isActive: Bool {
-        state.withLock { $0.source != nil }
+        source.withLock { $0 != nil }
     }
 
     private func handlePressure() {
@@ -65,9 +65,5 @@ nonisolated final class MemoryPressureHandler: Sendable {
         PaddedBackgroundRenderer.purgeCache()
 
         logger.warning("Cache eviction complete")
-    }
-
-    private struct State {
-        var source: (any DispatchSourceMemoryPressure)?
     }
 }

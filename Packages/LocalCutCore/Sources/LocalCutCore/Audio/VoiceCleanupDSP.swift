@@ -101,8 +101,7 @@ public enum VoiceCleanupDSP: Sendable {
                             settings: clamped.compressor, gain: &state.compressorGain)
         }
         if clamped.loudness.enabled, abs(clamped.loudness.appliedGainDB) > 0.0001 {
-            var gain = linearGain(fromDB: clamped.loudness.appliedGainDB)
-            vDSP_vsmul(samples, 1, &gain, &samples, 1, vDSP_Length(samples.count))
+            applyGain(linearGain(fromDB: clamped.loudness.appliedGainDB), to: &samples)
         }
         if !clamped.limiter.bypass {
             applyLimiter(to: &samples, channels: channels, sampleRate: sampleRate,
@@ -153,8 +152,7 @@ public enum VoiceCleanupDSP: Sendable {
         }
 
         if clamped.loudness.enabled, abs(clamped.loudness.appliedGainDB) > 0.0001 {
-            var gain = linearGain(fromDB: clamped.loudness.appliedGainDB)
-            vDSP_vsmul(samples, 1, &gain, &samples, 1, vDSP_Length(samples.count))
+            applyGain(linearGain(fromDB: clamped.loudness.appliedGainDB), to: &samples)
         }
 
         applyRampedStage(
@@ -166,6 +164,15 @@ public enum VoiceCleanupDSP: Sendable {
         ) { stageSamples in
             applyLimiter(to: &stageSamples, channels: channels, sampleRate: sampleRate,
                          settings: clamped.limiter, gain: &state.limiterGain)
+        }
+    }
+
+    private static func applyGain(_ gain: Float, to samples: inout [Float]) {
+        samples.withUnsafeMutableBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            // Safe: reads and writes `buffer.count` floats in place, which
+            // Accelerate's checked functions can't do without a second array.
+            unsafe vDSP_vsmul(base, 1, [gain], base, 1, vDSP_Length(buffer.count))
         }
     }
 
@@ -497,9 +504,7 @@ public struct EBUR128LoudnessAnalyser: Sendable {
     private mutating func appendCurrentWindowEnergy(windowLength: Int) {
         var energy: Float = 0
         for channel in 0..<channels {
-            var meanSquare: Float = 0
-            vDSP_measqv(ringBuffers[channel], 1, &meanSquare, vDSP_Length(windowLength))
-            energy += meanSquare
+            energy += vDSP.meanSquare(ringBuffers[channel][..<windowLength])
         }
         windowEnergies.append(max(energy, Float.leastNonzeroMagnitude))
     }
@@ -544,18 +549,13 @@ private struct BiquadState: Sendable {
                           b2: Float,
                           a1: Float,
                           a2: Float) -> [Float] {
-        let output = Array<Float>(unsafeUninitializedCapacity: input.count) { buffer, initializedCount in
-            for index in input.indices {
-                let x = input[index]
-                let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-                buffer[index] = y
-                x2 = x1
-                x1 = x
-                y2 = y1
-                y1 = y
-            }
-            initializedCount = input.count
+        input.map { x in
+            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1
+            x1 = x
+            y2 = y1
+            y1 = y
+            return y
         }
-        return output
     }
 }

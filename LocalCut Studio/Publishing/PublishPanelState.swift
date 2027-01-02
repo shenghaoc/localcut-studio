@@ -68,11 +68,10 @@ final class PublishPanelState {
     }
 
     /// Task that observes the WhipSession state stream.
-    /// nonisolated(unsafe) so deinit can cancel from any thread.
-    @ObservationIgnored nonisolated(unsafe) private var stateObservationTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var statsPollingTask: Task<Void, Never>?
+    @ObservationIgnored private var stateObservationTask: Task<Void, Never>?
+    @ObservationIgnored private var statsPollingTask: Task<Void, Never>?
 
-    deinit {
+    isolated deinit {
         stateObservationTask?.cancel()
         statsPollingTask?.cancel()
     }

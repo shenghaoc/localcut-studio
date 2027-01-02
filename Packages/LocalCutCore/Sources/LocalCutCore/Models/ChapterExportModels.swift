@@ -24,13 +24,8 @@ extension YouTubeChapterLine {
         let hours = Int(totalSeconds) / 3600
         let minutes = (Int(totalSeconds) % 3600) / 60
         let seconds = Int(totalSeconds) % 60
-        let timestamp: String
-        if hours > 0 {
-            timestamp = String(format: "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            timestamp = String(format: "%02d:%02d", minutes, seconds)
-        }
-        return "\(timestamp) \(title)"
+        let timestamp = [minutes, seconds].map(TimeFormatting.twoDigits).joined(separator: ":")
+        return hours > 0 ? "\(hours):\(timestamp) \(title)" : "\(timestamp) \(title)"
     }
 }
 
@@ -50,6 +45,9 @@ public enum ChapterExportIssue: Hashable, Sendable {
     /// A chapter span is shorter than 10 seconds.
     case spanTooShort(index: Int, duration: Double)
 
+    private static let seconds = FloatingPointFormatStyle<Double>(locale: Locale(identifier: "en_US_POSIX"))
+        .precision(.fractionLength(1)).grouping(.never)
+
     public var localizedDescription: String {
         switch self {
         case .firstChapterNotAtZero:
@@ -61,7 +59,7 @@ public enum ChapterExportIssue: Hashable, Sendable {
         case .nonMonotonicTime(let index):
             "Chapter \(index + 1) time is not after the previous chapter."
         case .spanTooShort(let index, let duration):
-            String(format: "Chapter %d span is %.1fs; minimum is 10s.", index + 1, duration)
+            "Chapter \(index + 1) span is \(duration.formatted(Self.seconds))s; minimum is 10s."
         }
     }
 }

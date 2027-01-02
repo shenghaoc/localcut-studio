@@ -59,7 +59,7 @@ final class RenderQueue {
 
     /// Tracks the most recent `persist()` write task so the next persist can
     /// await it, guaranteeing writes land on disk in call order even though
-    /// `Task.detached` does not inherit the MainActor's serial execution.
+    /// they run off the main actor.
     /// Without this chain, two successive `persist()` calls could spawn two
     /// overlapping writes where the second finishes first.
     @ObservationIgnored
@@ -409,9 +409,7 @@ final class RenderQueue {
         // Load the snapshot into a throwaway `Project`, off the editor's live
         // one. Looking up the source files can block on a sleeping drive or a
         // network share, so that part runs off the main actor.
-        let sources = await Task.detached(priority: .userInitiated) {
-            ProjectLoader.resolveSources(of: snapshot, bundleURL: nil)
-        }.value
+        let sources = await ProjectLoader.resolveSourcesInBackground(of: snapshot, bundleURL: nil)
         storeRefreshedBookmarks(sources, jobID: id)
         let project = Project()
         let loaded = ProjectLoader.load(snapshot, sources: sources, bundleURL: nil, into: project)
@@ -937,12 +935,8 @@ final class RenderQueue {
 
     /// Writes the current queue to disk atomically. Called on every state
     /// transition; the encode happens on the MainActor (where `jobs` lives)
-    /// but the actual file write is hopped to a detached task so a slow
-    /// disk can't stall the UI. Uses `Task.detached` rather than GCD to
-    /// match `load()` — no `self` is captured (only Sendable value types),
-    /// so there is no retain-cycle risk. Writes are serialized via
-    /// `pendingWriteTask` so the detached file-writes always complete on
-    /// disk in the order `persist()` was called (Gemini review).
+    /// but the file is written off it so a slow disk can't stall the UI.
+    /// `pendingWriteTask` keeps the writes in the order of the calls.
     private func persist() {
         guard persistsToDisk else { return }
         guard let url = queueFileURLProvider() else {
@@ -965,7 +959,7 @@ final class RenderQueue {
         let previousTask = pendingWriteTask
         let token = UUID()
         pendingWriteToken = token
-        pendingWriteTask = Task.detached(priority: .utility) { [weak self] in
+        pendingWriteTask = Task(priority: .utility) { @concurrent [weak self] in
             _ = await previousTask?.value
             do {
                 try writer(encoded, url)
@@ -1019,7 +1013,7 @@ final class RenderQueue {
     func load() {
         guard let url = Self.queueFileURL() else { return }
         let log = logger
-        Task.detached(priority: .userInitiated) { [weak self] in
+        Task(priority: .userInitiated) { @concurrent [weak self] in
             guard FileManager.default.fileExists(atPath: url.path) else { return }
             let data: Data
             do {

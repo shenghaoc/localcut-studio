@@ -39,7 +39,7 @@ struct SplitViewAutosaveConfigurator: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            DispatchQueue.main.async { [weak self] in
+            Task { [weak self] in
                 self?.configureSplitView()
             }
         }

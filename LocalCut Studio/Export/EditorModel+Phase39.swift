@@ -74,11 +74,7 @@ extension EditorModel {
         }
 
         do {
-            try await Task.detached {
-                let didStart = url.startAccessingSecurityScopedResource()
-                defer { if didStart { url.stopAccessingSecurityScopedResource() } }
-                try data.write(to: url)
-            }.value
+            try await Self.write(data, to: url)
             statusMessage = "Exported cover \(url.lastPathComponent)."
         } catch {
             statusMessage = Self.failureStatusMessage(
@@ -86,6 +82,13 @@ extension EditorModel {
                 detail: error.localizedDescription,
                 recoverySuggestion: "Check that the destination has enough space and you have write permission.")
         }
+    }
+
+    @concurrent
+    private nonisolated static func write(_ data: Data, to url: URL) async throws {
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+        try data.write(to: url)
     }
 
     func makeCoverImageData() async throws -> Data {
@@ -113,16 +116,14 @@ extension EditorModel {
             generator: generator,
             time: CMTime(seconds: seconds, preferredTimescale: 600))
         // AppKit drawing must stay on the main actor; only the CPU-heavy ImageIO
-        // encoding is offloaded to a detached task.
+        // encoding runs off it.
         let imageWithTitle = try Self.imageWithTitleIfNeeded(
             frameImage,
             title: cover.title,
             renderSize: project.renderSize,
             workingColourSpace: project.workingColourSpace)
         let format = cover.format
-        return try await Task.detached {
-            try Self.encodeCoverImage(imageWithTitle, format: format)
-        }.value
+        return try await Self.encodeCoverImage(imageWithTitle, format: format)
     }
 
     private func currentCoverFrame(defaultTime: Double? = nil) -> CoverFrameDoc {
@@ -216,7 +217,8 @@ extension EditorModel {
         return cgImage
     }
 
-    nonisolated private static func encodeCoverImage(_ image: CGImage, format: CoverFormat) throws -> Data {
+    @concurrent
+    nonisolated private static func encodeCoverImage(_ image: CGImage, format: CoverFormat) async throws -> Data {
         let type = format.utType
         guard Self.supportsCoverImageDestination(type) else {
             throw CoverExportError.unsupportedFormat(format.displayName)

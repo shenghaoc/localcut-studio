@@ -741,13 +741,8 @@ struct WindowConfigurator: NSViewRepresentable {
         /// programmatic close is allowed through without asking SwiftUI's
         /// original delegate to re-evaluate the already-confirmed close.
         private var permitsDeferredClose = false
-        /// Previous window delegate, restored on detach.
-        ///
-        /// **Isolation invariant:** Set/read on `@MainActor` in `attach(to:)`;
-        /// also read from nonisolated `responds(to:)` and
-        /// `forwardingTarget(for:)` for AppKit delegate forwarding on the main
-        /// thread, which Swift's actor model cannot express for Objective-C
-        /// message forwarding.
+        /// Previous window delegate, restored on detach. Unsafe because AppKit's
+        /// Objective-C forwarding, always on the main thread, reads it too.
         nonisolated(unsafe) weak var previousDelegate: NSWindowDelegate?
 
         init(model: EditorModel, onWindowActivated: @escaping @MainActor () -> Void) {

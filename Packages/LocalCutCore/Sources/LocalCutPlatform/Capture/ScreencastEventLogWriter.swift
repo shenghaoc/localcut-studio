@@ -15,16 +15,10 @@ final class ScreencastEventLogWriter {
     private var target: CaptureTarget
     private var captureRegion: CaptureRegion?
     private var events: [ScreencastEvent] = []
-    /// Local NSEvent monitor for own-app recordings.
-    ///
-    /// **Isolation invariant:** Installed/removed on `@MainActor` in
-    /// `startMonitoring`/`stopMonitoring`; also removed in `deinit` (nonisolated)
-    /// via `DispatchQueue.main.async` (main-thread affinity required by AppKit).
-    nonisolated(unsafe) private var localMonitor: Any?
-    /// Global NSEvent monitor for non-own-app recordings.
-    ///
-    /// **Isolation invariant:** Same as `localMonitor`.
-    nonisolated(unsafe) private var globalMonitor: Any?
+    /// Sees LocalCut's own events, for own-app recordings.
+    private var localMonitor: Any?
+    /// Sees other apps' mouse and scroll events, for all other recordings.
+    private var globalMonitor: Any?
 
     /// Creates a writer that will store events relative to the given start time.
     ///
@@ -53,42 +47,12 @@ final class ScreencastEventLogWriter {
 
         if target.isOwnApp {
             localMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.localEventMask) { [weak self] event in
-                // Extract Sendable values before entering assumeIsolated.
-                let eventType = event.type
-                let keyCode = event.keyCode
-                let modifiers = event.modifierFlags
-                let locationInWindow = event.locationInWindow
-                let windowSize = event.window?.frame.size
-                let screenLocation = NSEvent.mouseLocation
-                MainActor.assumeIsolated {
-                    self?.recordFromMonitor(
-                        eventType: eventType,
-                        locationInWindow: locationInWindow,
-                        screenLocation: screenLocation,
-                        windowSize: windowSize,
-                        keyCode: keyCode,
-                        modifierFlags: modifiers,
-                        source: .ownAppLocal)
-                }
+                self?.record(event, from: .ownAppLocal)
                 return event
             }
         } else {
             globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.globalEventMask) { [weak self] event in
-                // Extract Sendable values before entering assumeIsolated.
-                let eventType = event.type
-                let locationInWindow = event.locationInWindow
-                let windowSize = event.window?.frame.size
-                let screenLocation = NSEvent.mouseLocation
-                MainActor.assumeIsolated {
-                    self?.recordFromMonitor(
-                        eventType: eventType,
-                        locationInWindow: locationInWindow,
-                        screenLocation: screenLocation,
-                        windowSize: windowSize,
-                        keyCode: 0,
-                        modifierFlags: [],
-                        source: .globalTarget)
-                }
+                self?.record(event, from: .globalTarget)
             }
         }
     }
@@ -118,18 +82,9 @@ final class ScreencastEventLogWriter {
         }
     }
 
-    /// Remove the monitor as a safety net. `NSEvent.removeMonitor` must be
-    /// called from the same thread that installed the monitor (main thread
-    /// here), but `deinit` can be called from any executor, so dispatch the
-    /// removal. The monitor handler captures `self` weakly, so any events
-    /// arriving between deallocation and the async removal are harmless.
-    deinit {
-        let local = localMonitor
-        let global = globalMonitor
-        DispatchQueue.main.async {
-            if let local { NSEvent.removeMonitor(local) }
-            if let global { NSEvent.removeMonitor(global) }
-        }
+    // AppKit wants a monitor removed on the main thread.
+    isolated deinit {
+        stopMonitoring()
     }
 
     /// Returns the accumulated events (for testing).
@@ -143,25 +98,9 @@ final class ScreencastEventLogWriter {
         events
     }
 
-    /// Flush the accumulated events to `events.json`. The caller must pass
-    /// the event snapshot so this method can run on any thread.
-    nonisolated func flush(events: [ScreencastEvent]) throws {
-        try Self.writeLog(sessionID: sessionID, events: events, outputURL: outputURL)
-    }
-
-    nonisolated func flushDetached(events: [ScreencastEvent]) async throws {
-        let sessionID = sessionID
-        let outputURL = outputURL
-        try await Task.detached(priority: .utility) {
-            try Self.writeLog(sessionID: sessionID, events: events, outputURL: outputURL)
-        }.value
-    }
-
-    private nonisolated static func writeLog(
-        sessionID: UUID,
-        events: [ScreencastEvent],
-        outputURL: URL
-    ) throws {
+    /// Writes `events` to `events.json`, off the main actor.
+    @concurrent
+    nonisolated func flush(events: [ScreencastEvent]) async throws {
         let log = ScreencastEventLog(sessionID: sessionID, events: events)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -186,18 +125,7 @@ final class ScreencastEventLogWriter {
         .scrollWheel,
     ]
 
-    /// Record an event using pre-extracted Sendable values so the caller can
-    /// pass them through `MainActor.assumeIsolated` without capturing the
-    /// non-Sendable `NSEvent`.
-    private func recordFromMonitor(
-        eventType: NSEvent.EventType,
-        locationInWindow: CGPoint,
-        screenLocation: CGPoint,
-        windowSize: CGSize?,
-        keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags,
-        source: ScreencastEventMonitorSource
-    ) {
+    private func record(_ event: NSEvent, from source: ScreencastEventMonitorSource) {
         let nowUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
         let relativeUs = nowUs - startHostTimeUs
         guard relativeUs >= 0 else { return }
@@ -205,33 +133,18 @@ final class ScreencastEventLogWriter {
 
         let kind: ScreencastEventKind
         var position: CGPoint?
-        let keyPhase: ScreencastKeyPhase?
+        var keyPhase: ScreencastKeyPhase?
 
-        switch eventType {
+        switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             kind = .mouseDown
-            keyPhase = nil
-            position = normalizedPositionFromMonitor(
-                locationInWindow: locationInWindow,
-                screenLocation: screenLocation,
-                windowSize: windowSize,
-                source: source)
+            position = normalizedPosition(of: event, from: source)
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
             kind = .mouseUp
-            keyPhase = nil
-            position = normalizedPositionFromMonitor(
-                locationInWindow: locationInWindow,
-                screenLocation: screenLocation,
-                windowSize: windowSize,
-                source: source)
+            position = normalizedPosition(of: event, from: source)
         case .scrollWheel:
             kind = .scroll
-            keyPhase = nil
-            position = normalizedPositionFromMonitor(
-                locationInWindow: locationInWindow,
-                screenLocation: screenLocation,
-                windowSize: windowSize,
-                source: source)
+            position = normalizedPosition(of: event, from: source)
         case .keyDown where source == .ownAppLocal:
             kind = .key
             keyPhase = .down
@@ -250,25 +163,21 @@ final class ScreencastEventLogWriter {
             time: time,
             kind: kind,
             position: position,
-            keyCode: source == .ownAppLocal ? keyCode : nil,
-            modifierFlagsRaw: source == .ownAppLocal ? modifierFlags.rawValue : nil,
+            keyCode: source == .ownAppLocal ? event.keyCode : nil,
+            modifierFlagsRaw: source == .ownAppLocal ? event.modifierFlags.rawValue : nil,
             keyPhase: keyPhase))
     }
 
-    /// Compute normalised position from pre-extracted Sendable values.
-    private func normalizedPositionFromMonitor(
-        locationInWindow: CGPoint,
-        screenLocation: CGPoint,
-        windowSize: CGSize?,
-        source: ScreencastEventMonitorSource
+    private func normalizedPosition(
+        of event: NSEvent, from source: ScreencastEventMonitorSource
     ) -> CGPoint? {
         ScreencastEventCoordinateMapper.normalizedPosition(
             target: target,
             captureRegion: captureRegion,
             monitorSource: source,
-            screenLocation: screenLocation,
-            locationInWindow: locationInWindow,
-            windowSize: windowSize)
+            screenLocation: NSEvent.mouseLocation,
+            locationInWindow: event.locationInWindow,
+            windowSize: event.window?.frame.size)
     }
 }
 

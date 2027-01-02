@@ -377,7 +377,7 @@ public actor CaptureCoordinator {
         do {
             if let writer = active.eventLogWriter {
                 let snapshot = await writer.snapshotEvents()
-                try await writer.flushDetached(events: snapshot)
+                try await writer.flush(events: snapshot)
             }
         } catch {
             eventLogFlushError = "Event log: \(error.localizedDescription)"

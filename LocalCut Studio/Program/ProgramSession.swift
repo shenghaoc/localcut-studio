@@ -1,7 +1,7 @@
 import Foundation
 import AVFoundation
 import CoreMedia
-@preconcurrency import CoreVideo
+import CoreVideo
 import LocalCutCore
 import LocalCutPlatform
 
@@ -67,15 +67,6 @@ nonisolated struct ProgramCaptureSource: Identifiable, Hashable, Sendable {
     init(descriptor: CaptureSourceDescriptor, endpoint: ProgramCaptureEndpoint = .detached) {
         self.descriptor = descriptor
         self.endpoint = endpoint
-    }
-}
-
-/// `@unchecked Sendable`: immutable wrapper for non-`Sendable` `CVPixelBuffer`.
-nonisolated struct ProgramFrameBuffer: @unchecked Sendable {
-    let pixelBuffer: CVPixelBuffer
-
-    init(_ pixelBuffer: CVPixelBuffer) {
-        self.pixelBuffer = pixelBuffer
     }
 }
 
@@ -152,7 +143,7 @@ actor ProgramSession {
     private var compositor: ProgramCompositor?
 
     /// Live program frame sinks supplied by Program Mode and publish sessions.
-    private var frameSinks: [UUID: @Sendable (CVPixelBuffer) -> Void] = [:]
+    private var frameSinks: [UUID: @Sendable (CVReadOnlyPixelBuffer) -> Void] = [:]
 
     /// Main-actor callback for capture failures that happen after start.
     private var onCaptureFailure: (@MainActor @Sendable (ProgramSessionResult?, String) -> Void)?
@@ -181,7 +172,7 @@ actor ProgramSession {
     func start(sources: [CaptureSourceDescriptor],
                scenes: [SceneDefinition],
                renderSize: CGSize,
-               onFrame: (@Sendable (CVPixelBuffer) -> Void)? = nil,
+               onFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)? = nil,
                onCaptureFailure: (@MainActor @Sendable (ProgramSessionResult?, String) -> Void)? = nil) async throws {
         try await start(
             captureSources: sources.map { ProgramCaptureSource(descriptor: $0) },
@@ -201,7 +192,7 @@ actor ProgramSession {
     func start(captureSources: [ProgramCaptureSource],
                scenes: [SceneDefinition],
                renderSize: CGSize,
-               onFrame: (@Sendable (CVPixelBuffer) -> Void)? = nil,
+               onFrame: (@Sendable (CVReadOnlyPixelBuffer) -> Void)? = nil,
                onCaptureFailure: (@MainActor @Sendable (ProgramSessionResult?, String) -> Void)? = nil) async throws {
         guard !isRunning, !isStarting else {
             throw ProgramSessionError.sessionAlreadyRunning
@@ -383,9 +374,8 @@ actor ProgramSession {
     // MARK: - Feed frames
 
     /// Feeds a captured frame to the compositor via the source's tap.
-    func feedFrame(sourceID: UUID, buffer: ProgramFrameBuffer) async {
-        let pixelBuffer = buffer.pixelBuffer
-        guard let acceptedBuffer = taps[sourceID]?.feed(pixelBuffer) else { return }
+    func feedFrame(sourceID: UUID, buffer: CVReadOnlyPixelBuffer) async {
+        guard let acceptedBuffer = taps[sourceID]?.feed(buffer) else { return }
         compositor?.updateSource(sourceID, buffer: acceptedBuffer)
         // Only render the composited frame when a caller needs it.
         // Rendering is expensive (full-resolution CoreImage/Metal composite).
@@ -396,7 +386,7 @@ actor ProgramSession {
         }
     }
 
-    func addFrameSink(_ sink: @escaping @Sendable (CVPixelBuffer) -> Void) -> UUID {
+    func addFrameSink(_ sink: @escaping @Sendable (CVReadOnlyPixelBuffer) -> Void) -> UUID {
         let id = UUID()
         frameSinks[id] = sink
         return id
@@ -570,9 +560,8 @@ actor ProgramSession {
     private func runningSession(for captureSource: ProgramCaptureSource,
                                 writer: ContinuousCaptureWriter) -> CaptureRunningSession? {
         let sourceID = captureSource.id
-        let frameCallback: @Sendable (CVPixelBuffer) -> Void = { [weak self] buffer in
-            let frameBuffer = ProgramFrameBuffer(buffer)
-            Task { await self?.feedFrame(sourceID: sourceID, buffer: frameBuffer) }
+        let frameCallback: @Sendable (CVReadOnlyPixelBuffer) -> Void = { [weak self] buffer in
+            Task { await self?.feedFrame(sourceID: sourceID, buffer: buffer) }
         }
 
         switch captureSource.endpoint {

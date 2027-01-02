@@ -175,7 +175,7 @@ public struct ZoomPanProposal: Hashable, Identifiable, Sendable {
         hasher.combine(clickCount)
         let hash = hasher.finalize()
         // Construct a UUIDv5-like deterministic UUID from the hash.
-        let bytes = withUnsafeBytes(of: hash.bigEndian) { Array($0) }
+        let bytes = (0..<8).map { UInt8(truncatingIfNeeded: hash >> (56 - 8 * $0)) }
         // Pad to 16 bytes.
         var uuidBytes = [UInt8](repeating: 0, count: 16)
         for i in 0..<min(bytes.count, 16) { uuidBytes[i] = bytes[i] }

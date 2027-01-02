@@ -2,7 +2,7 @@ import Testing
 import Foundation
 import CoreVideo
 import CoreMedia
-import os
+import Synchronization
 @testable import LocalCut_Studio
 import LocalCutCore
 
@@ -10,19 +10,6 @@ import LocalCutCore
 // sessions must not overlap each other in the same test process.
 @Suite("ProgramSession", .serialized)
 struct ProgramSessionTests {
-
-    private nonisolated final class FrameCounter: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock(initialState: ())
-        private var storage = 0
-
-        var value: Int {
-            lock.withLock { _ in storage }
-        }
-
-        func increment() {
-            lock.withLock { _ in storage += 1 }
-        }
-    }
 
     private func tempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
@@ -48,19 +35,12 @@ struct ProgramSessionTests {
         ])
     }
 
-    private func makeTestBuffer(width: Int = 64, height: Int = 64) throws -> CVPixelBuffer {
-        var pixelBuffer: CVPixelBuffer?
-        let attrs: [String: Any] = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
-        ]
-        CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width,
-            height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &pixelBuffer)
-        return try #require(pixelBuffer)
+    private func makeTestBuffer(width: Int = 64, height: Int = 64) throws -> CVReadOnlyPixelBuffer {
+        var attributes = CVPixelBufferCreationAttributes(
+            pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+            size: CVImageSize(width: width, height: height))
+        attributes.backing = .ioSurface
+        return CVReadOnlyPixelBuffer(try CVMutablePixelBuffer(attributes))
     }
 
     @Test("Starting a second session fails clearly")
@@ -212,17 +192,17 @@ struct ProgramSessionTests {
         let session = ProgramSession(budget: budget, rootURL: dir)
         let source = testSource()
         let scene = testScene(sourceId: source.id)
-        let counter = FrameCounter()
+        let frames = Mutex(0)
 
         try await session.start(
             sources: [source],
             scenes: [scene],
             renderSize: CGSize(width: 64, height: 64),
-            onFrame: { _ in counter.increment() })
+            onFrame: { _ in frames.withLock { $0 += 1 } })
 
-        await session.feedFrame(sourceID: source.id, buffer: ProgramFrameBuffer(try makeTestBuffer()))
+        await session.feedFrame(sourceID: source.id, buffer: try makeTestBuffer())
 
-        #expect(counter.value == 1)
+        #expect(frames.withLock { $0 } == 1)
         _ = try await session.stop()
     }
 
@@ -234,20 +214,20 @@ struct ProgramSessionTests {
         let session = ProgramSession(budget: budget, rootURL: dir)
         let source = testSource()
         let scene = testScene(sourceId: source.id)
-        let counter = FrameCounter()
+        let frames = Mutex(0)
 
         try await session.start(
             sources: [source],
             scenes: [scene],
             renderSize: CGSize(width: 64, height: 64))
 
-        let sinkID = await session.addFrameSink { _ in counter.increment() }
-        await session.feedFrame(sourceID: source.id, buffer: ProgramFrameBuffer(try makeTestBuffer()))
-        #expect(counter.value == 1)
+        let sinkID = await session.addFrameSink { _ in frames.withLock { $0 += 1 } }
+        await session.feedFrame(sourceID: source.id, buffer: try makeTestBuffer())
+        #expect(frames.withLock { $0 } == 1)
 
         await session.removeFrameSink(id: sinkID)
-        await session.feedFrame(sourceID: source.id, buffer: ProgramFrameBuffer(try makeTestBuffer()))
-        #expect(counter.value == 1)
+        await session.feedFrame(sourceID: source.id, buffer: try makeTestBuffer())
+        #expect(frames.withLock { $0 } == 1)
 
         _ = try await session.stop()
     }

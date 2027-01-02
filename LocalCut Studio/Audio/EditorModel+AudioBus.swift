@@ -148,26 +148,9 @@ extension EditorModel {
                         note: "Normalisation skipped: project has no renderable audio."))
                     return
                 }
-                // `measureLoudness` decodes and DSP-processes the whole project,
-                // so keep it off the main actor to avoid freezing the UI. The composition is a freshly-built
-                // local value consumed only by this detached task, so confining
-                // it with `nonisolated(unsafe)` is sound under Swift 6.
-                let settings = project.voiceCleanup
-                let duration = built.duration
-                nonisolated(unsafe) let composition = built.composition
-                nonisolated(unsafe) let audioMix = built.audioMix
-                let worker = Task.detached(priority: .userInitiated) {
-                    try await VoiceCleanupAudioProcessing.measureLoudness(
-                        composition: composition,
-                        audioMix: audioMix,
-                        duration: duration,
-                        settings: settings)
-                }
-                let result = try await withTaskCancellationHandler {
-                    try await worker.value
-                } onCancel: {
-                    worker.cancel()
-                }
+                // Not `Sendable`, but nothing changes it once it is built.
+                nonisolated(unsafe) let mix = built
+                let result = try await Self.measureLoudness(of: mix, settings: project.voiceCleanup)
                 // Drop the result if the project moved on while we measured.
                 guard token == loudnessMeasurementToken else { return }
                 loudnessTask = nil
@@ -184,6 +167,18 @@ extension EditorModel {
                     recoverySuggestion: "Check that the project's audio files are still accessible, then try again.")
             }
         }
+    }
+
+    /// Decodes the whole project, so it runs off the main actor.
+    @concurrent
+    private nonisolated static func measureLoudness(
+        of built: BuiltComposition, settings: VoiceCleanupSettings
+    ) async throws -> LoudnessAnalysisResult {
+        try await VoiceCleanupAudioProcessing.measureLoudness(
+            composition: built.composition,
+            audioMix: built.audioMix,
+            duration: built.duration,
+            settings: settings)
     }
 
     /// Replaces the volume envelope on a clip. Drag gestures fold via the

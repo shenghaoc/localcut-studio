@@ -10,6 +10,10 @@ public enum TimeFormatting: Sendable {
         let minutes = totalHundredths / 6000
         let secs = (totalHundredths % 6000) / 100
         let hundredths = totalHundredths % 100
-        return String(format: "%d:%02d.%02d", minutes, secs, hundredths)
+        return "\(minutes):\(twoDigits(secs)).\(twoDigits(hundredths))"
+    }
+
+    static func twoDigits(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
     }
 }
