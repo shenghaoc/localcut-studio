@@ -29,7 +29,7 @@ enum WhipPublishStartError: LocalizedError, Sendable {
 final class Publishing {
     @ObservationIgnored private unowned let editor: EditorModel
     /// Endpoint and token, kept between sessions.
-    let settings = PublishSettings()
+    var settings = PublishSettings()
 
     var session: WhipSession?
     // The session does not own its taps, so they are kept here while it runs.

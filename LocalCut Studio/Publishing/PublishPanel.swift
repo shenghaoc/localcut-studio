@@ -73,9 +73,17 @@ struct PublishPanel: View {
                     .font(.caption)
                     .accessibilityLabel("Stream key")
 
-                Toggle("Remember on this device", isOn: $publishState.rememberToken)
+                Toggle("Remember in Keychain", isOn: Binding(
+                    get: { publishState.rememberToken },
+                    set: { publishState.setRemembersKey($0, model: model) }))
                     .font(.caption)
-                    .accessibilityHint("Stores the token in the Keychain.")
+                    .accessibilityHint("Saves the stream key in your login keychain.")
+
+                if !publishState.keyMessage.isEmpty {
+                    Text(publishState.keyMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         } header: {
             Text("Endpoint")
