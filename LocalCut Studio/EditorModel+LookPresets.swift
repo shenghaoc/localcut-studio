@@ -84,7 +84,6 @@ extension EditorModel {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.removingLookEffects()
-                RenderCache.shared.invalidate(clipID: id)
                 statusMessage = "Reset look effects."
                 scheduleRebuild()
                 return
@@ -99,7 +98,6 @@ extension EditorModel {
             for track in project.videoTracks {
                 guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
                 track.clips[index].effects = track.clips[index].effects.replacingLookEffect(effect)
-                RenderCache.shared.invalidate(clipID: id)
                 return
             }
         }
@@ -293,7 +291,6 @@ extension EditorModel {
                 effects = Self.seedingGrain(effects, for: id)
                 track.clips[index].effects = effects
                 pruneLUTDisplayNames()
-                RenderCache.shared.invalidate(clipID: id)
                 if let lut = preset.lut, lutBookmark == nil {
                     statusMessage = "Applied look preset \(preset.name); relink LUT \(lut.displayName)."
                 } else {
@@ -536,7 +533,6 @@ extension EditorModel {
             effect = effect.settingLookStrength(strength)
             // replacingLookEffect keeps the stored chain in canonical look order.
             track.clips[index].effects = track.clips[index].effects.replacingLookEffect(effect)
-            RenderCache.shared.invalidate(clipID: clipID)
             scheduleRebuild()
             return
         }

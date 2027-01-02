@@ -309,47 +309,6 @@ public nonisolated enum TimeRemapping: Sendable {
         return outputDuration(for: plan)
     }
 
-    public static func affectedSourceRange(before oldCurve: Keyframed<Float>,
-                                           after newCurve: Keyframed<Float>,
-                                           sourceDuration: CMTime) -> CMTimeRange? {
-        let duration = sourceDuration.sanitized
-        guard duration > .zero else { return nil }
-        let old = clampedCurve(oldCurve)
-        let new = clampedCurve(newCurve)
-        guard old != new else { return nil }
-
-        if old.keyframes.isEmpty || new.keyframes.isEmpty {
-            return CMTimeRange(start: .zero, duration: duration)
-        }
-
-        let count = max(old.keyframes.count, new.keyframes.count)
-        var changedTimes: [CMTime] = []
-        for index in 0..<count {
-            if index >= old.keyframes.count {
-                changedTimes.append(new.keyframes[index].time)
-            } else if index >= new.keyframes.count {
-                changedTimes.append(old.keyframes[index].time)
-            } else if old.keyframes[index] != new.keyframes[index] {
-                changedTimes.append(old.keyframes[index].time)
-                changedTimes.append(new.keyframes[index].time)
-            }
-        }
-
-        guard let minChanged = changedTimes.min(),
-              let maxChanged = changedTimes.max() else { return nil }
-        let boundaries = ([CMTime.zero, duration]
-            + old.keyframes.map(\.time)
-            + new.keyframes.map(\.time))
-            .map { CMTimeMinimum(CMTimeMaximum(.zero, $0.sanitized), duration) }
-            .sorted()
-        let lower = boundaries.last(where: { $0 < minChanged }) ?? .zero
-        let upper = boundaries.first(where: { $0 > maxChanged }) ?? duration
-        guard upper > lower else {
-            return CMTimeRange(start: .zero, duration: duration)
-        }
-        return CMTimeRange(start: lower, end: upper)
-    }
-
     public static func multiplied(_ time: CMTime, by multiplier: Double) -> CMTime {
         guard time.isNumeric, time.seconds.isFinite, multiplier.isFinite else { return .zero }
         // Preserve the input's timescale so retimed high-rate audio times

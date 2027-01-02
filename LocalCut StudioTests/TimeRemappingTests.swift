@@ -250,28 +250,6 @@ func timeRemapSegmentsSnapToSourceSamples() {
     #expect(approx(snapped[1].outputDuration, plan[1].outputDuration))
 }
 
-@Test("TimeRemapping: affected source range expands to neighbouring speed keyframes")
-func timeRemapAffectedSourceRangeUsesAdjacentKeyframes() throws {
-    let middleID = UUID()
-    let before = Keyframed<Float>(
-        keyframes: [
-            Keyframe(time: trTime(0), value: 1),
-            Keyframe(id: middleID, time: trTime(4), value: 1),
-            Keyframe(time: trTime(8), value: 1),
-        ],
-        defaultValue: 1)
-    var after = before
-    after.updateKeyframe(id: middleID, value: 2)
-
-    let range = try #require(TimeRemapping.affectedSourceRange(
-        before: before,
-        after: after,
-        sourceDuration: trTime(10)))
-
-    #expect(range.start == trTime(0))
-    #expect(range.end == trTime(8))
-}
-
 @Test("TimeRemapping: output and source offsets map through the speed plan")
 func timeRemapSourceOutputMapping() {
     var clip = Clip(mediaID: UUID(), sourceStart: .zero,
@@ -418,92 +396,6 @@ func timeRemapLegacyClipDocDefaults() throws {
     #expect(runtime.speedCurve.keyframes.isEmpty)
     #expect(runtime.preservePitch)
     #expect(runtime.pitchAlgorithm == .timeDomain)
-}
-
-@Suite("Time remapping editor cache integration", .serialized)
-struct TimeRemappingEditorCacheTests {
-    private func cachedImage() -> CIImage {
-        CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
-    }
-
-    @MainActor
-    @Test("Speed edits invalidate the selected clip video cache")
-    func speedEditInvalidatesVideoCache() {
-        let model = EditorModel()
-        let clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                        duration: trTime(5), timelineStart: .zero)
-        model.project.videoTracks[0].clips = [clip]
-        model.selectedClipID = clip.id
-
-        let key = RenderCacheKey(clipID: clip.id, effectChainHash: 1,
-                                 time: .zero, renderSize: CGSize(width: 1920, height: 1080))
-        RenderCache.shared.purge()
-        RenderCache.shared.setImage(cachedImage(), for: key)
-
-        model.updateSelectedClipTimeRemap { $0.speedCurve.defaultValue = 2 }
-        model.commitCoalescedUndo()
-
-        #expect(RenderCache.shared.image(for: key) == nil)
-        RenderCache.shared.purge()
-    }
-
-    @MainActor
-    @Test("Speed keyframe edits keep cache entries outside the affected source range")
-    func speedKeyframeEditInvalidatesOnlyAffectedRange() {
-        let model = EditorModel()
-        var clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                        duration: trTime(6), timelineStart: .zero)
-        let middleID = UUID()
-        clip.speedCurve = Keyframed<Float>(
-            keyframes: [
-                Keyframe(time: .zero, value: 1),
-                Keyframe(id: middleID, time: trTime(2), value: 1),
-                Keyframe(time: trTime(4), value: 1),
-            ],
-            defaultValue: 1)
-        model.project.videoTracks[0].clips = [clip]
-        model.selectedClipID = clip.id
-
-        let affected = RenderCacheKey(clipID: clip.id, effectChainHash: 1,
-                                      time: trTime(1), renderSize: CGSize(width: 1920, height: 1080))
-        let unaffected = RenderCacheKey(clipID: clip.id, effectChainHash: 1,
-                                        time: trTime(5), renderSize: CGSize(width: 1920, height: 1080))
-        RenderCache.shared.purge()
-        RenderCache.shared.setImage(cachedImage(), for: affected)
-        RenderCache.shared.setImage(cachedImage(), for: unaffected)
-
-        model.updateSelectedClipTimeRemap {
-            $0.speedCurve.updateKeyframe(id: middleID, value: 2)
-        }
-        model.commitCoalescedUndo()
-
-        #expect(RenderCache.shared.image(for: affected) == nil)
-        #expect(RenderCache.shared.image(for: unaffected) != nil)
-        RenderCache.shared.purge()
-    }
-
-    @MainActor
-    @Test("Pitch-only edits leave the selected clip video cache intact")
-    func pitchOnlyEditDoesNotInvalidateVideoCache() {
-        let model = EditorModel()
-        let clip = Clip(mediaID: UUID(), sourceStart: .zero,
-                        duration: trTime(5), timelineStart: .zero)
-        model.project.videoTracks[0].clips = [clip]
-        model.selectedClipID = clip.id
-
-        let key = RenderCacheKey(clipID: clip.id, effectChainHash: 1,
-                                 time: .zero, renderSize: CGSize(width: 1920, height: 1080))
-        RenderCache.shared.purge()
-        RenderCache.shared.setImage(cachedImage(), for: key)
-
-        model.updateSelectedClipTimeRemap("Change Pitch", invalidateVideo: false) {
-            $0.preservePitch = false
-        }
-        model.commitCoalescedUndo()
-
-        #expect(RenderCache.shared.image(for: key) != nil)
-        RenderCache.shared.purge()
-    }
 }
 
 // MARK: - Speed keyframe rebasing under edits

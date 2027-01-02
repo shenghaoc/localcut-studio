@@ -35,9 +35,9 @@
 
 - **R6.1** ≤ 4× per frame pair in v1.
 
-## R7 — Render cache
+## R7 — Cache of synthesised frames
 
-- **R7.1** Cache invalidation hash includes mode, factor cap, target fps, ramp hash, configuration kind, motion-blur toggle, AND `osVersion`. The OS-version input is required because `VTFrameProcessor` is OS-managed — Apple can change interpolation output across macOS revisions, so cached frames generated before an OS update would otherwise be reused with a different processor revision.
+- **R7.1** The cache key names the frame (source, both frame times, position between them, output size). Its invalidation hash includes mode, factor cap, target fps, ramp hash, configuration kind, motion-blur toggle, AND `osVersion`. The OS-version input is required because `VTFrameProcessor` is OS-managed — Apple can change interpolation output across macOS revisions, so cached frames generated before an OS update would otherwise be reused with a different processor revision.
 - **R7.2** Changing any of those invalidates affected output ranges only.
 - **R7.3** Preview / export and proxy / original modes stay separated.
 
@@ -49,6 +49,6 @@
 
 - **R9.1** Quality floor vs reference on panning fixtures (SSIM threshold).
 - **R9.2** On a ramp, a 1080p source takes the low-latency path and a 4K source takes the frame-rate-conversion path; export upconversion takes the frame-rate-conversion path at both sizes; memory stays within the probed bound for both.
-- **R9.3** Render-cache invalidation correctness when mode / factor changes.
+- **R9.3** Cache invalidation correctness when mode / factor changes.
 - **R9.4** Time estimate within ±30 % on fixtures.
 - **R9.5** `xcodebuild` (Debug, macOS) green; no test count regression.
