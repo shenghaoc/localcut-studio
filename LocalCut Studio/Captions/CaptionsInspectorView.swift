@@ -43,7 +43,7 @@ struct CaptionsInspectorView: View {
                     trackBlock(track)
                 }
 
-                Text("Caption styling shows in preview and burned-in video exports; SRT/VTT sidecars stay plain text.")
+                Text("Caption styling shows in preview and burned-in video exports; SRT files stay plain text.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -85,6 +85,8 @@ struct CaptionsInspectorView: View {
                 model.statusMessage = message
             }
         }
+
+        LanguageToolsSection(model: model)
     }
 
     @ViewBuilder
@@ -118,6 +120,8 @@ struct CaptionsInspectorView: View {
                     showPresetImporter = true
                 }
                 Button("Export Preset…") { exportPreset(for: track) }
+                Button("Export SRT…") { exportSRT(track) }
+                    .disabled(track.lines.isEmpty)
                 Spacer()
                 Button(role: .destructive) {
                     model.removeCaptionTrack(id: track.id)
@@ -451,6 +455,19 @@ struct CaptionsInspectorView: View {
             model.statusMessage = "Exported preset to \(url.lastPathComponent)."
         } catch {
             model.statusMessage = "Could not export preset: \(error.localizedDescription)"
+        }
+    }
+
+    private func exportSRT(_ track: CaptionTrack) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .data]
+        panel.nameFieldStringValue = "\(track.name).srt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try CaptionExporter.srt(track.lines).write(to: url, atomically: true, encoding: .utf8)
+            model.statusMessage = "Exported captions to \(url.lastPathComponent)."
+        } catch {
+            model.statusMessage = "Could not export captions: \(error.localizedDescription)"
         }
     }
 
