@@ -482,25 +482,21 @@ func captionTrackIDStableAcrossUndoRestore() {
 func captionLineDecodeFallsBackOnZeroTimescale() throws {
     let json = """
     {"id":"00000000-0000-0000-0000-000000000000",
-     "startValue":1000,"startScale":0,
-     "durationValue":2000,"durationScale":0,
+     "range":{"start":{"value":1000,"timescale":0},"duration":{"value":2000,"timescale":0}},
      "text":"Hi"}
     """
     let line = try JSONDecoder().decode(CaptionLine.self, from: Data(json.utf8))
-    #expect(line.range.start.timescale > 0)
-    #expect(line.range.duration.timescale > 0)
+    #expect(line.range == CMTimeRange(start: .zero, duration: .zero))
 }
 
 @Test("WordTiming: invalid (zero) timescale on disk decodes to a fallback rather than crashing")
 func wordTimingDecodeFallsBackOnZeroTimescale() throws {
     let json = """
-    {"startValue":1000,"startScale":0,
-     "durationValue":2000,"durationScale":-5,
+    {"range":{"start":{"value":1000,"timescale":0},"duration":{"value":2000,"timescale":-5}},
      "word":"hi"}
     """
     let word = try JSONDecoder().decode(WordTiming.self, from: Data(json.utf8))
-    #expect(word.range.start.timescale > 0)
-    #expect(word.range.duration.timescale > 0)
+    #expect(word.range == CMTimeRange(start: .zero, duration: .zero))
 }
 
 // MARK: - SRT negative-timestamp guard (review feedback)
@@ -651,24 +647,6 @@ func captionPersistenceRoundTrip() throws {
     #expect(restored.defaultStyle == BuiltInCaptionPresets.socialBoldYellow.style)
 }
 
-@Test("ProjectDocument: schema is v2 once captionTracks ship (Codex review #2)")
-func projectDocumentSchemaV2() {
-    #expect(ProjectDocument.currentSchemaVersion >= 2)
-}
-
-@Test("CaptionStyle: partial JSON decodes to defaults instead of throwing (Codex review #4)")
-func captionStyleTolerantDecode() throws {
-    // Only `fontName` is set; every other field should keep its default.
-    let partial = """
-    {"fontName":"Times-Italic"}
-    """
-    let style = try JSONDecoder().decode(CaptionStyle.self, from: Data(partial.utf8))
-    #expect(style.fontName == "Times-Italic")
-    #expect(style.fontSize == CaptionStyle.identity.fontSize)
-    #expect(style.fill == CaptionStyle.identity.fill)
-    #expect(style.enterAnimation == CaptionStyle.identity.enterAnimation)
-}
-
 @Test("TitleRasterRequest: wordsDigest separates cache entries when the words array shifts (Codex review #5)")
 func titleRasterRequestWordsDigest() {
     let id = UUID()
@@ -693,20 +671,6 @@ func captionRasterKeepsCanvasScalesApart() {
         _ = rasterer.highlightRaster(line: line, style: CaptionStyle(), renderSize: size, pixelScale: scale, wordIndex: 0)
     }
     #expect(rasterer.count == 4)
-}
-
-@Test("ProjectDocument: legacy document without captionTracks decodes to empty")
-func captionPersistenceLegacyDoc() throws {
-    let legacyJSON = """
-    {
-      "name": "Old",
-      "schemaVersion": 1,
-      "renderWidth": 1920, "renderHeight": 1080, "frameRate": 30,
-      "media": [], "videoTracks": [], "audioTracks": []
-    }
-    """
-    let doc = try ProjectDocument(data: Data(legacyJSON.utf8))
-    #expect(doc.captionTracks.isEmpty)
 }
 
 // MARK: - Project.duration with caption tail (R5.4)
@@ -908,7 +872,7 @@ func animationEvaluator(_ testCase: AnimationEvalCase) {
 
 // MARK: - Preset round-trip (Phase 30 R4.2)
 
-@Test("CaptionPresetV1: encode/decode round-trip")
+@Test("CaptionPreset: encode/decode round-trip")
 func presetRoundTrip() throws {
     let preset = BuiltInCaptionPresets.socialBoldYellow
     let data = try CaptionPresetIO.encode(preset)
@@ -943,16 +907,6 @@ func presetDecodeSurfacesUnderlyingError() {
     #expect(hasDetail)
     #expect(detailIsNonEmpty)
     #expect(describesDetail)
-}
-
-@Test("CaptionPresetV1: rejects unknown version")
-func presetUnknownVersion() {
-    let json = """
-    {"version":"99","name":"X","family":"social","style":{}}
-    """
-    #expect(throws: CaptionPresetIO.IOError.self) {
-        _ = try CaptionPresetIO.decode(Data(json.utf8))
-    }
 }
 
 @Test("BuiltInCaptionPresets: ships at least ten presets covering >=3 families")

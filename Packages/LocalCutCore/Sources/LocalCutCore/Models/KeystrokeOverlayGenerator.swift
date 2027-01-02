@@ -24,28 +24,8 @@ public enum KeystrokeOverlayGenerator: Sendable {
         from log: ScreencastEventLog,
         style: KeystrokeOverlayStyle = KeystrokeOverlayStyle()
     ) -> KeystrokeOverlayClip? {
-        guard log.isSupportedSchema else { return nil }
-
-        let keyEvents = log.events.filter { event in
-            guard event.kind == .key else { return false }
-            // Modern logs with keyPhase: only include key-down events.
-            // Legacy v1 logs without keyPhase: include all .key events;
-            // deduplication by (keyCode, time) below handles same-timestamp
-            // down/up pairs from the old writer.
-            return event.keyPhase == .down || event.keyPhase == nil
-        }
-        guard !keyEvents.isEmpty else { return nil }
-        var seenKeys = Set<KeyEventIdentity>()
-        let deduplicated = keyEvents.filter { event in
-            guard let keyCode = event.keyCode else { return false }
-            let identity = KeyEventIdentity(keyCode: keyCode, time: event.time)
-            if seenKeys.contains(identity) { return false }
-            seenKeys.insert(identity)
-            return true
-        }
-
-        let events = deduplicated.compactMap { event -> KeystrokeOverlayEvent? in
-            guard let keyCode = event.keyCode else { return nil }
+        let events = log.events.compactMap { event -> KeystrokeOverlayEvent? in
+            guard event.kind == .key, event.keyPhase == .down, let keyCode = event.keyCode else { return nil }
             let modifiers = event.modifierFlagsRaw ?? 0
             let (text, mode) = displayTextAndMode(keyCode: keyCode, modifierFlags: modifiers)
             guard !text.isEmpty else { return nil }
@@ -69,20 +49,6 @@ public enum KeystrokeOverlayGenerator: Sendable {
             timeRange: timeRange,
             events: events,
             style: style)
-    }
-
-    private struct KeyEventIdentity: Hashable {
-        let keyCode: UInt16
-        let timeValue: CMTimeValue
-        let timeScale: CMTimeScale
-        let timeEpoch: CMTimeEpoch
-
-        init(keyCode: UInt16, time: CMTime) {
-            self.keyCode = keyCode
-            timeValue = time.value
-            timeScale = time.timescale
-            timeEpoch = time.epoch
-        }
     }
 
     // MARK: - Key Code Mapping

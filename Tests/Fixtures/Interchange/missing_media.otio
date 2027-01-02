@@ -18,6 +18,11 @@
                 "OTIO_SCHEMA" : "MissingReference.1"
               }
             },
+            "metadata" : {
+              "localcut" : {
+                "preservePitch" : true
+              }
+            },
             "name" : "Clip-A0000000",
             "OTIO_SCHEMA" : "Clip.2",
             "source_range" : {

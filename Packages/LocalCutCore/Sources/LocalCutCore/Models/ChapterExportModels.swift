@@ -17,25 +17,6 @@ public struct YouTubeChapterLine: Hashable, Sendable {
 
 }
 
-extension YouTubeChapterLine: Codable {
-    private enum CodingKeys: String, CodingKey {
-        case time, title
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .time)
-        time = timeCode.cmTime
-        title = try c.decode(String.self, forKey: .title)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(CMTimeCode(time), forKey: .time)
-        try c.encode(title, forKey: .title)
-    }
-}
-
 extension YouTubeChapterLine {
     /// Formats this line as `MM:SS Title` or `HH:MM:SS Title`.
     public var formatted: String {

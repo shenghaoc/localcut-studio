@@ -118,6 +118,53 @@ public struct CMTimeCode: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - CMTime property wrappers
+
+/// Codes a `CMTime` property as a `CMTimeCode`, so a damaged time in a file
+/// becomes zero.
+@propertyWrapper
+public struct CodedTime: Codable, Hashable, Sendable {
+    public var wrappedValue: CMTime
+
+    public init(wrappedValue: CMTime) {
+        self.wrappedValue = wrappedValue
+    }
+
+    public init(from decoder: any Decoder) throws {
+        wrappedValue = try CMTimeCode(from: decoder).cmTime
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try CMTimeCode(wrappedValue).encode(to: encoder)
+    }
+}
+
+/// Codes a `CMTimeRange` property as two `CMTimeCode`s. A negative duration,
+/// like any other damaged time, becomes zero.
+@propertyWrapper
+public struct CodedTimeRange: Codable, Hashable, Sendable {
+    public var wrappedValue: CMTimeRange
+
+    public init(wrappedValue: CMTimeRange) {
+        self.wrappedValue = wrappedValue
+    }
+
+    private enum CodingKeys: String, CodingKey { case start, duration }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let start = try container.decode(CMTimeCode.self, forKey: .start).cmTime
+        let duration = try container.decode(CMTimeCode.self, forKey: .duration).cmTime
+        wrappedValue = CMTimeRange(start: start, duration: max(.zero, duration))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(CMTimeCode(wrappedValue.start), forKey: .start)
+        try container.encode(CMTimeCode(wrappedValue.duration), forKey: .duration)
+    }
+}
+
 // MARK: - CGAffineTransform Codable wrapper
 
 /// Codable form of an affine transform (the media's preferred orientation).

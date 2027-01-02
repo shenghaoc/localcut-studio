@@ -156,7 +156,6 @@ struct ScreencastEventLogWriterTests {
 
         let data = try Data(contentsOf: eventsURL)
         let log = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
-        #expect(log.schemaVersion == ScreencastEventLog.currentSchemaVersion)
         #expect(log.events.isEmpty)
     }
 

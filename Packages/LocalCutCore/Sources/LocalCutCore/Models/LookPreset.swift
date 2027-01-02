@@ -12,7 +12,7 @@ public struct LookPresetLUTReference: Hashable, Codable, Sendable {
     }
 }
 
-/// A single ordered look node stored in `LookPresetV1`.
+/// A single ordered look node stored in `LookPreset`.
 public enum LookPresetNode: Hashable, Codable, Sendable {
     case grain(GrainEffect)
     case halation(HalationEffect)
@@ -35,23 +35,13 @@ public enum LookPresetNode: Hashable, Codable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let effectName = try container.decode(String.self, forKey: .effectName)
-        // The effect payloads use synthesized `Codable`, so their `clamp()` is
-        // bypassed on decode. Clamp here so a shared/edited `.lclook` can never
-        // feed out-of-range values (huge radius/redBoost/grain size) straight
-        // into the Core Image filters during preview/export.
         switch effectName {
         case LookEffectKind.grain.rawValue:
-            var grain = try container.decode(GrainEffect.self, forKey: .params)
-            grain.clamp()
-            self = .grain(grain)
+            self = .grain(try container.decode(GrainEffect.self, forKey: .params))
         case LookEffectKind.halation.rawValue:
-            var halation = try container.decode(HalationEffect.self, forKey: .params)
-            halation.clamp()
-            self = .halation(halation)
+            self = .halation(try container.decode(HalationEffect.self, forKey: .params))
         case LookEffectKind.vignette.rawValue:
-            var vignette = try container.decode(VignetteEffect.self, forKey: .params)
-            vignette.clamp()
-            self = .vignette(vignette)
+            self = .vignette(try container.decode(VignetteEffect.self, forKey: .params))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .effectName,
@@ -87,20 +77,16 @@ public enum LookPresetNode: Hashable, Codable, Sendable {
 /// Portable JSON look preset used by Phase 38. It stores only look-pack nodes,
 /// never the full clip state, so applying it preserves colour, LUT, skin-smooth,
 /// transitions, and timing.
-public struct LookPresetV1: Hashable, Codable, Sendable {
-    public static let currentSchemaVersion = 1
+public struct LookPreset: Hashable, Codable, Sendable {
     public static let fileExtension = "lclook"
 
-    public var schemaVersion: Int
     public var name: String
     public var nodes: [LookPresetNode]
     public var lut: LookPresetLUTReference?
 
-    public init(schemaVersion: Int = LookPresetV1.currentSchemaVersion,
-                name: String,
+    public init(name: String,
                 nodes: [LookPresetNode],
                 lut: LookPresetLUTReference? = nil) {
-        self.schemaVersion = schemaVersion
         self.name = name
         self.nodes = nodes
         self.lut = lut
@@ -108,22 +94,6 @@ public struct LookPresetV1: Hashable, Codable, Sendable {
 
     public init(name: String, effects: [Effect], lut: LookPresetLUTReference? = nil) {
         self.init(name: name, nodes: effects.compactMap(LookPresetNode.init(effect:)), lut: lut)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case schemaVersion
-        case name
-        case nodes
-        case lut
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion)
-            ?? LookPresetV1.currentSchemaVersion
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Untitled Look"
-        nodes = try container.decodeIfPresent([LookPresetNode].self, forKey: .nodes) ?? []
-        lut = try container.decodeIfPresent(LookPresetLUTReference.self, forKey: .lut)
     }
 
     public var effects: [Effect] {
@@ -141,15 +111,15 @@ public struct LookPresetV1: Hashable, Codable, Sendable {
     }
 
     public init(data: Data) throws {
-        self = try JSONDecoder().decode(LookPresetV1.self, from: data)
+        self = try JSONDecoder().decode(LookPreset.self, from: data)
     }
 }
 
 /// Starter presets available without file I/O. The app exposes these in the
-/// inspector and writes/imports the same `LookPresetV1` JSON shape for user
+/// inspector and writes/imports the same `LookPreset` JSON shape for user
 /// presets.
 public enum LookPresetLibrary: Sendable {
-    public static let builtInPresets: [LookPresetV1] = [
+    public static let builtInPresets: [LookPreset] = [
         preset("Clean Film", grain: 0.12, grainSize: 1.1, halation: 0.08, threshold: 0.78, radius: 12, vignette: 0.08),
         preset("Warm 16mm", grain: 0.22, grainSize: 1.8, halation: 0.28, threshold: 0.68, radius: 18, vignette: 0.18),
         preset("Cool Print", grain: 0.14, grainSize: 1.2, halation: 0.05, threshold: 0.82, radius: 10, vignette: 0.12),
@@ -168,8 +138,8 @@ public enum LookPresetLibrary: Sendable {
                                halation: Float,
                                threshold: Float,
                                radius: Float,
-                               vignette: Float) -> LookPresetV1 {
-        LookPresetV1(
+                               vignette: Float) -> LookPreset {
+        LookPreset(
             name: name,
             nodes: [
                 .halation(HalationEffect(

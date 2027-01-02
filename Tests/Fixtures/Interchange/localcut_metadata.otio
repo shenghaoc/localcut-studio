@@ -137,7 +137,8 @@
                     "type" : "grain"
                   }
                 ],
-                "opacity" : 0.80000001192092896
+                "opacity" : 0.80000001192092896,
+                "preservePitch" : true
               }
             },
             "name" : "EffectClip.mov",

@@ -34,6 +34,7 @@
             },
             "metadata" : {
               "localcut" : {
+                "preservePitch" : true,
                 "speedCurve" : {
                   "defaultValue" : 1,
                   "keyframes" : [

@@ -193,48 +193,6 @@ func documentRoundTripsWorkingSpace() throws {
     #expect(decoded.workingColourSpace == .rec709)
 }
 
-@Test("Legacy document without workingColourSpace decodes as sRGB")
-func legacyDocumentDecodesAsSRGB() throws {
-    // A minimal v2 document body — no `workingColourSpace` key.
-    let json = """
-    {
-      "schemaVersion": 2,
-      "name": "Untitled",
-      "renderWidth": 1920,
-      "renderHeight": 1080,
-      "frameRate": 30,
-      "media": [],
-      "videoTracks": [],
-      "audioTracks": [],
-      "captionTracks": []
-    }
-    """
-    let data = Data(json.utf8)
-    let decoded = try ProjectDocument(data: data)
-    #expect(decoded.workingColourSpace == .sRGB)
-}
-
-@Test("Unknown workingColourSpace value falls back to sRGB instead of throwing")
-func unknownWorkingSpaceDecodesAsSRGB() throws {
-    // A document from a hypothetical future schema with a wider-gamut case.
-    // The open path must not fail outright — the `schemaVersion > current`
-    // guard then runs and the user gets a safe fallback.
-    let json = """
-    {
-      "schemaVersion": 99,
-      "workingColourSpace": "futureSpace",
-      "renderWidth": 1920,
-      "renderHeight": 1080,
-      "frameRate": 30,
-      "media": [],
-      "videoTracks": [],
-      "audioTracks": []
-    }
-    """
-    let decoded = try ProjectDocument(data: Data(json.utf8))
-    #expect(decoded.workingColourSpace == .sRGB)
-}
-
 }
 
 // MARK: - Scope trace batching (pure opacity quantisation)

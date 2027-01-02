@@ -162,10 +162,7 @@ final class ScreencastEventLogWriter {
         events: [ScreencastEvent],
         outputURL: URL
     ) throws {
-        let log = ScreencastEventLog(
-            schemaVersion: ScreencastEventLog.currentSchemaVersion,
-            sessionID: sessionID,
-            events: events)
+        let log = ScreencastEventLog(sessionID: sessionID, events: events)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(log)

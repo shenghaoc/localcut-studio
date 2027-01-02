@@ -58,71 +58,6 @@ struct ProjectBundleTests {
         #expect(panel.allowedContentTypes.isEmpty)
     }
 
-    @Test("Project open panel performs only cheap shape and size validation")
-    func projectOpenPanelValidatesCandidatesWithoutDecoding() throws {
-        try withTempDirectory("open-policy") { temporaryDirectory in
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(temporaryDirectory))
-
-            let emptyJSONBundle = temporaryDirectory.appendingPathComponent("EmptyJSON.lcbundle")
-            try FileManager.default.createDirectory(at: emptyJSONBundle, withIntermediateDirectories: true)
-            try Data("{}".utf8).write(to: emptyJSONBundle.appendingPathComponent(ProjectBundleLayout.projectJSON))
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(emptyJSONBundle))
-            #expect(ProjectLocationInspector.inspect(emptyJSONBundle) == nil)
-
-            let validBundle = temporaryDirectory.appendingPathComponent("Project.lcbundle")
-            try FileManager.default.createDirectory(at: validBundle, withIntermediateDirectories: true)
-            try writeValidatedBundleMetadata(to: validBundle, name: "Project")
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(validBundle))
-
-            let flatProject = temporaryDirectory.appendingPathComponent("Legacy.lcstudio")
-            try Data("{}".utf8).write(to: flatProject)
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(flatProject))
-
-            let malformedStudio = temporaryDirectory.appendingPathComponent("Broken.lcstudio")
-            try Data("{not-json".utf8).write(to: malformedStudio)
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(malformedStudio))
-            #expect(ProjectLocationInspector.inspect(malformedStudio) == nil)
-
-            let misleadingProjectDirectory = temporaryDirectory.appendingPathComponent("NotAProject.lcstudio")
-            try FileManager.default.createDirectory(at: misleadingProjectDirectory, withIntermediateDirectories: true)
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(misleadingProjectDirectory))
-
-            let emptyBundleDirectory = temporaryDirectory.appendingPathComponent("Empty.lcbundle")
-            try FileManager.default.createDirectory(at: emptyBundleDirectory, withIntermediateDirectories: true)
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(emptyBundleDirectory))
-
-            let misleadingBundleFile = temporaryDirectory.appendingPathComponent("NotABundle.lcbundle")
-            try Data("not a package".utf8).write(to: misleadingBundleFile)
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(misleadingBundleFile))
-
-            let malformedJSONBundle = temporaryDirectory.appendingPathComponent("BadJSON.lcbundle")
-            try FileManager.default.createDirectory(at: malformedJSONBundle, withIntermediateDirectories: true)
-            try Data("{not-json".utf8).write(to: malformedJSONBundle.appendingPathComponent(ProjectBundleLayout.projectJSON))
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(malformedJSONBundle))
-            #expect(ProjectLocationInspector.inspect(malformedJSONBundle) == nil)
-
-            let missingFormatBundle = temporaryDirectory.appendingPathComponent("NoFormat.lcbundle")
-            try FileManager.default.createDirectory(at: missingFormatBundle, withIntermediateDirectories: true)
-            var doc = ProjectDocument(
-                name: "NoFormat",
-                renderWidth: 1920,
-                renderHeight: 1080,
-                frameRate: 30,
-                media: [],
-                videoTracks: [],
-                audioTracks: []
-            )
-            doc.bundleFormat = nil
-            try doc.encoded().write(to: missingFormatBundle.appendingPathComponent(ProjectBundleLayout.projectJSON))
-            #expect(ProjectOpenPanelConfiguration.isOpenPanelCandidate(missingFormatBundle))
-            #expect(ProjectLocationInspector.inspect(missingFormatBundle) == nil)
-
-            let renamedMovie = temporaryDirectory.appendingPathComponent("RenamedMovie.lcstudio")
-            try writeRenamedMovie(to: renamedMovie)
-            #expect(!ProjectOpenPanelConfiguration.isOpenPanelCandidate(renamedMovie))
-        }
-    }
-
     /// A large sparse file that starts like a QuickTime movie.
     private func writeRenamedMovie(to url: URL) throws {
         try (Data([0, 0, 0, 0x14]) + Data("ftypqt  ".utf8)).write(to: url)
@@ -140,6 +75,29 @@ struct ProjectBundleTests {
         #expect(saved.storageKind == .bundle)
         #expect(ProjectSessionLocation.unsaved.url == nil)
         #expect(ProjectSessionLocation.unsaved.storageKind == nil)
+    }
+
+    @Test("A project this build can't read fails with a clear message", arguments: [
+        "Old.lcstudio", "Old.lcbundle",
+    ], [
+        "{not-json",
+        #"{"schemaVersion":9,"name":"Old","renderWidth":1920,"renderHeight":1080,"frameRate":30,"media":[]}"#,
+    ])
+    func openExplainsUnreadableProject(name: String, json: String) async throws {
+        try await withTempDirectory("open-unreadable") { directory in
+            let url = directory.appendingPathComponent(name)
+            var metadata = url
+            if name.hasSuffix(ProjectBundleLayout.fileExtension) {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                metadata = url.appendingPathComponent(ProjectBundleLayout.projectJSON)
+            }
+            try Data(json.utf8).write(to: metadata)
+            let model = EditorModel()
+
+            #expect(await !model.open(url: url))
+            #expect(model.projectSessionLocation == .unsaved)
+            #expect(model.statusMessage.contains("can't read the project"))
+        }
     }
 
     @Test("Open reports failure after detached validation rejects a panel candidate")
@@ -160,8 +118,8 @@ struct ProjectBundleTests {
         }
     }
 
-    private func writeValidatedBundleMetadata(to directory: URL, name: String) throws {
-        var document = ProjectDocument(
+    private func writeBundleMetadata(to directory: URL, name: String) throws {
+        let document = ProjectDocument(
             name: name,
             renderWidth: 1920,
             renderHeight: 1080,
@@ -170,7 +128,6 @@ struct ProjectBundleTests {
             videoTracks: [],
             audioTracks: []
         )
-        document.bundleFormat = ProjectDocument.currentBundleFormat
         try document.encoded().write(to: directory.appendingPathComponent(ProjectBundleLayout.projectJSON))
     }
 
@@ -236,8 +193,6 @@ struct ProjectBundleTests {
             isMuted: false, defaultStyle: .identity, lines: [line])
 
         return ProjectDocument(
-            schemaVersion: ProjectDocument.currentSchemaVersion,
-            bundleFormat: ProjectDocument.currentBundleFormat,
             name: "Sample",
             renderWidth: 1920, renderHeight: 1080, frameRate: 30,
             media: [media],
@@ -268,7 +223,6 @@ struct ProjectBundleTests {
             let contents = try ProjectBundle.read(url: bundleURL)
             #expect(contents.document.captionTracks.count == 1)
             #expect(contents.document.captionTracks[0].id == captionTrackID)
-            #expect(contents.document.bundleFormat == ProjectDocument.currentBundleFormat)
 
             // Round 2: re-save with the round-tripped document, reopen again. The
             // caption track's id must survive both hops; PR #10's stable-id
@@ -672,7 +626,7 @@ struct ProjectBundleTests {
                 at: sourceURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true)
             try Data([0x89, 0x50, 0x4E, 0x47]).write(to: sourceURL, options: .atomic)
-            try writeValidatedBundleMetadata(to: bundleURL, name: "BackgroundQueue")
+            try writeBundleMetadata(to: bundleURL, name: "BackgroundQueue")
 
             let project = Project()
             project.paddedBackground = PaddedBackgroundPreset(
@@ -960,8 +914,6 @@ struct ProjectBundleTests {
                 try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
 
                 let document = ProjectDocument(
-                    schemaVersion: ProjectDocument.currentSchemaVersion,
-                    bundleFormat: ProjectDocument.currentBundleFormat,
                     name: "Hostile",
                     renderWidth: 1920, renderHeight: 1080, frameRate: 30,
                     media: [MediaRef(
@@ -1111,8 +1063,6 @@ struct ProjectBundleTests {
             bundleRelativePath: nil)
 
         let document = ProjectDocument(
-            schemaVersion: ProjectDocument.currentSchemaVersion,
-            bundleFormat: ProjectDocument.currentBundleFormat,
             name: "Mixed",
             renderWidth: 1920, renderHeight: 1080, frameRate: 30,
             media: [bundled, external],
@@ -1127,22 +1077,6 @@ struct ProjectBundleTests {
         #expect(restoredExternal.bookmark == Data([0xDE, 0xAD]))
     }
 
-    // MARK: - Single-file path remains backwards-compatible
-
-    @Test("Single-file save downconverts to the single-file schema version with no bundleFormat")
-    func singleFileSaveDownconvertsSchemaVersion() throws {
-        try withTempDirectory("downconvert") { tmp in
-            let model = EditorModel()
-            let lcstudioURL = tmp.appendingPathComponent("Old.lcstudio")
-            _ = model.writeSynchronously(to: lcstudioURL)
-
-            let data = try Data(contentsOf: lcstudioURL)
-            let document = try ProjectDocument(data: data)
-            #expect(document.schemaVersion == ProjectDocument.singleFileSchemaVersion)
-            #expect(document.bundleFormat == nil)
-        }
-    }
-
     // MARK: - Bundle detection / storage kind
 
     @Test("ProjectLocationInspector validates single-file and bundle locations")
@@ -1151,17 +1085,10 @@ struct ProjectBundleTests {
             let plain = tmp.appendingPathComponent("Plain")
             try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
             #expect(ProjectLocationInspector.inspect(plain) == nil)
-            #expect(ProjectBundle.isBundle(url: plain) == false)
 
             let emptyLcbundle = tmp.appendingPathComponent("Empty.lcbundle")
             try FileManager.default.createDirectory(at: emptyLcbundle, withIntermediateDirectories: true)
             #expect(ProjectLocationInspector.inspect(emptyLcbundle) == nil)
-            #expect(ProjectBundle.isBundle(url: emptyLcbundle) == false)
-
-            let emptyJSON = tmp.appendingPathComponent("EmptyJSON.lcbundle")
-            try FileManager.default.createDirectory(at: emptyJSON, withIntermediateDirectories: true)
-            try Data("{}".utf8).write(to: emptyJSON.appendingPathComponent(ProjectBundleLayout.projectJSON))
-            #expect(ProjectLocationInspector.inspect(emptyJSON) == nil)
 
             let lcbundleFile = tmp.appendingPathComponent("NotAPackage.lcbundle")
             try Data("bytes".utf8).write(to: lcbundleFile)
@@ -1169,12 +1096,11 @@ struct ProjectBundleTests {
 
             let valid = tmp.appendingPathComponent("Sample.lcbundle")
             try FileManager.default.createDirectory(at: valid, withIntermediateDirectories: true)
-            try writeValidatedBundleMetadata(to: valid, name: "Sample")
+            try writeBundleMetadata(to: valid, name: "Sample")
             let validDescriptor = ProjectLocationInspector.inspect(valid)
             #expect(validDescriptor?.storageKind == .bundle)
-            #expect(ProjectBundle.isBundle(url: valid) == true)
 
-            let studio = tmp.appendingPathComponent("Legacy.lcstudio")
+            let studio = tmp.appendingPathComponent("Project.lcstudio")
             try Data("{}".utf8).write(to: studio)
             #expect(ProjectLocationInspector.inspect(studio)?.storageKind == .singleFile)
 
@@ -1186,9 +1112,9 @@ struct ProjectBundleTests {
             #expect(ProjectLocationInspector.storageKindForSaveDestination(
                 url: tmp.appendingPathComponent("Output.LCSTUDIO")) == .singleFile)
 
-            let malformedStudio = tmp.appendingPathComponent("Broken.lcstudio")
-            try Data("{".utf8).write(to: malformedStudio)
-            #expect(ProjectLocationInspector.inspect(malformedStudio) == nil)
+            let studioDirectory = tmp.appendingPathComponent("NotAProject.lcstudio")
+            try FileManager.default.createDirectory(at: studioDirectory, withIntermediateDirectories: true)
+            #expect(ProjectLocationInspector.inspect(studioDirectory) == nil)
 
             let renamedMovie = tmp.appendingPathComponent("RenamedMovie.lcstudio")
             try writeRenamedMovie(to: renamedMovie)
@@ -1199,13 +1125,10 @@ struct ProjectBundleTests {
             try writeRenamedMovie(to: movieBundle.appendingPathComponent(ProjectBundleLayout.projectJSON))
             #expect(ProjectLocationInspector.inspect(movieBundle) == nil)
 
-            // Extensionless synced bundle: accepted only with full metadata.
+            // A synced bundle can lose its extension.
             let renamed = tmp.appendingPathComponent("Synced Project")
             try FileManager.default.createDirectory(at: renamed, withIntermediateDirectories: true)
-            try Data("{}".utf8).write(to: renamed.appendingPathComponent(ProjectBundleLayout.projectJSON))
-            #expect(ProjectLocationInspector.inspect(renamed) == nil)
-
-            try writeValidatedBundleMetadata(to: renamed, name: "Synced")
+            try writeBundleMetadata(to: renamed, name: "Synced")
             #expect(ProjectLocationInspector.inspect(renamed)?.storageKind == .bundle)
         }
     }
@@ -1229,7 +1152,7 @@ struct ProjectBundleTests {
         try await withTempDirectory("extless-save") { tmp in
             let bundle = tmp.appendingPathComponent("Synced Project")
             try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
-            try writeValidatedBundleMetadata(to: bundle, name: "Synced")
+            try writeBundleMetadata(to: bundle, name: "Synced")
 
             let model = EditorModel()
             await model.open(url: bundle)
@@ -1243,8 +1166,6 @@ struct ProjectBundleTests {
             #expect(model.projectStorageKind == .bundle)
             #expect(model.documentURL == bundle)
             #expect(try ProjectBundle.read(url: bundle).document.name == "Resaved Synced Project")
-            #expect(try ProjectBundle.read(url: bundle).document.bundleFormat
-                    == ProjectDocument.currentBundleFormat)
         }
     }
 

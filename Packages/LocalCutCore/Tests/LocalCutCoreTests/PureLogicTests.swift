@@ -272,9 +272,9 @@ func lookEffectDecodeClampsStoredValues() throws {
     #expect(vignette.softness == 1)
 }
 
-@Test("LookPresetV1 round-trips ordered nodes and applies only look effects")
+@Test("LookPreset round-trips ordered nodes and applies only look effects")
 func lookPresetRoundTripAndApply() throws {
-    let preset = LookPresetV1(
+    let preset = LookPreset(
         name: "Round Trip",
         nodes: [
             .halation(HalationEffect(strength: Keyframed(defaultValue: 0.2))),
@@ -283,7 +283,7 @@ func lookPresetRoundTripAndApply() throws {
         ],
         lut: LookPresetLUTReference(relativePath: "luts/warm.cube", displayName: "warm.cube"))
 
-    let decoded = try LookPresetV1(data: preset.encoded())
+    let decoded = try LookPreset(data: preset.encoded())
     #expect(decoded == preset)
 
     let base: [Effect] = [
@@ -319,36 +319,6 @@ func canonicalPipelineOrderSorts() {
         .skinSmooth(.neutral),
     ]
     #expect(chain.canonicalPipelineOrder().map(\.pipelineOrder) == [0, 1, 2, 3, 4, 5])
-}
-
-@Test("Decoding a look preset clamps out-of-range node params")
-func lookPresetDecodeClampsParams() throws {
-    let json = """
-    {
-      "schemaVersion": 1,
-      "name": "Out Of Range",
-      "nodes": [
-        {
-          "effectName": "halation",
-          "params": {
-            "strength": { "keyframes": [], "defaultValue": 5 },
-            "threshold": 9,
-            "radius": 9999,
-            "redBoost": 8
-          }
-        }
-      ]
-    }
-    """
-    let decoded = try LookPresetV1(data: Data(json.utf8))
-    let halation = decoded.nodes.compactMap { node -> HalationEffect? in
-        if case .halation(let h) = node { return h }
-        return nil
-    }.first
-    #expect(halation?.strength.defaultValue == 1)
-    #expect(halation?.threshold == 1)
-    #expect(halation?.radius == 80)
-    #expect(halation?.redBoost == 2)
 }
 
 @Test("Look strength accessor reads and replaces the keyframed parameter")
@@ -452,7 +422,7 @@ func captionTimeParserBounds() {
 func projectDocumentPureRoundTrip() throws {
     let mediaID = UUID()
     let trackID = UUID()
-    let transition = TransitionDoc(type: TransitionType.wipe.rawValue,
+    let transition = TransitionDoc(type: .wipe,
                                    duration: CMTimeCode(time(1.25)),
                                    wipeAngle: 90)
     let document = ProjectDocument(
@@ -476,7 +446,7 @@ func projectDocumentPureRoundTrip() throws {
         videoTracks: [
             TrackDoc(id: trackID,
                      name: "V1",
-                     kind: "video",
+                     kind: .video,
                      isMuted: false,
                      clips: [
                         ClipDoc(mediaID: mediaID,

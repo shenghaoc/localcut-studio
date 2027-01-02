@@ -41,7 +41,12 @@ final class RenderQueue {
     private(set) var isRunning: Bool
 
     /// One-line user-visible status, mirrored into the editor's status bar.
-    var statusMessage: String?
+    var statusMessage: String? {
+        didSet { if let statusMessage { onStatusMessage(statusMessage) } }
+    }
+
+    @ObservationIgnored
+    var onStatusMessage: (String) -> Void = { _ in }
 
     @ObservationIgnored
     private let logger = Logger(subsystem: "com.shenghaoc.LocalCutStudio",
@@ -100,12 +105,6 @@ final class RenderQueue {
     @ObservationIgnored
     private var offlineMeterActivitySink: (@MainActor (Bool) -> Void)?
 
-    /// Set when `load()` reads a queue file written by a newer build than
-    /// this one understands. While true, `persist()` is a no-op so the
-    /// newer-version file isn't downconverted by a later enqueue / cancel
-    /// (R3.6, codex P1).
-    @ObservationIgnored private var refusingPersist: Bool = false
-
     /// Shared encoder budget. Acquires a lease before each export job
     /// and releases it when the job finishes.
     @ObservationIgnored
@@ -152,7 +151,7 @@ final class RenderQueue {
                                                   codec: job.preset.videoCodec) else {
             var rejected = job
             discardOutputReservation(for: rejected)
-            rejected.outputReservationCreated = nil
+            rejected.outputReservationCreated = false
             rejected.status = .failed
             rejected.errorMessage = RenderQueueError.unsupportedCombination(
                 container: job.preset.containerFormat,
@@ -166,7 +165,7 @@ final class RenderQueue {
         if let hostError = job.preset.hostCapabilityError() {
             var rejected = job
             discardOutputReservation(for: rejected)
-            rejected.outputReservationCreated = nil
+            rejected.outputReservationCreated = false
             rejected.status = .failed
             rejected.errorMessage = RenderQueueError.hostNotCapable(hostError).localizedDescription
             jobs.append(rejected)
@@ -641,7 +640,7 @@ final class RenderQueue {
         // review).
         switch status {
         case .completed:
-            jobs[index].outputReservationCreated = nil
+            jobs[index].outputReservationCreated = false
             jobs[index].applyDestinationProtection(.reusable)
             log("job \(jobID.uuidString.prefix(8)) completed in \(String(format: "%.1f", runtime))s")
             statusMessage = "Rendered \(displayName) in \(String(format: "%.1f", runtime))s."
@@ -751,7 +750,7 @@ final class RenderQueue {
     }
 
     private func discardOutputReservation(for job: QueueJob) {
-        guard job.outputReservationCreated == true,
+        guard job.outputReservationCreated,
               let resolution = resolveBookmark(job.outputBookmark) else { return }
         let scopedOutputURL = resolution.url
         let outputURL = Self.outputDestinationURL(
@@ -946,18 +945,17 @@ final class RenderQueue {
     /// `pendingWriteTask` so the detached file-writes always complete on
     /// disk in the order `persist()` was called (Gemini review).
     private func persist() {
-        guard persistsToDisk, !refusingPersist else { return }
+        guard persistsToDisk else { return }
         guard let url = queueFileURLProvider() else {
             logger.error("queue persist skipped: Application Support directory unavailable")
             statusMessage = "Render queue was not saved: Application Support directory unavailable."
             return
         }
-        let doc = RenderQueueDoc(jobs: jobs)
         let encoded: Data
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoded = try encoder.encode(doc)
+            encoded = try encoder.encode(jobs)
         } catch {
             logger.error("queue persist failed: \(error.localizedDescription, privacy: .public)")
             statusMessage = "Render queue was not saved: \(error.localizedDescription)"
@@ -989,7 +987,6 @@ final class RenderQueue {
     /// file before queue.json reaches disk would reopen an overwrite window.
     private func persistDurably() async -> Bool {
         guard persistsToDisk else { return true }
-        guard !refusingPersist else { return false }
         let priorToken = pendingWriteToken
         persist()
         guard let token = pendingWriteToken,
@@ -1030,6 +1027,7 @@ final class RenderQueue {
                 data = try Data(contentsOf: url)
             } catch {
                 log.error("queue load failed: \(error.localizedDescription, privacy: .public)")
+                await self?.recordPersistenceFailure("The saved render queue can't be read.")
                 return
             }
             // Decode off-MainActor where possible, then reconcile bookmarks
@@ -1042,34 +1040,23 @@ final class RenderQueue {
     /// runs on the MainActor (Codable conformance is MainActor-isolated),
     /// but bookmark resolution runs off-MainActor via the reconcile method.
     private func decodeAndApplyLoadedQueue(data: Data) {
-        let doc: RenderQueueDoc
         do {
-            doc = try JSONDecoder().decode(RenderQueueDoc.self, from: data)
+            applyLoadedQueue(try JSONDecoder().decode([QueueJob].self, from: data))
         } catch {
             logger.error("queue decode failed: \(error.localizedDescription, privacy: .public)")
-            return
+            statusMessage = "The saved render queue can't be read. It may be damaged or saved by another build."
         }
-        applyLoadedQueue(doc: doc)
     }
 
     /// MainActor entry that absorbs a decoded queue document. Split out so
     /// the file I/O can run off-thread and only the observable state
     /// mutation (`jobs`, `statusMessage`) + runner kick-off happens here.
-    private func applyLoadedQueue(doc: RenderQueueDoc) {
-        // A queue file written by a newer build carries fields we don't
-        // understand. Latch `refusingPersist` so subsequent enqueue / cancel
-        // calls don't overwrite the future-version file with the current
-        // schema and drop the unknown payload (R3.6, codex P1).
-        guard doc.version <= RenderQueueDoc.currentVersion else {
-            refusingPersist = true
-            statusMessage = "Render queue saved by a newer version — pausing persistence until update."
-            return
-        }
+    private func applyLoadedQueue(_ loaded: [QueueJob]) {
         // Reconcile bookmark resolution off the MainActor to avoid blocking
         // the UI when there are many queued jobs with bookmarks pointing to
         // network drives or sleeping external volumes.
-        let reconciled = Self.reconcile(loaded: doc.jobs)
-        let didMutate = reconciled != doc.jobs
+        let reconciled = Self.reconcile(loaded: loaded)
+        let didMutate = reconciled != loaded
         jobs = reconciled
         recomputeTotalProgress()
         log("queue loaded — \(jobs.count) job(s)")
@@ -1189,8 +1176,7 @@ final class RenderQueue {
             try? FileManager.default.removeItem(at: outputURL)
         }
 
-        // Keep the historical directory shape as a compatibility fallback for
-        // unsandboxed callers and previously authorized directory URLs.
+        // Fall back to the directory, for a caller that has access to it.
         guard let bookmark = securityScopedBookmark(for: outputURL.deletingLastPathComponent()) else {
             return nil
         }
@@ -1208,14 +1194,12 @@ final class RenderQueue {
         // NSSavePanel grants the sandbox extension for the selected output
         // file, not for its parent directory. Bookmark that exact URL first
         // so a freshly selected destination can be queued in a sandboxed app.
-        // `outputDestinationURL` already accepts both file bookmarks (new
-        // jobs) and directory bookmarks (persisted jobs from older builds).
+        // `outputDestinationURL` accepts file and directory bookmarks.
         if let bookmark = bookmarkData(outputURL) {
             return bookmark
         }
 
-        // Keep the historical directory shape as a compatibility fallback for
-        // unsandboxed callers and previously authorized directory URLs.
+        // Fall back to the directory, for a caller that has access to it.
         return bookmarkData(outputURL.deletingLastPathComponent())
     }
 

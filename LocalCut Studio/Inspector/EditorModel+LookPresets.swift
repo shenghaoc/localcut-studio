@@ -6,7 +6,7 @@ import LocalCutCore
 import LocalCutDomain
 
 extension UTType {
-    static let localCutLookPreset = UTType(filenameExtension: LookPresetV1.fileExtension,
+    static let localCutLookPreset = UTType(filenameExtension: LookPreset.fileExtension,
                                           conformingTo: .json) ?? .json
 }
 
@@ -105,7 +105,7 @@ extension EditorModel {
 
     // MARK: - Look presets
 
-    func applyBuiltInLookPreset(_ preset: LookPresetV1) {
+    func applyBuiltInLookPreset(_ preset: LookPreset) {
         applyLookPreset(preset, lutBookmark: nil)
     }
 
@@ -130,7 +130,7 @@ extension EditorModel {
                     if didAccess { url.stopAccessingSecurityScopedResource() }
                 }
                 let data = try Data(contentsOf: url)
-                let preset = try LookPresetV1(data: data)
+                let preset = try LookPreset(data: data)
                 let bookmark = EditorModel.resolvePresetLUT(preset.lut, sourceURL: url)
                 return (preset, bookmark)
             }.value
@@ -154,7 +154,7 @@ extension EditorModel {
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.localCutLookPreset]
-        panel.nameFieldStringValue = "\(defaultLookPresetName(for: clip)).\(LookPresetV1.fileExtension)"
+        panel.nameFieldStringValue = "\(defaultLookPresetName(for: clip)).\(LookPreset.fileExtension)"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let export = lookExportPreset(for: clip, to: url)
@@ -175,7 +175,7 @@ extension EditorModel {
     /// reference (named after the chosen preset file) when one is attached, so a
     /// re-imported `.lclook` can relink the LUT. Returns the LUT bookmark to copy
     /// alongside the preset — resolved off the main actor at write time.
-    private func lookExportPreset(for clip: Clip, to url: URL) -> (preset: LookPresetV1, lutBookmark: Data?) {
+    private func lookExportPreset(for clip: Clip, to url: URL) -> (preset: LookPreset, lutBookmark: Data?) {
         // Warn if non-look effects (colour grade, skin smooth) are present but
         // will not be included in the preset.
         let nonLookEffects = clip.effects.filter { !$0.isLookEffect && !$0.isLUT }
@@ -183,7 +183,7 @@ extension EditorModel {
             let names = nonLookEffects.map { $0.displayName }.joined(separator: ", ")
             statusMessage = "Note: \(names) effect(s) are not included in look presets."
         }
-        var preset = LookPresetV1(name: defaultLookPresetName(for: clip), effects: clip.effects)
+        var preset = LookPreset(name: defaultLookPresetName(for: clip), effects: clip.effects)
         guard let lut = selectedClipLUT(clip) else { return (preset, nil) }
         let presetBase = url.deletingPathExtension().lastPathComponent
         let ext = (lut.displayName as NSString).pathExtension
@@ -203,7 +203,7 @@ extension EditorModel {
         return nil
     }
 
-    private func exportLookPreset(_ preset: LookPresetV1, to url: URL, lutBookmark: Data?) {
+    private func exportLookPreset(_ preset: LookPreset, to url: URL, lutBookmark: Data?) {
         guard !preset.nodes.isEmpty || preset.lut != nil else {
             statusMessage = "The selected clip has no look effects to export."
             return
@@ -263,7 +263,7 @@ extension EditorModel {
         }
     }
 
-    private func applyLookPreset(_ preset: LookPresetV1, lutBookmark: Data?, clipID: Clip.ID? = nil) {
+    private func applyLookPreset(_ preset: LookPreset, lutBookmark: Data?, clipID: Clip.ID? = nil) {
         guard let id = clipID ?? selectedVideoClipID else {
             statusMessage = "Select a video clip before applying a look preset."
             return

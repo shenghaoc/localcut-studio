@@ -22,7 +22,7 @@ public struct KeyframeHandle: Hashable, Codable, Sendable {
 /// A single point in time with an associated value.
 public struct Keyframe<T: Interpolatable>: Hashable, Codable, Identifiable, Sendable {
     public let id: UUID
-    public var time: CMTime
+    @CodedTime public var time: CMTime
     public var value: T
     public var incomingHandle: KeyframeHandle?
     public var outgoingHandle: KeyframeHandle?
@@ -35,29 +35,6 @@ public struct Keyframe<T: Interpolatable>: Hashable, Codable, Identifiable, Send
         self.value = value
         self.incomingHandle = incomingHandle
         self.outgoingHandle = outgoingHandle
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, time, value, incomingHandle, outgoingHandle
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .time)
-        time = timeCode.cmTime
-        value = try c.decode(T.self, forKey: .value)
-        incomingHandle = try c.decodeIfPresent(KeyframeHandle.self, forKey: .incomingHandle)
-        outgoingHandle = try c.decodeIfPresent(KeyframeHandle.self, forKey: .outgoingHandle)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(CMTimeCode(time), forKey: .time)
-        try c.encode(value, forKey: .value)
-        try c.encodeIfPresent(incomingHandle, forKey: .incomingHandle)
-        try c.encodeIfPresent(outgoingHandle, forKey: .outgoingHandle)
     }
 }
 

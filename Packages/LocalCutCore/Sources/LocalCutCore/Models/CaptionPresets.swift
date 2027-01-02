@@ -1,15 +1,13 @@
 import Foundation
 
-// MARK: - Versioned preset envelope
+// MARK: - Preset
 
-public struct CaptionPresetV1: Codable, Equatable, Sendable {
-    public var version: String = "1"
+public struct CaptionPreset: Codable, Equatable, Sendable {
     public var name: String
     public var family: String
     public var style: CaptionStyle
 
-    public init(version: String = "1", name: String, family: String, style: CaptionStyle) {
-        self.version = version
+    public init(name: String, family: String, style: CaptionStyle) {
         self.name = name
         self.family = family
         self.style = style
@@ -20,7 +18,7 @@ public struct CaptionPresetV1: Codable, Equatable, Sendable {
 
 public enum BuiltInCaptionPresets: Sendable {
 
-    public static let all: [CaptionPresetV1] = [
+    public static let all: [CaptionPreset] = [
         socialBoldYellow,
         socialPopWhite,
         socialNeon,
@@ -34,7 +32,7 @@ public enum BuiltInCaptionPresets: Sendable {
         tutorialScreencast,
     ]
 
-    public static let socialBoldYellow = CaptionPresetV1(
+    public static let socialBoldYellow = CaptionPreset(
         name: "TikTok Bold Yellow",
         family: "social",
         style: {
@@ -55,7 +53,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let socialPopWhite = CaptionPresetV1(
+    public static let socialPopWhite = CaptionPreset(
         name: "Pop White",
         family: "social",
         style: {
@@ -72,7 +70,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let socialNeon = CaptionPresetV1(
+    public static let socialNeon = CaptionPreset(
         name: "Neon Glow",
         family: "social",
         style: {
@@ -87,7 +85,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let newsLowerThird = CaptionPresetV1(
+    public static let newsLowerThird = CaptionPreset(
         name: "News Lower Third",
         family: "news",
         style: {
@@ -107,7 +105,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let explainerBlackBar = CaptionPresetV1(
+    public static let explainerBlackBar = CaptionPreset(
         name: "Explainer Black Bar",
         family: "news",
         style: {
@@ -125,7 +123,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let cinematicSerif = CaptionPresetV1(
+    public static let cinematicSerif = CaptionPreset(
         name: "Cinematic Serif",
         family: "cinematic",
         style: {
@@ -143,7 +141,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let cinematicCenter = CaptionPresetV1(
+    public static let cinematicCenter = CaptionPreset(
         name: "Cinematic Centre",
         family: "cinematic",
         style: {
@@ -159,7 +157,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let karaokeBounce = CaptionPresetV1(
+    public static let karaokeBounce = CaptionPreset(
         name: "Karaoke Bounce",
         family: "karaoke",
         style: {
@@ -177,7 +175,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let karaokeTypewriter = CaptionPresetV1(
+    public static let karaokeTypewriter = CaptionPreset(
         name: "Karaoke Typewriter",
         family: "karaoke",
         style: {
@@ -195,7 +193,7 @@ public enum BuiltInCaptionPresets: Sendable {
             return s
         }())
 
-    public static let retroOutline = CaptionPresetV1(
+    public static let retroOutline = CaptionPreset(
         name: "Retro Outline",
         family: "retro",
         style: {
@@ -219,7 +217,7 @@ public enum BuiltInCaptionPresets: Sendable {
     /// A caption preset tuned for tutorials and screencasts: sans-serif,
     /// high-contrast white on a dark pill background, larger readable font,
     /// no animation.
-    public static let tutorialScreencast = CaptionPresetV1(
+    public static let tutorialScreencast = CaptionPreset(
         name: "Tutorial",
         family: "tutorial",
         style: {
@@ -244,13 +242,10 @@ public enum BuiltInCaptionPresets: Sendable {
 
 public enum CaptionPresetIO: Sendable {
     public enum IOError: Error, LocalizedError, Sendable {
-        case unsupportedVersion(String)
         case decodeFailed(underlyingError: String?)
 
         public var errorDescription: String? {
             switch self {
-            case .unsupportedVersion(let v):
-                "Preset format version \(v) isn't supported by this build."
             case .decodeFailed(let detail):
                 if let detail, !detail.isEmpty {
                     "The preset file isn't valid JSON: \(detail)"
@@ -263,33 +258,28 @@ public enum CaptionPresetIO: Sendable {
 
     public static let fileExtension = "lccaption"
 
-    public static func encode(_ preset: CaptionPresetV1) throws -> Data {
+    public static func encode(_ preset: CaptionPreset) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(preset)
     }
 
-    public static func decode(_ data: Data) throws -> CaptionPresetV1 {
-        let preset: CaptionPresetV1
+    public static func decode(_ data: Data) throws -> CaptionPreset {
         do {
-            preset = try JSONDecoder().decode(CaptionPresetV1.self, from: data)
+            return try JSONDecoder().decode(CaptionPreset.self, from: data)
         } catch {
             throw IOError.decodeFailed(underlyingError: error.localizedDescription)
         }
-        guard preset.version == "1" else {
-            throw IOError.unsupportedVersion(preset.version)
-        }
-        return preset
     }
 
-    public static func read(from url: URL) throws -> CaptionPresetV1 {
+    public static func read(from url: URL) throws -> CaptionPreset {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
         return try decode(data)
     }
 
-    public static func write(_ preset: CaptionPresetV1, to url: URL) throws {
+    public static func write(_ preset: CaptionPreset, to url: URL) throws {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let data = try encode(preset)

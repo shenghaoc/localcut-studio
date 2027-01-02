@@ -35,66 +35,6 @@ struct Phase39Tests {
         #expect(decoded.coverFrame?.title?.text == "Launch")
     }
 
-    @Test("Legacy documents infer aspect from render size")
-    func legacyDocumentInfersAspect() throws {
-        let json = """
-        {
-          "name": "LegacyVertical",
-          "renderWidth": 1080,
-          "renderHeight": 1920,
-          "frameRate": 30,
-          "media": [],
-          "videoTracks": [],
-          "audioTracks": []
-        }
-        """
-
-        let decoded = try ProjectDocument(data: Data(json.utf8))
-
-        #expect(decoded.aspect == .vertical9x16)
-    }
-
-    @Test("Unknown aspect raw value falls back to inference instead of failing")
-    func decodeUnknownAspectFallsBackToInference() throws {
-        let json = """
-        {
-          "name": "FutureAspect",
-          "renderWidth": 1080,
-          "renderHeight": 1920,
-          "frameRate": 30,
-          "media": [],
-          "videoTracks": [],
-          "audioTracks": [],
-          "aspect": "ultrawide21x9"
-        }
-        """
-
-        let decoded = try ProjectDocument(data: Data(json.utf8))
-
-        #expect(decoded.aspect == .vertical9x16)
-    }
-
-    @Test("Malformed cover frame drops to nil without failing the open")
-    func decodeMalformedCoverFrameDropsToNil() throws {
-        let json = """
-        {
-          "name": "BadCover",
-          "renderWidth": 1920,
-          "renderHeight": 1080,
-          "frameRate": 30,
-          "media": [],
-          "videoTracks": [],
-          "audioTracks": [],
-          "coverFrame": { "format": "png" }
-        }
-        """
-
-        let decoded = try ProjectDocument(data: Data(json.utf8))
-
-        #expect(decoded.coverFrame == nil)
-        #expect(decoded.aspect == .widescreen16x9)
-    }
-
     @Test("Custom aspect and size round-trip")
     func customAspectRoundTrips() throws {
         let document = ProjectDocument(
@@ -169,8 +109,6 @@ struct Phase39Tests {
             .appendingPathComponent("LocalCut Studio")
             .appendingPathComponent("Resources")
             .appendingPathComponent("SafeZones")
-        let schema = directory.appendingPathComponent("safe-zones-v1.schema.json")
-        #expect(FileManager.default.fileExists(atPath: schema.path))
 
         for filename in [
             "douyin.json",
@@ -190,7 +128,6 @@ struct Phase39Tests {
     @Test("Safe-zone semantic validation rejects invalid points")
     func safeZoneValidationRejectsInvalidPoint() {
         let bad = SafeZoneProfile(
-            schemaVersion: 1,
             platformID: "bad",
             displayName: "Bad",
             aspect: .vertical9x16,
@@ -290,57 +227,5 @@ struct Phase39Tests {
         #expect(ids.contains("instagram-reels"))
         #expect(ids.contains("tiktok"))
         #expect(BuiltInExportPresets.youTubeShorts.projectAspect == .vertical9x16)
-    }
-
-    @Test("Legacy export preset JSON decodes without platform metadata")
-    func legacyExportPresetDecodes() throws {
-        let json = """
-        {
-          "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-          "name": "Legacy",
-          "containerFormat": "\(AVFileType.mp4.rawValue)",
-          "videoCodec": "\(AVVideoCodecType.h264.rawValue)",
-          "aspect": "widescreen",
-          "targetSize": { "width": 1920, "height": 1080 },
-          "bitrate": "standard",
-          "audioConfig": {
-            "codec": 1633772320,
-            "bitrate": 128000,
-            "sampleRate": 48000,
-            "channels": 2
-          }
-        }
-        """
-
-        let decoded = try JSONDecoder().decode(ExportPreset.self, from: Data(json.utf8))
-
-        #expect(decoded.platformMetadata == nil)
-        #expect(decoded.projectAspect == .widescreen16x9)
-    }
-
-    @Test("Unknown export aspect decodes to widescreen fallback")
-    func unknownExportAspectDecodesToFallback() throws {
-        let json = """
-        {
-          "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-          "name": "Future",
-          "containerFormat": "\(AVFileType.mp4.rawValue)",
-          "videoCodec": "\(AVVideoCodecType.h264.rawValue)",
-          "aspect": "foldable37x64",
-          "targetSize": { "width": 1920, "height": 1080 },
-          "bitrate": "standard",
-          "audioConfig": {
-            "codec": 1633772320,
-            "bitrate": 128000,
-            "sampleRate": 48000,
-            "channels": 2
-          }
-        }
-        """
-
-        let decoded = try JSONDecoder().decode(ExportPreset.self, from: Data(json.utf8))
-
-        #expect(decoded.aspect == .widescreen)
-        #expect(decoded.projectAspect == .widescreen16x9)
     }
 }

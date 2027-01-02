@@ -549,26 +549,6 @@ struct AudioBusRegressionTests {
         #expect(built.audioCleanup.loudnessGainLinear > 1.9)
     }
 
-    @Test("AudioBusDoc: legacy document (no audioBus key) decodes to defaults")
-    func legacyDocumentMissingAudioBusDecodesToDefaults() throws {
-        let json = """
-        {
-          "name": "Legacy",
-          "schemaVersion": 2,
-          "renderWidth": 1920, "renderHeight": 1080, "frameRate": 30,
-          "media": [], "videoTracks": [], "audioTracks": [], "captionTracks": []
-        }
-        """
-        let doc = try ProjectDocument(data: Data(json.utf8))
-        #expect(doc.audioBus.masterGain == 1)
-        #expect(doc.audioBus.trackInputs.isEmpty)
-    }
-
-    @Test("ProjectDocument: schema is v3 once the audio master bus ships")
-    func schemaVersionAdvancesToV3() {
-        #expect(ProjectDocument.currentSchemaVersion >= 3)
-    }
-
     @Test("ProjectDocument: audio bus + clip envelopes round-trip losslessly")
     func audioBusRoundTrips() throws {
         let project = Project()

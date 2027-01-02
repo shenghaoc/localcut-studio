@@ -31,10 +31,10 @@ func makeTestDoc(frameRate: Double,
         frameRate: frameRate,
         media: media,
         videoTracks: videoTrackClips.isEmpty ? [] : [
-            TrackDoc(name: "V1", kind: "video", isMuted: false, clips: videoTrackClips),
+            TrackDoc(name: "V1", kind: .video, isMuted: false, clips: videoTrackClips),
         ],
         audioTracks: audioTrackClips.isEmpty ? [] : [
-            TrackDoc(name: "A1", kind: "audio", isMuted: false, clips: audioTrackClips),
+            TrackDoc(name: "A1", kind: .audio, isMuted: false, clips: audioTrackClips),
         ],
         captionTracks: captionTracks,
         markers: markers)
@@ -64,7 +64,7 @@ func testClipDoc(mediaID: UUID = UUID(),
                  transition: TransitionDoc? = nil,
                  effects: [Effect] = [],
                  opacity: Float = 1,
-                 speedCurve: Keyframed<Float>? = nil) -> ClipDoc {
+                 speedCurve: Keyframed<Float> = Keyframed(defaultValue: 1)) -> ClipDoc {
     ClipDoc(
         mediaID: mediaID,
         sourceStart: CMTimeCode(CMTime.zero),

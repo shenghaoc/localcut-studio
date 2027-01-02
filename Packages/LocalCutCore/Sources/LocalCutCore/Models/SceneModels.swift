@@ -1,12 +1,6 @@
 import Foundation
 import CoreGraphics
 
-// MARK: - Scene schema version
-
-/// Current scene document schema. Bump when the shape changes; migration
-/// functions chain `V1→V2→…` to produce the current shape.
-public let sceneSchemaVersion = 1
-
 // MARK: - Scene source reference
 
 /// Identifies which capture source backs a scene layer. The reference is
@@ -83,32 +77,13 @@ public struct SceneDefinition: Hashable, Codable, Sendable, Identifiable {
 
 // MARK: - Scene document
 
-/// Top-level container persisted in `ProjectDocument`. Holds the schema
-/// version for forward migration and the list of scene definitions.
+/// The scene definitions persisted in `ProjectDocument`.
 public struct SceneDoc: Hashable, Codable, Sendable {
-    public var schemaVersion: Int
     public var scenes: [SceneDefinition]
 
-    public init(schemaVersion: Int = sceneSchemaVersion,
-                scenes: [SceneDefinition] = []) {
-        self.schemaVersion = schemaVersion
+    public init(scenes: [SceneDefinition] = []) {
         self.scenes = scenes
     }
-}
-
-// MARK: - Migration
-
-/// Applies a chain of schema upgrades to produce the current `SceneDoc` shape.
-/// Every read of a scene doc from disk MUST pass through this function.
-///
-/// Current schema: V1 — no migration needed yet. The function exists as the
-/// single entry point where future V2, V3, etc. upgrades will be added.
-public func migrateSceneDoc(_ doc: SceneDoc) -> SceneDoc {
-    var result = doc
-    // V1 → V2 migration would go here when schemaVersion < 2.
-    // Ensure the version is current after all migrations.
-    result.schemaVersion = sceneSchemaVersion
-    return result
 }
 
 // MARK: - Hotkey conflict detection
@@ -131,7 +106,7 @@ public func detectHotkeyConflicts(in scenes: [SceneDefinition]) -> [String] {
 /// settings, UI, or capture sessions.
 ///
 /// - Parameters:
-///   - scenes: The full scene list (after migration).
+///   - scenes: The full scene list.
 ///   - sceneId: The scene to resolve.
 /// - Returns: Layers sorted by `zIndex`, invisible layers excluded. Returns
 ///   an empty array if the scene ID is not found.

@@ -76,8 +76,7 @@ nonisolated struct EventLogStore: Sendable {
             guard let url = fileURL(for: ref),
                   let data = try? Data(contentsOf: url),
                   Fingerprint.sha256(of: data) == ref.digest,
-                  let log = try? JSONDecoder().decode(ScreencastEventLog.self, from: data),
-                  log.isSupportedSchema else {
+                  let log = try? JSONDecoder().decode(ScreencastEventLog.self, from: data) else {
                 contents.unresolved.append(ref)
                 continue
             }

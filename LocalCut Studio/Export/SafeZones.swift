@@ -14,7 +14,6 @@ struct SafeZoneRegion: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct SafeZoneProfile: Codable, Equatable, Identifiable, Sendable {
-    var schemaVersion: Int
     var platformID: String
     var displayName: String
     var aspect: ProjectAspect
@@ -27,7 +26,6 @@ struct SafeZoneProfile: Codable, Equatable, Identifiable, Sendable {
 
     func validationErrors() -> [String] {
         var errors: [String] = []
-        if schemaVersion != 1 { errors.append("schemaVersion must be 1") }
         if platformID.isEmpty { errors.append("platformID is required") }
         if displayName.isEmpty { errors.append("displayName is required") }
         if sourceName.isEmpty { errors.append("sourceName is required") }
@@ -125,7 +123,6 @@ enum SafeZoneLibrary {
             .map { "Safe-zone file \($0) is missing from bundle resources." }
         for url in urls {
             let filename = url.lastPathComponent
-            guard filename != Self.schemaFilename else { continue }
             guard let data = try? Data(contentsOf: url) else {
                 newErrors.append("Could not read safe-zone file \(filename).")
                 continue
@@ -153,15 +150,13 @@ enum SafeZoneLibrary {
         for subdirectory in ["SafeZones", "Resources/SafeZones"] {
             let urls = Bundle.main.urls(forResourcesWithExtension: "json",
                                         subdirectory: subdirectory) ?? []
-            let profileURLs = urls.filter { Self.allSafeZoneResourceFilenames.contains($0.lastPathComponent) }
+            let profileURLs = urls.filter { Self.profileResourceFilenames.contains($0.lastPathComponent) }
             if !profileURLs.isEmpty { return profileURLs }
         }
         let rootURLs = Bundle.main.urls(forResourcesWithExtension: "json",
                                         subdirectory: nil) ?? []
-        return rootURLs.filter { Self.allSafeZoneResourceFilenames.contains($0.lastPathComponent) }
+        return rootURLs.filter { Self.profileResourceFilenames.contains($0.lastPathComponent) }
     }
-
-    private static let schemaFilename = "safe-zones-v1.schema.json"
 
     private static let profileResourceFilenames: Set<String> = [
         "douyin.json",
@@ -171,10 +166,6 @@ enum SafeZoneLibrary {
         "xiaohongshu-square.json",
         "youtube-shorts.json",
     ]
-
-    private static var allSafeZoneResourceFilenames: Set<String> {
-        profileResourceFilenames.union([schemaFilename])
-    }
 }
 
 enum PreviewCanvasGeometry: Sendable {

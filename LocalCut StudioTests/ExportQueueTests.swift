@@ -92,11 +92,11 @@ struct ExportPresetTests {
     }
 }
 
-// MARK: - RenderQueueDoc + reconcile (T5.5, R5.5)
+// MARK: - Saved queue + reconcile (T5.5, R5.5)
 
 @MainActor
-@Suite("RenderQueueDoc")
-struct RenderQueueDocTests {
+@Suite("Saved render queue")
+struct SavedRenderQueueTests {
 
     private func sampleJob(status: QueueJobStatus = .queued,
                            outputBookmark: Data = Data([0x00, 0x01])) -> QueueJob {
@@ -114,73 +114,27 @@ struct RenderQueueDocTests {
             progress: status == .running ? 0.5 : 0)
     }
 
-    @Test("RenderQueueDoc round-trips through JSON")
-    func docRoundTrip() throws {
+    @Test("A saved queue keeps each job's status and destination protection")
+    func queueRoundTrip() throws {
         var protected = sampleJob(status: .failed)
         protected.applyDestinationProtection(.completedPreserved)
-        let doc = RenderQueueDoc(jobs: [
-            sampleJob(status: .queued),
-            sampleJob(status: .completed),
-            protected,
-        ])
-        let data = try JSONEncoder().encode(doc)
-        let decoded = try JSONDecoder().decode(RenderQueueDoc.self, from: data)
-        #expect(decoded == doc)
-        #expect(decoded.jobs.count == 3)
-        #expect(decoded.jobs[0].status == .queued)
-        #expect(decoded.jobs[1].status == .completed)
-        #expect(decoded.jobs[2].retryUnavailable == true)
-        #expect(decoded.jobs[2].completedOutputPreserved == true)
-        #expect(decoded.jobs[2].outputWriteStarted == true)
+        let jobs = [sampleJob(status: .queued), sampleJob(status: .completed), protected]
+        let decoded = try JSONDecoder().decode([QueueJob].self, from: JSONEncoder().encode(jobs))
+        #expect(decoded == jobs)
     }
 
-    @Test("Destination protection canonicalizes flags and legacy combinations fail closed")
-    func destinationProtectionPolicy() throws {
+    @Test("Only a reusable destination can be retried or keeps its reservation")
+    func destinationProtectionPolicy() {
         var job = sampleJob()
-
-        job.applyDestinationProtection(.writeStarted)
-        #expect(job.destinationProtection == .writeStarted)
-        #expect(job.retryUnavailable == nil)
-        #expect(job.completedOutputPreserved == nil)
-        #expect(job.outputWriteStarted == true)
-        #expect(!job.canRetry)
-
-        job.applyDestinationProtection(.completedPreserved)
-        #expect(job.destinationProtection == .completedPreserved)
-        #expect(job.retryUnavailable == true)
-        #expect(job.completedOutputPreserved == true)
-        #expect(job.outputWriteStarted == true)
-
-        job.applyDestinationProtection(.permanentlyUnavailable)
-        #expect(job.destinationProtection == .permanentlyUnavailable)
-        #expect(job.retryUnavailable == true)
-        #expect(job.completedOutputPreserved == nil)
-        #expect(job.outputWriteStarted == nil)
-
-        job.applyDestinationProtection(.reusable)
-        #expect(job.destinationProtection == .reusable)
-        #expect(job.retryUnavailable == nil)
-        #expect(job.completedOutputPreserved == nil)
-        #expect(job.outputWriteStarted == nil)
-        #expect(job.canRetry)
-
-        let encoded = try JSONEncoder().encode(sampleJob())
-        guard var legacyObject = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
-            Issue.record("QueueJob test fixture did not encode as a JSON object")
-            return
+        for protection in [QueueJob.DestinationProtection.writeStarted, .completedPreserved, .permanentlyUnavailable] {
+            job.outputReservationCreated = true
+            job.applyDestinationProtection(protection)
+            #expect(job.destinationProtection == protection)
+            #expect(!job.outputReservationCreated)
+            #expect(!job.canRetry)
         }
-        legacyObject["retryUnavailable"] = true
-        legacyObject["outputWriteStarted"] = true
-        let unavailableData = try JSONSerialization.data(withJSONObject: legacyObject)
-        let unavailable = try JSONDecoder().decode(QueueJob.self, from: unavailableData)
-        #expect(unavailable.destinationProtection == .permanentlyUnavailable)
-        #expect(!unavailable.canRetry)
-
-        legacyObject["completedOutputPreserved"] = true
-        let completedData = try JSONSerialization.data(withJSONObject: legacyObject)
-        let completed = try JSONDecoder().decode(QueueJob.self, from: completedData)
-        #expect(completed.destinationProtection == .completedPreserved)
-        #expect(!completed.canRetry)
+        job.applyDestinationProtection(.reusable)
+        #expect(job.canRetry)
     }
 
     @Test("Reconcile: a .running job from disk rewinds to .queued")
@@ -240,7 +194,7 @@ struct RenderQueueDocTests {
         }
 
         #expect(reconciled[0].status == .failed)
-        #expect(reconciled[0].retryUnavailable == true)
+        #expect(reconciled[0].destinationProtection == .completedPreserved)
         #expect(!reconciled[0].canRetry)
         #expect(reconciled[0].errorMessage?.contains("preserved") == true)
     }
@@ -265,7 +219,7 @@ struct RenderQueueDocTests {
 
         #expect(reconciled[0].status == .failed)
         #expect(reconciled[0].progress == 0.8)
-        #expect(reconciled[0].retryUnavailable == true)
+        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
         #expect(!reconciled[0].canRetry)
         #expect(reconciled[0].errorMessage?.contains("left untouched") == true)
     }
@@ -309,7 +263,7 @@ struct RenderQueueDocTests {
         #expect(reconciled.count == 1)
         #expect(reconciled[0].status == .failed)
         #expect(reconciled[0].errorMessage != nil)
-        #expect(reconciled[0].retryUnavailable == true)
+        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
     }
 
     @Test("Reconcile: an empty bookmark flips a queued job to .failed")
@@ -324,7 +278,7 @@ struct RenderQueueDocTests {
             status: .queued)
         let reconciled = RenderQueue.reconcile(loaded: [job])
         #expect(reconciled[0].status == .failed)
-        #expect(reconciled[0].retryUnavailable == true)
+        #expect(reconciled[0].destinationProtection == .permanentlyUnavailable)
     }
 
     @Test("Reconcile: a stale output bookmark refreshes when it still resolves")
@@ -487,7 +441,6 @@ struct RenderQueueTests {
 
         #expect(queue.jobs[0] == before)
         #expect(queue.jobs[0].destinationProtection == .completedPreserved)
-        #expect(queue.jobs[0].retryUnavailable == true)
         #expect(!queue.jobs[0].canRetry)
         #expect(queue.statusMessage?.contains("new output destination") == true)
     }
@@ -617,8 +570,8 @@ struct RenderQueueTests {
 
         #expect(restored)
         #expect(queue.jobs[0].outputBookmark == refreshedBookmark)
-        #expect(queue.jobs[0].outputReservationCreated == true)
-        #expect(queue.jobs[0].outputWriteStarted == nil)
+        #expect(queue.jobs[0].outputReservationCreated)
+        #expect(queue.jobs[0].destinationProtection == .reusable)
         #expect(try outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize == 0)
     }
 
@@ -643,7 +596,7 @@ struct RenderQueueTests {
 
         #expect(!restored)
         #expect(!FileManager.default.fileExists(atPath: outputURL.path))
-        #expect(queue.jobs[0].retryUnavailable == true)
+        #expect(queue.jobs[0].destinationProtection == .permanentlyUnavailable)
         #expect(!queue.jobs[0].canRetry)
     }
 
@@ -673,10 +626,8 @@ struct RenderQueueTests {
         #expect(preserved)
         #expect(try Data(contentsOf: outputURL) == movieData)
         #expect(queue.jobs[0].outputBookmark == refreshedBookmark)
-        #expect(queue.jobs[0].outputReservationCreated == nil)
-        #expect(queue.jobs[0].retryUnavailable == true)
-        #expect(queue.jobs[0].completedOutputPreserved == true)
-        #expect(queue.jobs[0].outputWriteStarted == true)
+        #expect(!queue.jobs[0].outputReservationCreated)
+        #expect(queue.jobs[0].destinationProtection == .completedPreserved)
         #expect(!queue.jobs[0].canRetry)
     }
 
@@ -699,9 +650,8 @@ struct RenderQueueTests {
             makeBookmark: { _ in Data([0x02]) })
 
         #expect(!preserved)
-        #expect(queue.jobs[0].outputReservationCreated == nil)
-        #expect(queue.jobs[0].retryUnavailable == true)
-        #expect(queue.jobs[0].completedOutputPreserved == nil)
+        #expect(!queue.jobs[0].outputReservationCreated)
+        #expect(queue.jobs[0].destinationProtection == .permanentlyUnavailable)
         #expect(!queue.jobs[0].canRetry)
     }
 
@@ -739,8 +689,7 @@ struct RenderQueueTests {
 
         #expect(!preserved)
         #expect(try Data(contentsOf: outputURL) == movieData)
-        #expect(queue.jobs[0].completedOutputPreserved == true)
-        #expect(queue.jobs[0].outputWriteStarted == true)
+        #expect(queue.jobs[0].destinationProtection == .completedPreserved)
         #expect(!queue.jobs[0].canRetry)
         #expect(queue.statusMessage?.contains("Injected protection write failure") == true)
     }
@@ -841,6 +790,13 @@ struct RenderQueueTests {
         #expect(queue.jobs.map(\.outputDisplayName) == ["A.mp4", "B.mp4"])
         #expect(queue.jobs.allSatisfy { $0.status == .failed })
         #expect(!queue.isRunning)
+    }
+
+    @Test("The editor's status bar shows the messages of its queue")
+    func messagesReachTheEditor() {
+        let model = EditorModel()
+        model.renderQueue.statusMessage = "Render queue was not saved: The disk is full."
+        #expect(model.statusMessage == "Render queue was not saved: The disk is full.")
     }
 
     private func waitForQueueToSettle(

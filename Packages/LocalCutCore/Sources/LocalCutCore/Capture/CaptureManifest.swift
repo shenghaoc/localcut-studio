@@ -77,20 +77,17 @@ public struct CaptureEncoderConfig: Codable, Hashable, Sendable {
 }
 
 public struct CaptureManifestHeader: Codable, Hashable, Sendable {
-    public var schemaVersion: Int
     public var sessionID: UUID
     public var createdAt: Date
     public var sessionStartHostTimeUs: Int64
     public var sources: [CaptureSourceDescriptor]
     public var encoders: [UUID: CaptureEncoderConfig]
 
-    public init(schemaVersion: Int = CaptureManifest.currentSchemaVersion,
-                sessionID: UUID,
+    public init(sessionID: UUID,
                 createdAt: Date,
                 sessionStartHostTimeUs: Int64,
                 sources: [CaptureSourceDescriptor],
                 encoders: [UUID: CaptureEncoderConfig]) {
-        self.schemaVersion = schemaVersion
         self.sessionID = sessionID
         self.createdAt = createdAt
         self.sessionStartHostTimeUs = sessionStartHostTimeUs
@@ -238,25 +235,7 @@ public enum CaptureManifestRecord: Hashable, Sendable {
 }
 
 extension CaptureManifestRecord: Codable {
-    private enum CodingKeys: String, CodingKey {
-        case kind
-        case schemaVersion
-        case sessionID
-        case createdAt
-        case sessionStartHostTimeUs
-        case sources
-        case encoders
-        case atUs
-        case wallClock
-        case sourceID
-        case durationUs
-        case sampleCount
-        case timelineStartUs
-        case droppedSamples
-        case reason
-        case sceneId
-        case scenes
-    }
+    private enum CodingKeys: String, CodingKey { case kind }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -285,46 +264,21 @@ extension CaptureManifestRecord: Codable {
         }
     }
 
+    /// Each record is one flat object: its `kind` next to its own fields.
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(kind, forKey: .kind)
         switch self {
-        case .header(let value):
-            try container.encode(value.schemaVersion, forKey: .schemaVersion)
-            try container.encode(value.sessionID, forKey: .sessionID)
-            try container.encode(value.createdAt, forKey: .createdAt)
-            try container.encode(value.sessionStartHostTimeUs, forKey: .sessionStartHostTimeUs)
-            try container.encode(value.sources, forKey: .sources)
-            try container.encode(value.encoders, forKey: .encoders)
-        case .epoch(let value):
-            try container.encode(value.atUs, forKey: .atUs)
-            try container.encode(value.wallClock, forKey: .wallClock)
-        case .sourceEnded(let value):
-            try container.encode(value.sourceID, forKey: .sourceID)
-            try container.encode(value.atUs, forKey: .atUs)
-            try container.encode(value.durationUs, forKey: .durationUs)
-            try container.encode(value.timelineStartUs, forKey: .timelineStartUs)
-            try container.encode(value.sampleCount, forKey: .sampleCount)
-        case .backpressure(let value):
-            try container.encode(value.sourceID, forKey: .sourceID)
-            try container.encode(value.atUs, forKey: .atUs)
-            try container.encode(value.droppedSamples, forKey: .droppedSamples)
-            try container.encode(value.reason, forKey: .reason)
-        case .pause(let value):
-            try container.encode(value.atUs, forKey: .atUs)
-        case .resume(let value):
-            try container.encode(value.atUs, forKey: .atUs)
-        case .finalize(let value):
-            try container.encode(value.atUs, forKey: .atUs)
-            try container.encode(value.durationUs, forKey: .durationUs)
-        case .sceneDoc(let value):
-            try container.encode(value.atUs, forKey: .atUs)
-            try container.encode(value.scenes, forKey: .scenes)
-        case .sceneSwitch(let value):
-            try container.encode(value.sceneId, forKey: .sceneId)
-            try container.encode(value.atUs, forKey: .atUs)
-        case .unknown(let kind):
-            try container.encode(kind, forKey: .kind)
+        case .header(let value): try value.encode(to: encoder)
+        case .epoch(let value): try value.encode(to: encoder)
+        case .sourceEnded(let value): try value.encode(to: encoder)
+        case .backpressure(let value): try value.encode(to: encoder)
+        case .pause(let value): try value.encode(to: encoder)
+        case .resume(let value): try value.encode(to: encoder)
+        case .finalize(let value): try value.encode(to: encoder)
+        case .sceneDoc(let value): try value.encode(to: encoder)
+        case .sceneSwitch(let value): try value.encode(to: encoder)
+        case .unknown: break
         }
     }
 }
@@ -349,7 +303,6 @@ public struct CaptureRecoveredSource: Hashable, Sendable, Identifiable {
 }
 
 public struct CaptureManifest: Hashable, Sendable {
-    public static let currentSchemaVersion = 1
     public static let microsecondTimescale: CMTimeScale = 1_000_000
 
     public var records: [CaptureManifestRecord]

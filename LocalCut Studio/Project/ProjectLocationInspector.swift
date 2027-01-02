@@ -40,19 +40,12 @@ nonisolated struct ProjectOpenDescriptor: Equatable, Sendable {
     let storageKind: ProjectStorageKind
 }
 
-/// Full classification path used by Open after the panel returns.
-///
-/// A directory is accepted only when its `project.json` decodes as a supported
-/// LocalCut document **and** advertises a supported `bundleFormat`. Existence
-/// of a file named `project.json` is never sufficient on its own.
+/// Tells the two storage kinds apart by what is on disk: a `.lcstudio` project
+/// is a file, a bundle is a directory with a `project.json`. The project itself
+/// is decoded by Open, which reports one that it cannot read.
 nonisolated enum ProjectLocationInspector {
-    /// Supported `bundleFormat` values that may be opened as a LocalCut package.
-    static let supportedBundleFormats: Set<String> = [
-        ProjectDocument.currentBundleFormat
-    ]
-
     /// Classifies `url` as a LocalCut project location, or returns `nil` when
-    /// the path is not a supported single-file project or validated bundle.
+    /// the path has the wrong shape or its metadata isn't a JSON object.
     static func inspect(_ url: URL) -> ProjectOpenDescriptor? {
         var isDirectory = ObjCBool(false)
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
@@ -60,26 +53,16 @@ nonisolated enum ProjectLocationInspector {
         }
 
         if isDirectory.boolValue {
-            return inspectBundleDirectory(url)
+            let projectJSON = url.appendingPathComponent(ProjectBundleLayout.projectJSON)
+            guard looksLikeProjectMetadata(at: projectJSON) else { return nil }
+            return ProjectOpenDescriptor(url: url, storageKind: .bundle)
         }
-        return inspectSingleFile(url)
-    }
-
-    /// Cheap open-panel boundary: validate only filesystem shape, extension,
-    /// and that the metadata starts like a JSON object. JSON decoding is intentionally deferred to `inspect(_:)` during Open.
-    static func isOpenPanelCandidate(_ url: URL) -> Bool {
-        var isDirectory = ObjCBool(false)
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-            return false
+        // A regular file with an `.lcbundle` suffix is not a package.
+        guard url.pathExtension.lowercased() == ProjectDocument.fileExtension,
+              looksLikeProjectMetadata(at: url) else {
+            return nil
         }
-        if isDirectory.boolValue {
-            return looksLikeProjectMetadata(
-                at: url.appendingPathComponent(ProjectBundleLayout.projectJSON))
-        }
-        guard url.pathExtension.lowercased() == ProjectDocument.fileExtension else {
-            return false
-        }
-        return looksLikeProjectMetadata(at: url)
+        return ProjectOpenDescriptor(url: url, storageKind: .singleFile)
     }
 
     /// Identifies a URL that can be displayed in Open Recent without touching
@@ -94,16 +77,6 @@ nonisolated enum ProjectLocationInspector {
         default:
             false
         }
-    }
-
-    /// Whether `url` is a validated LocalCut bundle directory.
-    ///
-    /// This performs full metadata validation — not a loose content sniff.
-    /// Prefer `EditorModel.projectSessionLocation` for save routing after a
-    /// successful open; use this for one-shot classification of an arbitrary
-    /// local filesystem URL.
-    static func isValidatedBundle(_ url: URL) -> Bool {
-        inspect(url)?.storageKind == .bundle
     }
 
     /// Storage kind implied by a Save As destination filename extension.
@@ -122,35 +95,6 @@ nonisolated enum ProjectLocationInspector {
     }
 
     // MARK: - Private
-
-    private static func inspectSingleFile(_ url: URL) -> ProjectOpenDescriptor? {
-        // A regular file with an `.lcbundle` suffix is not a package.
-        guard url.pathExtension.lowercased() == ProjectDocument.fileExtension else {
-            return nil
-        }
-        guard let data = readMetadata(at: url),
-              (try? ProjectDocument(data: data)) != nil else {
-            return nil
-        }
-        return ProjectOpenDescriptor(url: url, storageKind: .singleFile)
-    }
-
-    private static func inspectBundleDirectory(_ url: URL) -> ProjectOpenDescriptor? {
-        let projectJSON = url.appendingPathComponent(ProjectBundleLayout.projectJSON)
-        guard FileManager.default.isReadableFile(atPath: projectJSON.path),
-              let data = readMetadata(at: projectJSON),
-              let document = try? ProjectDocument(data: data),
-              let format = document.bundleFormat,
-              supportedBundleFormats.contains(format) else {
-            return nil
-        }
-        return ProjectOpenDescriptor(url: url, storageKind: .bundle)
-    }
-
-    private static func readMetadata(at url: URL) -> Data? {
-        guard looksLikeProjectMetadata(at: url) else { return nil }
-        return try? Data(contentsOf: url, options: .mappedIfSafe)
-    }
 
     /// Whether `url` is a regular file whose first visible byte opens a JSON
     /// object. That turns away a renamed movie without reading it. Size says

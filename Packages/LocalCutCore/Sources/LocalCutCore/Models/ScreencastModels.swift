@@ -21,7 +21,7 @@ public enum ScreencastKeyPhase: String, Hashable, Codable, Sendable {
 /// A single timestamped user interaction captured during recording.
 public struct ScreencastEvent: Hashable, Codable, Sendable {
     /// Time relative to the recording start.
-    public var time: CMTime
+    @CodedTime public var time: CMTime
     /// The kind of interaction.
     public var kind: ScreencastEventKind
     /// Cursor position normalised to 0…1 relative to the captured window/screen bounds, where applicable.
@@ -31,8 +31,7 @@ public struct ScreencastEvent: Hashable, Codable, Sendable {
     /// Raw modifier flag bits for `.key` events. Stored as `UInt` because
     /// `NSEvent.ModifierFlags` lives in AppKit, which LocalCutCore avoids.
     public var modifierFlagsRaw: UInt?
-    /// Whether a key event came from key-down or key-up. Optional so older
-    /// event logs decode and fall back to legacy de-duplication.
+    /// Whether a `.key` event came from key-down or key-up.
     public var keyPhase: ScreencastKeyPhase?
 
     public init(time: CMTime, kind: ScreencastEventKind,
@@ -47,53 +46,16 @@ public struct ScreencastEvent: Hashable, Codable, Sendable {
         self.modifierFlagsRaw = modifierFlagsRaw
         self.keyPhase = keyPhase
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case time, kind, position, keyCode, modifierFlagsRaw, keyPhase
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .time)
-        time = timeCode.cmTime
-        kind = try c.decode(ScreencastEventKind.self, forKey: .kind)
-        position = try c.decodeIfPresent(CGPoint.self, forKey: .position)
-        keyCode = try c.decodeIfPresent(UInt16.self, forKey: .keyCode)
-        modifierFlagsRaw = try c.decodeIfPresent(UInt.self, forKey: .modifierFlagsRaw)
-        keyPhase = try c.decodeIfPresent(ScreencastKeyPhase.self, forKey: .keyPhase)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(CMTimeCode(time), forKey: .time)
-        try c.encode(kind, forKey: .kind)
-        try c.encodeIfPresent(position, forKey: .position)
-        try c.encodeIfPresent(keyCode, forKey: .keyCode)
-        try c.encodeIfPresent(modifierFlagsRaw, forKey: .modifierFlagsRaw)
-        try c.encodeIfPresent(keyPhase, forKey: .keyPhase)
-    }
 }
 
 /// A complete event log captured during an own-app recording session.
 public struct ScreencastEventLog: Hashable, Codable, Sendable {
-    /// Schema version for forward-compatible persistence.
-    public static let currentSchemaVersion = 1
-
-    public var schemaVersion: Int
     public var sessionID: UUID
     public var events: [ScreencastEvent]
 
-    public init(schemaVersion: Int = ScreencastEventLog.currentSchemaVersion,
-                sessionID: UUID,
-                events: [ScreencastEvent]) {
-        self.schemaVersion = schemaVersion
+    public init(sessionID: UUID, events: [ScreencastEvent]) {
         self.sessionID = sessionID
         self.events = events
-    }
-
-    /// Returns true if the schema version is supported.
-    public var isSupportedSchema: Bool {
-        schemaVersion == ScreencastEventLog.currentSchemaVersion
     }
 }
 
@@ -118,7 +80,7 @@ public enum ZoomPanPresetKind: String, Hashable, Codable, Sendable, CaseIterable
 }
 
 /// Parameters for a zoom-n-pan preset applied to a clip.
-public struct ZoomPanPreset: Hashable, Codable, Sendable {
+public struct ZoomPanPreset: Hashable, Sendable {
     public var kind: ZoomPanPresetKind
     /// Target point in normalised coordinates (0…1) for zoom focus.
     public var targetPoint: CGPoint
@@ -135,27 +97,6 @@ public struct ZoomPanPreset: Hashable, Codable, Sendable {
         self.targetPoint = targetPoint
         self.endScale = max(1.0, min(5.0, endScale))
         self.duration = duration.sanitized
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case kind, targetPoint, endScale, duration
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try c.decode(ZoomPanPresetKind.self, forKey: .kind)
-        targetPoint = try c.decode(CGPoint.self, forKey: .targetPoint)
-        endScale = try c.decode(Float.self, forKey: .endScale)
-        let timeCode = try c.decode(CMTimeCode.self, forKey: .duration)
-        duration = timeCode.cmTime
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(kind, forKey: .kind)
-        try c.encode(targetPoint, forKey: .targetPoint)
-        try c.encode(endScale, forKey: .endScale)
-        try c.encode(CMTimeCode(duration), forKey: .duration)
     }
 }
 
@@ -191,7 +132,7 @@ public enum ZoomPanBounds: Sendable {
 
 /// A proposed zoom-n-pan action derived from clustering click events in the
 /// event log. Each proposal is review-before-apply.
-public struct ZoomPanProposal: Hashable, Codable, Identifiable, Sendable {
+public struct ZoomPanProposal: Hashable, Identifiable, Sendable {
     public let id: UUID
     /// The time range in the source clip this proposal covers.
     public var timeRange: CMTimeRange
@@ -217,33 +158,6 @@ public struct ZoomPanProposal: Hashable, Codable, Identifiable, Sendable {
         self.endScale = max(1.0, min(5.0, endScale))
         self.keyframes = keyframes
         self.clickCount = clickCount
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, timeRangeStart, timeRangeDuration, targetPoint, endScale, keyframes, clickCount
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        let startCode = try c.decode(CMTimeCode.self, forKey: .timeRangeStart)
-        let durationCode = try c.decode(CMTimeCode.self, forKey: .timeRangeDuration)
-        timeRange = CMTimeRange(start: startCode.cmTime, duration: durationCode.cmTime)
-        targetPoint = try c.decode(CGPoint.self, forKey: .targetPoint)
-        endScale = max(1.0, min(5.0, try c.decode(Float.self, forKey: .endScale)))
-        keyframes = try c.decode([Keyframe<Transform2D>].self, forKey: .keyframes)
-        clickCount = try c.decode(Int.self, forKey: .clickCount)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(CMTimeCode(timeRange.start), forKey: .timeRangeStart)
-        try c.encode(CMTimeCode(timeRange.duration), forKey: .timeRangeDuration)
-        try c.encode(targetPoint, forKey: .targetPoint)
-        try c.encode(endScale, forKey: .endScale)
-        try c.encode(keyframes, forKey: .keyframes)
-        try c.encode(clickCount, forKey: .clickCount)
     }
 
     /// Generate a deterministic UUID from proposal content so repeated
@@ -372,7 +286,7 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
     /// The visual kind of callout.
     public var kind: CalloutKind
     /// Time range in the clip's source time where the callout is visible.
-    public var timeRange: CMTimeRange
+    @CodedTimeRange public var timeRange: CMTimeRange
     /// Static position offset in canvas points.
     public var positionOffset: CGSize
     /// Static scale factor.
@@ -420,10 +334,7 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.kind = kind
         self.timeRange = timeRange
         self.positionOffset = positionOffset
-        // Model allows up to 10× for backward compatibility (older projects
-        // may have values between 4 and 10). The inspector UI caps at 4× for
-        // usability — values above that are reachable only through presets or
-        // manual document editing.
+        // The inspector caps at 4×; the model allows more.
         self.scale = max(0.1, min(10, scale))
         self.rotation = rotation
         self.transformKeyframes = transformKeyframes
@@ -436,56 +347,6 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.stepNumberStyle = stepNumberStyle
         self.spotlightStyle = spotlightStyle
         self.blurRegionStyle = blurRegionStyle
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, kind, timeRangeStart, timeRangeDuration
-        case positionOffset, scale, rotation, transformKeyframes
-        case startPoint, endPoint, rect, stepNumber
-        case arrowStyle, boxStyle, stepNumberStyle, spotlightStyle, blurRegionStyle
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        kind = try c.decode(CalloutKind.self, forKey: .kind)
-        let startCode = try c.decode(CMTimeCode.self, forKey: .timeRangeStart)
-        let durationCode = try c.decode(CMTimeCode.self, forKey: .timeRangeDuration)
-        timeRange = CMTimeRange(start: startCode.cmTime, duration: durationCode.cmTime)
-        positionOffset = try c.decode(CGSize.self, forKey: .positionOffset)
-        scale = try c.decode(Float.self, forKey: .scale)
-        rotation = try c.decode(Float.self, forKey: .rotation)
-        transformKeyframes = try c.decode(Keyframed<Transform2D>.self, forKey: .transformKeyframes)
-        startPoint = try c.decode(CGPoint.self, forKey: .startPoint)
-        endPoint = try c.decode(CGPoint.self, forKey: .endPoint)
-        rect = try c.decode(CGRect.self, forKey: .rect)
-        stepNumber = try c.decode(Int.self, forKey: .stepNumber)
-        arrowStyle = try c.decode(ArrowCalloutStyle.self, forKey: .arrowStyle)
-        boxStyle = try c.decode(BoxCalloutStyle.self, forKey: .boxStyle)
-        stepNumberStyle = try c.decode(StepNumberCalloutStyle.self, forKey: .stepNumberStyle)
-        spotlightStyle = try c.decode(SpotlightCalloutStyle.self, forKey: .spotlightStyle)
-        blurRegionStyle = try c.decode(BlurRegionCalloutStyle.self, forKey: .blurRegionStyle)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(kind, forKey: .kind)
-        try c.encode(CMTimeCode(timeRange.start), forKey: .timeRangeStart)
-        try c.encode(CMTimeCode(timeRange.duration), forKey: .timeRangeDuration)
-        try c.encode(positionOffset, forKey: .positionOffset)
-        try c.encode(scale, forKey: .scale)
-        try c.encode(rotation, forKey: .rotation)
-        try c.encode(transformKeyframes, forKey: .transformKeyframes)
-        try c.encode(startPoint, forKey: .startPoint)
-        try c.encode(endPoint, forKey: .endPoint)
-        try c.encode(rect, forKey: .rect)
-        try c.encode(stepNumber, forKey: .stepNumber)
-        try c.encode(arrowStyle, forKey: .arrowStyle)
-        try c.encode(boxStyle, forKey: .boxStyle)
-        try c.encode(stepNumberStyle, forKey: .stepNumberStyle)
-        try c.encode(spotlightStyle, forKey: .spotlightStyle)
-        try c.encode(blurRegionStyle, forKey: .blurRegionStyle)
     }
 
     /// Returns a copy with the step number incremented.

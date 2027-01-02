@@ -413,26 +413,6 @@ func builtInLookPresetSnapshots() throws {
     }
 }
 
-@Test("Built-in look preset resources match the in-memory library")
-func builtInLookPresetResourcesMatchLibrary() throws {
-    let root = try #require(Bundle.main.resourceURL)
-    let enumerator = FileManager.default.enumerator(
-        at: root,
-        includingPropertiesForKeys: nil,
-        options: [.skipsHiddenFiles])
-    let urls = (enumerator?.compactMap { $0 as? URL } ?? [])
-        .filter { $0.pathExtension == LookPresetV1.fileExtension }
-        .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    let resourcePresets = try urls.map { try LookPresetV1(data: Data(contentsOf: $0)) }
-    let libraryByName = Dictionary(uniqueKeysWithValues: LookPresetLibrary.builtInPresets.map { ($0.name, $0) })
-
-    #expect(resourcePresets.count == LookPresetLibrary.builtInPresets.count)
-    #expect(Set(resourcePresets.map(\.name)) == Set(libraryByName.keys))
-    for preset in resourcePresets {
-        #expect(preset == libraryByName[preset.name], "\(preset.name) resource should match LookPresetLibrary")
-    }
-}
-
 @Test("Exported look presets copy LUTs under assets/luts")
 @MainActor
 func exportedLookPresetCopiesLUTUnderAssetsLuts() async throws {
@@ -472,7 +452,7 @@ func exportedLookPresetCopiesLUTUnderAssetsLuts() async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
 
-    let preset = try LookPresetV1(data: Data(contentsOf: presetURL))
+    let preset = try LookPreset(data: Data(contentsOf: presetURL))
     #expect(preset.lut?.relativePath == "assets/luts/Warm Look.cube")
     #expect(try Data(contentsOf: copiedLUT) == lutData)
 }

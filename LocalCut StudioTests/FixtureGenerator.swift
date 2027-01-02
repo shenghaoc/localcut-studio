@@ -64,7 +64,7 @@ struct FixtureGenerator {
             name: "Basic Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
                 testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
                             durationFrames: 24, rate: 24),
@@ -88,7 +88,7 @@ struct FixtureGenerator {
             name: "Basic Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [testMediaRef(id: mediaID, displayName: "TestMedia.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24),
                 testClipDoc(mediaID: mediaID, timelineStart: CMTime(value: 48, timescale: 24),
                             durationFrames: 24, rate: 24),
@@ -110,7 +110,7 @@ struct FixtureGenerator {
             name: "Fractional Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
             media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
             ])],
             audioTracks: [])
@@ -128,7 +128,7 @@ struct FixtureGenerator {
             name: "Fractional Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 29.97,
             media: [testMediaRef(id: mediaID, displayName: "Clip2997.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 60, rate: 30),
             ])],
             audioTracks: [])
@@ -152,12 +152,12 @@ struct FixtureGenerator {
                 testMediaRef(id: mediaA, displayName: "ClipA.mov"),
                 testMediaRef(id: mediaB, displayName: "ClipB.mov"),
             ],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaA, timelineStart: .zero, durationFrames: 48, rate: 24),
                 testClipDoc(mediaID: mediaB,
                             timelineStart: CMTime(value: 48, timescale: 24),
                             durationFrames: 48, rate: 24,
-                            transition: TransitionDoc(type: "crossDissolve",
+                            transition: TransitionDoc(type: .crossDissolve,
                                                       duration: CMTimeCode(CMTime(value: 12, timescale: 24)))),
             ])],
             audioTracks: [])
@@ -178,7 +178,7 @@ struct FixtureGenerator {
             name: "Missing Media Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: missingID, timelineStart: .zero, durationFrames: 24, rate: 24),
             ])],
             audioTracks: [])
@@ -199,7 +199,7 @@ struct FixtureGenerator {
             name: "Markers Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [testMediaRef(id: mediaID, displayName: "MarkerClip.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 96, rate: 24),
             ])],
             audioTracks: [],
@@ -238,7 +238,7 @@ struct FixtureGenerator {
             name: "Speed Ramp Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [testMediaRef(id: mediaID, displayName: "SpeedClip.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
                             speedCurve: speedCurve),
             ])],
@@ -260,7 +260,7 @@ struct FixtureGenerator {
             name: "Metadata Fixture",
             renderWidth: 1920, renderHeight: 1080, frameRate: 24,
             media: [testMediaRef(id: mediaID, displayName: "EffectClip.mov")],
-            videoTracks: [TrackDoc(name: "V1", kind: "video", isMuted: false, clips: [
+            videoTracks: [TrackDoc(name: "V1", kind: .video, isMuted: false, clips: [
                 testClipDoc(mediaID: mediaID, timelineStart: .zero, durationFrames: 48, rate: 24,
                             effects: [
                                 .colourGrade(ColourGrade(exposure: 0.5, contrast: 1.2, saturation: 0.9,
