@@ -2,7 +2,8 @@
 
 ## Platform & toolchain
 
-- **App target**: macOS 26 (`MACOSX_DEPLOYMENT_TARGET = 26.0`).
+- **App target**: macOS 27 (`MACOSX_DEPLOYMENT_TARGET = 27.0`), Apple silicon only. Do not add
+  `#available` checks or Intel branches for older systems.
   `SUPPORTED_PLATFORMS = macosx` — the product is Mac-only, so AppKit interop
   is fair game in the app layer.
 - **Portable target**: `LocalCutDomain` uses Foundation only and must compile

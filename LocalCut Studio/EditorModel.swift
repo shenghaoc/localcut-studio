@@ -1539,17 +1539,12 @@ final class EditorModel {
             if currentTime >= totalDuration - 0.05 {
                 player.seek(to: .zero)
                 if project.voiceCleanup.requiresOfflineProcessing {
-                    audioBus.seekLivePreview(to: .zero) { [weak self] message in
-                        self?.statusMessage = Self.failureStatusMessage(
-                            summary: "Live voice cleanup unavailable",
-                            detail: message,
-                            recoverySuggestion: "Export to apply voice cleanup offline.")
-                    }
+                    audioBus.seekLivePreview(to: .zero) { [weak self] in self?.reportLiveCleanupFailure($0) }
                 }
             }
             player.play()
             if project.voiceCleanup.requiresOfflineProcessing {
-                audioBus.resumeLivePreview()
+                audioBus.resumeLivePreview(onFailure: reportLiveCleanupFailure)
             }
             isPlaying = true
         }
@@ -1569,16 +1564,20 @@ final class EditorModel {
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance)
         if project.voiceCleanup.requiresOfflineProcessing {
-            audioBus.seekLivePreview(to: time) { [weak self] message in
-                self?.statusMessage = Self.failureStatusMessage(
-                    summary: "Live voice cleanup unavailable",
-                    detail: message,
-                    recoverySuggestion: "Export to apply voice cleanup offline.")
-            }
+            audioBus.seekLivePreview(to: time) { [weak self] in self?.reportLiveCleanupFailure($0) }
             if isPlaying {
-                audioBus.resumeLivePreview()
+                audioBus.resumeLivePreview(onFailure: reportLiveCleanupFailure)
             }
         }
+    }
+
+    /// The player is muted while the cleaned audio plays, so a failure is heard as
+    /// silence and has to be shown.
+    func reportLiveCleanupFailure(_ message: String) {
+        statusMessage = Self.failureStatusMessage(
+            summary: "Live voice cleanup unavailable",
+            detail: message,
+            recoverySuggestion: "Export to apply voice cleanup offline.")
     }
 
     // MARK: - Audio metering

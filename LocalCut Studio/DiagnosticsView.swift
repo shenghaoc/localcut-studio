@@ -25,7 +25,7 @@ struct DiagnosticsView: View {
             Divider()
             row("CPU", value: percent(agent.cpuUtilisation))
             row("GPU (est.)", value: percent(agent.gpuUtilisation))
-                .help("Estimated from the compositor's share of frame budget — macOS 26 has no public counter API without entitlements.")
+                .help("Estimated from the compositor's share of frame budget — macOS has no public counter API without entitlements.")
             row("Decoders", value: "\(agent.decoderCount)")
             row("Encoders", value: "\(agent.encoderLeaseCount) / \(agent.encoderBudgetMax)")
                 .help(agent.encoderLedger.isEmpty ? "No active encoder leases." : agent.encoderLedger.joined(separator: ", "))

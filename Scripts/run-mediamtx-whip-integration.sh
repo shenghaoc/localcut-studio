@@ -52,10 +52,6 @@ detect_release_asset() {
             MEDIAMTX_ASSET="mediamtx_v${MEDIAMTX_VERSION}_darwin_arm64.tar.gz"
             MEDIAMTX_SHA256="c225e46ab65295f95ee9fcda75703129c07add8852483abda09299a78524391f"
             ;;
-        Darwin:x86_64)
-            MEDIAMTX_ASSET="mediamtx_v${MEDIAMTX_VERSION}_darwin_amd64.tar.gz"
-            MEDIAMTX_SHA256="b8851bf53d1e0d6d078240d54e78517a3a239b40040b22cddddf5a0ef2712c17"
-            ;;
         *)
             echo "ERROR: No direct MediaMTX fallback is configured for ${os_name}/${arch_name}."
             echo "Install Docker or Podman, or add the platform asset/checksum to this script."

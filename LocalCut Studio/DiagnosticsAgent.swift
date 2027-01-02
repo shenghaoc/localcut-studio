@@ -18,7 +18,7 @@ final class DiagnosticsAgent {
     private(set) var cpuUtilisation: Double = 0
     /// Best-effort estimate: `mean(renderTime) / frameDuration`, clamped 0…1,
     /// **and zeroed whenever no new frames arrived during the last tick**.
-    /// Labelled "GPU (est.)" in the panel — macOS 26 has no entitlement-free
+    /// Labelled "GPU (est.)" in the panel — macOS has no entitlement-free
     /// counter API, so this proxies the compositor's share of frame budget
     /// (Core Image runs on Metal under the hood).
     private(set) var gpuUtilisation: Double = 0

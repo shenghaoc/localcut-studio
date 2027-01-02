@@ -60,12 +60,10 @@ struct Capabilities: Sendable, Hashable {
 
 #### Probing inputs
 
-- **Chip family.** `sysctlbyname("hw.optional.arm64")` (returns `1` on Apple
-  Silicon) distinguishes Intel from Apple Silicon. To pick a generation we read
-  `hw.optional.arm64` + a board-string read (`hw.model` / `machdep.cpu.brand_string`)
-  and map known prefixes (`Mac14`, `Mac15`, …) to generations. Unknown Apple
-  Silicon falls through to `appleSilicon(generation: 0)` and the resolver treats
-  it as baseline rather than guessing high.
+- **Chip generation.** macOS 27 runs on Apple silicon only, so there is no
+  chip-family split. We map the `hw.model` board string (`Mac14`, `Mac15`, …) to
+  an M-series generation. An unknown board gives 0 and the resolver treats it as
+  baseline rather than guessing high.
 - **Unified memory.** `sysctlbyname("hw.memsize")` returns the byte count;
   on Apple Silicon all of it is unified GPU-addressable.
 - **Encoder count.** `VTCopyVideoEncoderList(nil, ...)` followed by a
@@ -76,21 +74,15 @@ struct Capabilities: Sendable, Hashable {
   (codec, encoder) implementation, not per concurrent encoder instance.
   A Mac with one H.264 + HEVC engine reports two hardware rows even
   though the silicon is one block. For the v1 multi-stream gate
-  (Phase 41 / 45) this proxy is acceptable: Intel Macs return 0,
-  baseline Apple Silicon returns 2–3, and Pro/Max/Ultra return more —
+  (Phase 41 / 45) this proxy is acceptable: baseline Apple Silicon returns 2–3, and Pro/Max/Ultra return more —
   enough signal to distinguish a single-stream host from a multi-stream
   one. A future revision can read `kVTVideoEncoderList_InstanceLimit`
   per encoder for finer-grained capacity gating; the API stays unchanged
   because the gate consumers (`.simultaneousCaptureStreams(count:)`)
   speak in stream count, not encoder rows.
-- **OS version.** `ProcessInfo.processInfo.operatingSystemVersion` — needed by
-  `Capabilities.tier(for:)` so APIs that ship in a specific macOS revision
-  (`VTFrameProcessor` on macOS 15.4+, etc.) cannot be reached by a higher chip
-  tier alone.
 
 The snapshot is taken once at editor launch (eager `let current = …` evaluation)
-and never re-probed. Hot-plugging an eGPU isn't supported on Apple Silicon;
-on Intel we don't track display changes — both are out of scope.
+and never re-probed.
 
 ### Decision API
 
@@ -121,18 +113,16 @@ encoders").
 
 Example: `frameInterpolation` resolver
 
-1. Intel? → `.baseline`, reason `"VTFrameProcessor not available — Intel Mac"`.
-2. macOS < 15.4? → `.baseline`, reason `"VTFrameProcessor requires macOS 15.4+"`.
-3. Unknown Apple Silicon generation? → `.baseline`, reason `"Unknown Apple
+1. Unknown Apple Silicon generation? → `.baseline`, reason `"Unknown Apple
    Silicon generation — treating as baseline"` (errs low).
-4. M1 / M2 (any memory)? → `.accelerated` (export-only is the surface, see
+2. M1 / M2 (any memory)? → `.accelerated` (export-only is the surface, see
    Phase 37 R5.1), reason `"VTFrameProcessor available — Apple Silicon M1"`
    or similar. Phase 37 reserves `.pro` for **M3 Pro/Max/Ultra and newer**,
    so M1 / M2 hosts — even with abundant memory — stay one tier down.
-5. M3+ with < 24 GiB unified memory? → `.accelerated`, reason
+3. M3+ with < 24 GiB unified memory? → `.accelerated`, reason
    `"VTFrameProcessor available — Apple Silicon M3; only 16 GiB unified
    memory (pro tier needs ≥ 24 GiB to approximate Pro/Max/Ultra)"`.
-6. M3+ with ≥ 24 GiB unified memory? → `.pro`, reason `"VTFrameProcessor
+4. M3+ with ≥ 24 GiB unified memory? → `.pro`, reason `"VTFrameProcessor
    available — Apple Silicon M3 Pro/Max/Ultra-class (≥ 24 GiB unified
    memory)"`. The 24 GiB threshold approximates the Pro/Max/Ultra binned-die
    split, since sysctl doesn't expose it directly: M3 base ships at 8 / 16 /
@@ -171,13 +161,11 @@ mixing in a locale-keyed probe would muddle the contract. Phase 29
 (`phase-29-auto-captions`) re-runs the speech gate per session and per locale
 change in its own design — this spec does not.
 
-## Why this isn't the place for VTFrameProcessor OS gating alone
+## No OS gate
 
-Phase 37 needs **both** chip-tier and OS gating. The OS check
-(`if #available(macOS 15.4, *)`) is cheap and lives at the call site; the
-chip-tier check (M2 / M3 / memory) lives here. The resolver folds both into a
-single `CapabilityVerdict` for the inspector and the Diagnostics panel — the
-phase doesn't have to combine them itself.
+The deployment target guarantees every OS API the app uses, so the resolver
+gates on hardware only. Per-configuration limits of `VTFrameProcessor` (frame
+size, `isSupported`) belong to Phase 37's call site.
 
 ## Performance considerations
 

@@ -483,8 +483,8 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     private static func processAudioCleanup(_ sampleBuffer: CMSampleBuffer,
                                             settings: VoiceCleanupSettings,
                                             state: inout VoiceCleanupProcessorState) -> CMSampleBuffer? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
-        let format = AVAudioFormat(cmAudioFormatDescription: formatDescription)
+        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let format = AVAudioFormat(formatDescription: formatDescription) else { return nil }
         let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
         guard frameCount > 0 else { return nil }
 
@@ -613,10 +613,10 @@ public nonisolated final class AVCaptureSampleSession: NSObject, CaptureRunningS
     }
 
     nonisolated static func audioPeakLevel(from sampleBuffer: CMSampleBuffer) -> Float? {
-        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer) else {
+        guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let format = AVAudioFormat(formatDescription: formatDescription) else {
             return nil
         }
-        let format = AVAudioFormat(cmAudioFormatDescription: formatDescription)
         let frameCount = AVAudioFrameCount(CMSampleBufferGetNumSamples(sampleBuffer))
         guard frameCount > 0,
               let pcmBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {

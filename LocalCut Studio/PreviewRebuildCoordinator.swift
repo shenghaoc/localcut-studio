@@ -92,18 +92,10 @@ final class PreviewRebuildCoordinator {
                         built.composition,
                         audioMix: built.audioMix,
                         startTime: CMTime(seconds: min(resumeAt, built.duration), preferredTimescale: 600),
-                        onFailure: { [weak model] message in
-                            model?.statusMessage = EditorModel.failureStatusMessage(
-                                summary: "Live voice cleanup unavailable",
-                                detail: message,
-                                recoverySuggestion: "Export to apply voice cleanup offline.")
-                        })
+                        onFailure: { [weak model] in model?.reportLiveCleanupFailure($0) })
                     cleanupPreviewRunning = true
                 } catch {
-                    model.statusMessage = EditorModel.failureStatusMessage(
-                        summary: "Live voice cleanup unavailable",
-                        detail: error.localizedDescription,
-                        recoverySuggestion: "Export to apply voice cleanup offline.")
+                    model.reportLiveCleanupFailure(error.localizedDescription)
                     model.audioBus.stopLivePreviewAudio()
                 }
             } else if needsLoudnessGain {
@@ -143,7 +135,7 @@ final class PreviewRebuildCoordinator {
             if model.isPlaying {
                 model.player.play()
                 if cleanupPreviewRunning {
-                    model.audioBus.resumeLivePreview()
+                    model.audioBus.resumeLivePreview(onFailure: model.reportLiveCleanupFailure)
                 }
             }
         } catch is CancellationError {

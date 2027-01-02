@@ -1,6 +1,6 @@
 # Design: Phase 31 — Portrait Video Matting
 
-> Status: **Proposed**. Target tag: **v0.2.2**. Blocked on macOS 27 leaving beta.
+> Status: **Proposed**. Target tag: **v0.2.2**.
 
 ## Goal
 
@@ -33,12 +33,12 @@ Person matting as a per-clip effect, zero-copy through the existing AVFoundation
 ## Trade-offs
 
 - Apple-provided model only — no BYO MODNet / RVM custom model. We accept Vision's edge quality as the v1 baseline. The browser-editor needed MODNet because the web has no native segmentation API; we don't.
-- Vision's segmentation API quality varies across macOS versions; we hold this phase for macOS 27 so the ML tier shares one OS baseline.
+- Vision's segmentation quality can change across macOS updates; fixtures assert bounds, not exact mattes.
 
 ## Risks
 
 - Vision segmentation quality drops on extreme yaw / partial occlusion; deliberate non-goal to match studio matting tools.
-- Apple-Silicon-only feasible at preview rate; Intel Macs see the feature as export-only or unavailable depending on probe.
+- Preview rate depends on the chip; hosts that cannot sustain it see the feature as export-only.
 
 ## Non-goals
 
