@@ -82,7 +82,8 @@ extension EditorModel {
     /// would otherwise flood the stack and stall preview.
     func updateCaptionLine(_ updated: CaptionLine, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }) else { return }
-        performCoalescedUndoable("Edit Caption", target: updated.id, rebuild: .debounced) {
+        let typing = track.lines.first { $0.id == updated.id }?.text != updated.text
+        performCoalescedUndoable("Edit Caption", target: updated.id, rebuild: .debounced, typing: typing) {
             track.updateLine(updated)
         }
     }
@@ -137,7 +138,7 @@ extension EditorModel {
     func renameCaptionTrack(_ name: String, in trackID: CaptionTrack.ID) {
         guard let track = project.captionTracks.first(where: { $0.id == trackID }),
               track.name != name else { return }
-        performCoalescedUndoable("Rename Caption Track", target: trackID, rebuild: .skip) {
+        performCoalescedUndoable("Rename Caption Track", target: trackID, rebuild: .skip, typing: true) {
             track.name = name
         }
     }

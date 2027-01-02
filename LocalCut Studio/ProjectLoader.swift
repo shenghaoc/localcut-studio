@@ -95,7 +95,6 @@ enum ProjectLoader {
         project.callouts = document.callouts
         project.paddedBackground = PaddedBackgroundBundleResolver.resolve(
             document.paddedBackground, bundleURL: bundleURL)
-        project.screencastEventLogs = document.screencastEventLogs.filter(\.isSupportedSchema)
         project.keystrokeOverlayClips = document.keystrokeOverlayClips
         // Phase 45: scene doc is migrated on decode (in ProjectDocument.init(from:)).
         project.sceneDoc = document.sceneDoc

@@ -383,6 +383,9 @@ final class EditorModel {
     @ObservationIgnored var closeSaveInProgress = false
     /// Media references whose files couldn't be resolved on open; awaiting relink.
     var unresolvedMedia: [MediaRef] = []
+    /// Event logs the open project names but whose files could not be read.
+    /// Saved back unchanged so the reference outlives a temporary problem.
+    @ObservationIgnored var unresolvedEventLogs: [EventLogRef] = []
     /// SHA-256 of every bundled asset as of the last successful bundle read or
     /// write. Used by the next bundle save's fast path to skip re-copying media
     /// whose source hasn't changed since the previous save.
@@ -400,6 +403,12 @@ final class EditorModel {
     @ObservationIgnored var coalescedUndoBefore: ProjectState?
     @ObservationIgnored var coalescedUndoName: String?
     @ObservationIgnored var coalescedUndoTarget: AnyHashable?
+    /// Whether a text field has focus. Its typing stays one open undo step until
+    /// it loses focus, because the field undoes its own typing: a step committed
+    /// earlier would bring back text that the user has already undone there.
+    @ObservationIgnored var isEditingText = false {
+        didSet { if oldValue, !isEditingText { commitCoalescedUndo() } }
+    }
     /// nonisolated(unsafe) so deinit can cancel from any thread.
     @ObservationIgnored nonisolated(unsafe) var coalescedCommitTask: Task<Void, Never>?
     /// `isDirty` at the start of the current coalesced gesture, restored if the

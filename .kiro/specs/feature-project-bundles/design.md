@@ -21,6 +21,7 @@ The single-file `.lcstudio` format keeps working and is the migration source. Ex
 MyProject.lcbundle/                       (directory, declared as a UTType conforming to .package)
 ├── project.json                          ProjectDocument JSON; v3 schema with bundleFormat: "1"
 ├── fingerprints.json                     SHA-256 of every file under assets/, keyed by relative path
+├── events/<sha256>.json                  screencast event logs named by the document's eventLogs
 └── assets/                               copies (or APFS clones / hard links) of imported media
     ├── 6E8D…F2.mov                       file name = MediaRef.id (UUID).extension
     ├── 6E8D…F2.mov.json                  (optional, future) per-asset metadata sidecar

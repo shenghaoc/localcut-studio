@@ -7,6 +7,54 @@ import LocalCutPlatform
 
 @MainActor
 final class DocumentController {
+    /// Where flat projects keep their event logs. Replaceable for tests.
+    var flatEventLogStore = EventLogStore.application
+
+    /// Runs after a save has captured the project and before it writes the file.
+    /// Tests use it to hold a save open.
+    var didCaptureSave: (@MainActor () async -> Void)?
+
+    /// The most recently requested project write, while it is unfinished.
+    private var pendingWrite: Task<Void, Never>?
+    private(set) var writeCount = 0
+
+    var hasPendingWrite: Bool { pendingWrite != nil }
+
+    /// Runs project writes one at a time, in the order they were requested, so
+    /// an older snapshot can never land on top of a newer one.
+    func enqueueWrite(_ write: @escaping @MainActor () async -> Void) async {
+        let previous = pendingWrite
+        writeCount += 1
+        let task = Task {
+            await previous?.value
+            await write()
+        }
+        pendingWrite = task
+        await task.value
+        if pendingWrite == task { pendingWrite = nil }
+    }
+
+    func waitForPendingWrites() async {
+        while let task = pendingWrite {
+            await task.value
+            if pendingWrite == task { pendingWrite = nil }
+        }
+    }
+
+    /// Runs `read` while no save is running, and again if one was requested
+    /// meanwhile: it may have written the same file. Also leaves the project that
+    /// is being replaced with nothing left to save.
+    private func readBetweenWrites<Value: Sendable>(
+        _ read: @escaping @Sendable () -> Result<Value, any Error>
+    ) async throws -> Value {
+        while true {
+            await waitForPendingWrites()
+            let count = writeCount
+            let result = await Task.detached(priority: .userInitiated, operation: read).value
+            if writeCount == count { return try result.get() }
+        }
+    }
+
     func newDocument(model: EditorModel) {
         // `releaseSession` already clears media, tracks, overlays, selections,
         // beat/silence state, access tokens, and preview. Only re-apply the
@@ -66,6 +114,7 @@ final class DocumentController {
         model.silenceProposals = []
         model.resetAutoCaptions()
         model.unresolvedMedia = []
+        model.unresolvedEventLogs = []
         model.undoManager.removeAllActions()
         model.coalescedCommitTask?.cancel()
         model.cancelPreviewRebuilds()
@@ -109,9 +158,7 @@ final class DocumentController {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        let descriptor = await Task.detached(priority: .userInitiated) {
-            ProjectLocationInspector.inspect(url)
-        }.value
+        let descriptor = try? await readBetweenWrites { .success(ProjectLocationInspector.inspect(url)) }
         guard let descriptor else {
             model.statusMessage = String(localized: "Open failed: not a LocalCut project (.lcstudio or .lcbundle).")
             return false
@@ -120,31 +167,39 @@ final class DocumentController {
             switch descriptor.storageKind {
             case .bundle:
                 let bundleURL = descriptor.url
-                let (raw, mismatches) = try await Task.detached {
-                    let data = try ProjectBundle.readData(url: bundleURL)
-                    let parsedFingerprints = data.fingerprintsJSON
-                        .flatMap { try? FingerprintIndex(data: $0) }
-                        ?? FingerprintIndex()
-                    let mismatched = ProjectBundle.mismatches(in: bundleURL,
-                                                              against: parsedFingerprints)
-                    return (data, mismatched)
-                }.value
-                let contents = try ProjectBundle.decode(raw)
+                let (contents, mismatches, eventLogs) = try await readBetweenWrites {
+                    Result {
+                        let contents = try ProjectBundle.read(url: bundleURL)
+                        return (contents,
+                                ProjectBundle.mismatches(in: bundleURL, against: contents.fingerprints),
+                                EventLogStore.bundle(bundleURL).read(contents.document.eventLogs))
+                    }
+                }
+                // A recording can have started while the files were read.
+                guard !model.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: contents.document, from: descriptor.url, bundleURL: descriptor.url,
                            storageKind: .bundle,
                            bundleAccessDidStart: initialAccess,
                            bundleFingerprints: contents.fingerprints,
                            externallyEditedAssets: mismatches,
+                           eventLogs: eventLogs,
                            model: model)
                 didTransferAccess = initialAccess
             case .singleFile:
                 let fileURL = descriptor.url
-                let data = try await Task.detached { try Data(contentsOf: fileURL) }.value
-                let document = try ProjectDocument(data: data)
+                let store = flatEventLogStore
+                let (document, eventLogs) = try await readBetweenWrites {
+                    Result {
+                        let document = try ProjectDocument(data: Data(contentsOf: fileURL))
+                        return (document, store.read(document.eventLogs))
+                    }
+                }
+                guard !model.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: document, from: fileURL, bundleURL: nil,
                            storageKind: .singleFile,
                            bundleFingerprints: FingerprintIndex(),
                            externallyEditedAssets: [],
+                           eventLogs: eventLogs,
                            model: model)
             }
             return true
@@ -166,7 +221,10 @@ final class DocumentController {
               bundleAccessDidStart: Bool = false,
               bundleFingerprints: FingerprintIndex = FingerprintIndex(),
               externallyEditedAssets: [String] = [],
+              eventLogs: EventLogContents? = nil,
               model: EditorModel) async {
+        // Without the logs themselves, keep the references for the next save.
+        let eventLogs = eventLogs ?? EventLogContents(unresolved: document.eventLogs)
         releaseSession(model: model)
 
         model.lastBundleFingerprints = bundleFingerprints
@@ -199,6 +257,8 @@ final class DocumentController {
         let unresolved = outcome.unresolvedMedia
         let refreshedBookmark = outcome.refreshedBookmarks
         if let url { model.project.name = url.deletingPathExtension().lastPathComponent }
+        model.project.screencastEventLogs = eventLogs.logs
+        model.unresolvedEventLogs = eventLogs.unresolved
         if let log = model.project.screencastEventLogs.last {
             model.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log,
@@ -233,6 +293,9 @@ final class DocumentController {
         if isNewerSchema { notes.append("saved in a newer format — saving downconverts to this version") }
         if refreshedBookmark { notes.append("media moved — save to update its location") }
         if !unresolved.isEmpty { notes.append("\(unresolved.count) media file(s) need relinking") }
+        if !eventLogs.unresolved.isEmpty {
+            notes.append("\(eventLogs.unresolved.count) recording event log(s) could not be read")
+        }
         if !externallyEditedAssets.isEmpty {
             notes.append("\(externallyEditedAssets.count) bundled asset(s) changed externally — re-import or accept on next save")
         }

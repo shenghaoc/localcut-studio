@@ -54,7 +54,7 @@ extension EditorModel {
 
     func setCoverTitle(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        performCoalescedUndoable("Set Cover Title", target: "cover-title", rebuild: .skip) {
+        performCoalescedUndoable("Set Cover Title", target: "cover-title", rebuild: .skip, typing: true) {
             var cover = currentCoverFrame()
             cover.title = trimmed.isEmpty ? nil : CoverTitleDoc(text: trimmed)
             project.coverFrame = cover

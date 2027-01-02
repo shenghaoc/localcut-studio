@@ -157,6 +157,13 @@ piece (fadeIn) and the **last** piece (fadeOut) only; envelope ramps emit on
 each piece their clip-relative range intersects, with endpoints linearly
 interpolated for the sub-range.
 
+**Cutting a clip.** Split, beat cuts, and silence removal share
+`Clip.slice(from:to:)` in `LocalCutCore`, which gives each piece its own part of
+the envelope, re-based to the piece. A fade stays a fade on the piece that
+contains all of it; a fade cut in half becomes a ramp. After a ramp the mix holds
+its last level, so a piece that starts inside such a hold begins with a constant
+ramp.
+
 **Transition precedence at the cut.** Where a transition crossfade ramp
 already occupies the head / tail of a piece, envelope writes inside that
 window would overwrite the crossfade (last write wins in

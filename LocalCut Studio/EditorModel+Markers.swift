@@ -54,7 +54,7 @@ extension EditorModel {
                                name: String? = nil,
                                colour: RGBAColour? = nil) {
         guard let index = project.markers.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Edit Marker", target: id, rebuild: .skip) {
+        performCoalescedUndoable("Edit Marker", target: id, rebuild: .skip, typing: name != nil) {
             if let name { project.markers[index].name = name }
             if let colour { project.markers[index].colour = colour }
         }
