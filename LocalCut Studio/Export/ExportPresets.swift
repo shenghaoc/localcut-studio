@@ -7,9 +7,8 @@ import AudioToolbox
 
 // MARK: - Aspect / bitrate / audio descriptors
 
-/// Aspect-ratio identifier for an export preset. The render queue uses this to
-/// choose an `AVAssetExportSession` preset name where possible, and to keep
-/// 9:16 / 1:1 / 4:5 jobs visibly distinct in the inspector list.
+/// Aspect-ratio identifier for an export preset, shown in the inspector list.
+/// `targetSize` decides the size of the file.
 nonisolated enum ExportAspect: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
     case widescreen     // 16:9
     case vertical       // 9:16
@@ -30,10 +29,9 @@ nonisolated enum ExportAspect: String, Codable, Hashable, Sendable, CaseIterable
     }
 }
 
-/// Coarse bitrate bracket. The queue's `AVAssetWriter` fallback turns this into
-/// a concrete bits-per-second target via `bitsPerSecond(for:)`; the
-/// `AVAssetExportSession` path leans on Apple's tuned defaults for the chosen
-/// preset name instead.
+/// Coarse bitrate bracket. `MovieWriter` turns this into bits per second for
+/// H.264 and HEVC. An `AVAssetExportSession` uses the rate of its own preset, and
+/// ProRes has a fixed quality, so the bracket has no effect there.
 nonisolated enum ExportBitrateBracket: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
     case low, standard, high, max
 
@@ -48,12 +46,8 @@ nonisolated enum ExportBitrateBracket: String, Codable, Hashable, Sendable, Case
         }
     }
 
-    /// Rough per-pixel rate used by the writer fallback. The bracket
-    /// multiplies a baseline of ~0.1 bits per pixel per second. Frame rate is
-    /// part of the budget — a 60 fps render at the same bracket as a 30 fps
-    /// render gets twice the bitrate (Claude review). Uses `Swift.max` to
-    /// disambiguate against the `.max` enum case while inside this enum's
-    /// scope.
+    /// The rate for `MovieWriter`: bits per pixel of each frame, so 60 fps gets
+    /// twice the rate of 30 fps. `Swift.max` is not this enum's `.max` case.
     func bitsPerSecond(for renderSize: CGSize, frameRate: Double) -> Int {
         let area = Swift.max(1.0, Double(renderSize.width) * Double(renderSize.height))
         let pixelsPerSecond = area * Swift.max(1, frameRate)
@@ -226,9 +220,6 @@ extension ExportPreset {
            !Self.isHEVCEncodingAvailable {
             return "HEVC encoding is not available on this Mac."
         }
-        // ProRes 4444 requires hardware support that may not be available
-        // on all Macs. The writer fallback path will attempt the encode,
-        // but warn the user if the codec is unlikely to work.
         return nil
     }
 }
@@ -398,13 +389,9 @@ extension ExportPreset {
         }
     }
 
-    /// Maps the recipe onto an `AVAssetExportSession` preset name when one
-    /// exists. The render queue falls back to the `AVAssetWriter` path when
-    /// this returns `nil`.
-    ///
-    /// The matrix is intentionally conservative — Apple's preset constants are
-    /// the only combinations guaranteed to encode without further tuning, so
-    /// we only return one when the (codec, size, bracket) tuple maps cleanly.
+    /// The `AVAssetExportSession` preset for this codec and size, or nil if there
+    /// is none. `MovieExport` then uses `MovieWriter`, which it also does for
+    /// voice cleanup, embedded chapters and live audio levels.
     var assetExportSessionPresetName: String? {
         let h264 = AVVideoCodecType.h264.rawValue
         let hevc = AVVideoCodecType.hevc.rawValue
@@ -423,32 +410,20 @@ extension ExportPreset {
             if matches(width, height, 1920, 1080) { return AVAssetExportPresetHEVC1920x1080 }
             if matches(width, height, 3840, 2160) { return AVAssetExportPresetHEVC3840x2160 }
         case proRes422:
-            // ProRes session presets enforce Apple's fixed output dimensions.
-            // Custom presets with non-standard sizes will be silently resized
-            // by the session. The writer fallback path honours any render size.
+            // The ProRes presets have no size of their own: the file gets the size
+            // of the video composition.
             return AVAssetExportPresetAppleProRes422LPCM
         case proRes4444:
-            // Same limitation as ProRes 422 above.
             return AVAssetExportPresetAppleProRes4444LPCM
-        // Other ProRes flavours (HQ, LT, Proxy) intentionally fall through to
-        // the AVAssetWriter path: AVFoundation's session presets don't expose
-        // a HQ/LT/Proxy variant, and mapping them to the plain 422 preset
-        // would silently downgrade the encoded file while the inspector still
-        // advertises the higher-quality codec.
+        // There is no session preset for ProRes 422 HQ, LT or Proxy.
         default:
             return nil
         }
         return nil
     }
 
-    /// Only matches the canonical landscape orientation. Vertical / square /
-    /// other-aspect renders return `nil` from `assetExportSessionPresetName`
-    /// and fall through to the `AVAssetWriter` path, which honours any
-    /// render size; the orientation-flip branch (`aw == bh && ah == bw`)
-    /// would otherwise route a 1080×1920 Instagram preset through
-    /// `AVAssetExportPreset1920x1080`, whose vertical output depends on
-    /// undocumented session behaviour that varies across macOS versions
-    /// (Claude review).
+    /// Landscape only. The H.264 and HEVC presets have a fixed size, so a
+    /// session would scale a vertical picture down to fit inside it.
     private func matches(_ aw: Int, _ ah: Int, _ bw: Int, _ bh: Int) -> Bool {
         aw == bw && ah == bh
     }

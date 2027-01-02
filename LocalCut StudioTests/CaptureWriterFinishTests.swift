@@ -52,6 +52,26 @@ struct CaptureWriterFinishTests {
         #expect(abs(result.ended.duration.seconds - 0.5) < 0.05)
     }
 
+    @Test("A source starts on the timeline when its first sample arrives",
+          arguments: [CaptureTestMedia.videoSource(kind: .webcam), CaptureTestMedia.audioSource()])
+    func timelineOffset(source: CaptureSourceDescriptor) async throws {
+        // A camera or microphone can start later than the session, or send a
+        // sample from just before it.
+        for (sessionStart, expected) in [(998.75, 1.25), (1_000, 0), (1_000.5, 0)] {
+            let directory = try CaptureTestMedia.temporaryDirectory("WriterOffset")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let manifest = try CaptureManifestFileWriter(url: directory.appendingPathComponent("manifest.ndjson"))
+            defer { manifest.close() }
+            let recording = try CaptureTestMedia.makeWriter(
+                source: source, directory: directory, manifest: manifest,
+                sessionStartHostTimeUs: Int64(sessionStart * 1_000_000))
+            try await CaptureTestMedia.appendOneSecond(to: recording, from: Self.start, isVideo: source.kind.isVideo)
+            let ended = try await recording.writer.finish(at: Self.start + CMTime(value: 1, timescale: 1))
+            #expect(ended.timelineStart.seconds == expected)
+            #expect(try #require(recording.chunks.first).presentationTimeStamp.seconds == expected)
+        }
+    }
+
     @Test("A stop on an unrelated clock falls back to the last sample")
     func unrelatedStopTimeIsIgnored() async throws {
         let result = try await record(

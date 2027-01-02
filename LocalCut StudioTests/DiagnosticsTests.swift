@@ -157,10 +157,6 @@ struct DiagnosticsTests {
             chunkCount: 2,
             bufferedDurationSeconds: 1.5,
             maxDurationSeconds: 30,
-            residentMemoryBytes: 1_024,
-            maxMemoryBytes: 256 * 1024 * 1024,
-            spilledChunkCount: 0,
-            spillBytes: 0,
             sourceCount: 1))
 
         #expect(agent.liveMonitorLatencyMs == 21.3)

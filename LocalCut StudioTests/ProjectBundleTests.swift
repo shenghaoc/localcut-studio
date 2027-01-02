@@ -581,6 +581,27 @@ struct ProjectBundleTests {
         #expect(decoded == index)
     }
 
+    @Test("Changed and missing assets are reported, unchanged ones are not")
+    func mismatchesNameChangedAndMissingAssets() async throws {
+        try await withTemporaryDirectory { tmp in
+            var index = FingerprintIndex(entries: ["assets/missing.mov": String(repeating: "0", count: 64)])
+            try FileManager.default.createDirectory(
+                at: tmp.appendingPathComponent("assets"), withIntermediateDirectories: true)
+            for name in ["same", "changed", "removed"] {
+                let relative = "assets/\(name).mov"
+                let url = tmp.appendingPathComponent(relative)
+                try Data(name.utf8).write(to: url)
+                index.entries[relative] = try Fingerprint.sha256(of: url)
+            }
+            try Data("edited".utf8).write(to: tmp.appendingPathComponent("assets/changed.mov"))
+            try FileManager.default.removeItem(at: tmp.appendingPathComponent("assets/removed.mov"))
+
+            #expect(Set(ProjectBundle.mismatches(in: tmp, against: index))
+                == ["assets/changed.mov", "assets/missing.mov", "assets/removed.mov"])
+            #expect(ProjectBundle.mismatches(in: tmp, against: FingerprintIndex()).isEmpty)
+        }
+    }
+
     @Test("ProjectBundle.write skips the copy when the source still matches the stored fingerprint")
     func bundleFastPathSkipsRecopy() async throws {
         try await withTemporaryDirectory { tmp in

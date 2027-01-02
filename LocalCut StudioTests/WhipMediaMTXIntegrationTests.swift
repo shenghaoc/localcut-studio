@@ -109,7 +109,6 @@ struct WhipMediaMTXIntegrationTests {
             try await session.start(
                 endpointURL: URL(string: Self.endpointURL)!,
                 config: PublishConfig(
-                    videoCodec: "VP8",
                     videoBitrate: 500_000,
                     keyframeInterval: 2.0,
                     audioStereo: true,
@@ -150,7 +149,6 @@ struct WhipMediaMTXIntegrationTests {
             try await session.start(
                 endpointURL: URL(string: Self.endpointURL)!,
                 config: PublishConfig(
-                    videoCodec: "VP8",
                     videoBitrate: 500_000,
                     keyframeInterval: 2.0,
                     audioStereo: true,

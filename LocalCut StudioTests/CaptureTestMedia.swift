@@ -57,7 +57,8 @@ enum CaptureTestMedia {
 
     static func makeWriter(source: CaptureSourceDescriptor,
                            directory: URL,
-                           manifest: CaptureManifestFileWriter) throws -> CaptureTestWriter {
+                           manifest: CaptureManifestFileWriter,
+                           sessionStartHostTimeUs: Int64 = 0) throws -> CaptureTestWriter {
         let isVideo = source.kind.isVideo
         let emitted = EmittedChunks()
         let writer = try ContinuousCaptureWriter(
@@ -77,7 +78,7 @@ enum CaptureTestMedia {
                     AVEncoderBitRateKey: 96_000,
                 ],
             fragmentInterval: CMTime(value: 2, timescale: 1),
-            sessionStartHostTimeUs: 0,
+            sessionStartHostTimeUs: sessionStartHostTimeUs,
             manifest: manifest,
             onEncodedChunk: { chunk in emitted.chunks.withLock { $0.append(chunk) } })
         return CaptureTestWriter(writer: writer, emitted: emitted)

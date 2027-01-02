@@ -33,20 +33,17 @@ public struct PublishStats: Sendable, Equatable {
 // MARK: - Publish config
 
 public struct PublishConfig: Sendable {
-    public var videoCodec: String
     public var videoBitrate: UInt
     public var keyframeInterval: Double
     public var audioStereo: Bool
     public var audioBitrate: UInt
 
     public init(
-        videoCodec: String = "H264",
         videoBitrate: UInt = 2_500_000,
         keyframeInterval: Double = 2.0,
         audioStereo: Bool = true,
         audioBitrate: UInt = 128_000
     ) {
-        self.videoCodec = videoCodec
         self.videoBitrate = videoBitrate
         self.keyframeInterval = keyframeInterval
         self.audioStereo = audioStereo
@@ -371,10 +368,13 @@ public actor WhipSession {
         let factory = RTCPeerConnectionFactory(
             audioDeviceModuleType: .audioEngine,
             bypassVoiceProcessing: true,
-            encoderFactory: nil,
+            encoderFactory: PublishEncoderFactory(keyframeInterval: config.keyframeInterval),
             decoderFactory: nil,
             audioProcessingModule: nil
         )
+        // The program mix is the only input, so WebRTC must not open the
+        // microphone or an output device.
+        _ = factory.audioDeviceModule.setManualRenderingMode(true)
         if let delegate = await audioBridge?.makeAudioDeviceModuleDelegate() {
             factory.audioDeviceModule.observer = delegate
             audioDeviceModuleDelegate = delegate
@@ -415,24 +415,19 @@ public actor WhipSession {
             trackId: "localcut-master-audio")
         audioTransceiver = pc.addTransceiver(with: audioTrack, init: sendOnly)
 
-        // Apply codec preferences from the publish config.
-        if config.videoCodec == "H264" {
-            let codecs = factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
-            if !codecs.isEmpty {
-                let h264 = codecs.filter { $0.name == "H264" }
-                if !h264.isEmpty, let videoTransceiver {
-                    videoTransceiver.codecPreferences = h264
-                }
-            }
-        }
+        limitBitrate(of: videoTransceiver, to: config.videoBitrate)
+        limitBitrate(of: audioTransceiver, to: config.audioBitrate)
+        // WebRTC starts at 300 kbit/s, which makes a 1080p picture small. The
+        // estimate goes down from here when the connection is slower.
+        pc.setBweMinBitrateBps(nil, currentBitrateBps: NSNumber(value: config.videoBitrate + config.audioBitrate),
+                               maxBitrateBps: nil)
+    }
 
-        // Apply bitrate limits to the video sender.
-        let params = videoTransceiver?.sender.parameters ?? RTCRtpParameters()
-        if let encoding = params.encodings.first {
-            encoding.maxBitrateBps = NSNumber(value: config.videoBitrate)
-            params.encodings = [encoding]
-        }
-        videoTransceiver?.sender.parameters = params
+    private func limitBitrate(of transceiver: RTCRtpTransceiver?, to bitrate: UInt) {
+        guard let sender = transceiver?.sender else { return }
+        let parameters = sender.parameters
+        parameters.encodings.first?.maxBitrateBps = NSNumber(value: bitrate)
+        sender.parameters = parameters
     }
 
     private func applyIceServers(_ servers: [ICEServerInfo]) throws {

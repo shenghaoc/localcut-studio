@@ -11,7 +11,6 @@ struct EncodedChunkTests {
         let chunk = EncodedChunk(
             presentationTimeStamp: pts,
             duration: CMTime(seconds: 1.0, preferredTimescale: 600),
-            byteSize: 512,
             isKeyframe: false,
             sourceID: UUID(),
             sourceFileURL: URL(filePath: "/tmp/test.mov"))

@@ -8,7 +8,6 @@ struct EncodedChunkRingTests {
 
     private func makeChunk(seconds: Double,
                            duration: Double = 1.0,
-                           size: Int = 1024,
                            isKeyframe: Bool = false,
                            mediaType: EncodedChunkMediaType = .video,
                            sourceFile: URL? = nil) -> EncodedChunk {
@@ -16,7 +15,6 @@ struct EncodedChunkRingTests {
             presentationTimeStamp: CMTime(seconds: seconds, preferredTimescale: 600),
             sourceTimeStamp: CMTime(seconds: seconds, preferredTimescale: 600),
             duration: CMTime(seconds: duration, preferredTimescale: 600),
-            byteSize: size,
             isKeyframe: isKeyframe,
             mediaType: mediaType,
             sourceID: UUID(),
@@ -28,8 +26,8 @@ struct EncodedChunkRingTests {
         let config = ReplayBufferConfig(maxDurationSeconds: 30)
         let ring = EncodedChunkRing(config: config)
 
-        await ring.append(makeChunk(seconds: 0, size: 512, isKeyframe: true))
-        await ring.append(makeChunk(seconds: 1, size: 512))
+        await ring.append(makeChunk(seconds: 0, isKeyframe: true))
+        await ring.append(makeChunk(seconds: 1))
 
         let diag = await ring.diagnostics()
         #expect(diag.chunkCount == 2)
@@ -125,40 +123,5 @@ struct EncodedChunkRingTests {
 
         #expect(selected.contains { $0.mediaType == .video })
         #expect(selected.contains { $0.mediaType == .audio })
-    }
-
-    @Test("Memory budget spills oldest keyframe-aligned resident segment")
-    func memoryBudgetSpillsOldestSegment() async throws {
-        let spillDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("encoded-ring-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: spillDirectory) }
-
-        let config = ReplayBufferConfig(maxDurationSeconds: 30, maxMemoryBytes: 1_500)
-        let ring = EncodedChunkRing(config: config, spillDirectory: spillDirectory)
-
-        await ring.append(makeChunk(seconds: 0, size: 1_000, isKeyframe: true))
-        await ring.append(makeChunk(seconds: 1, size: 1_000, isKeyframe: false))
-        await ring.append(makeChunk(seconds: 2, size: 1_000, isKeyframe: true))
-
-        let diag = await ring.diagnostics()
-        #expect(diag.residentMemoryBytes <= config.maxMemoryBytes)
-        #expect(diag.spilledChunkCount >= 2)
-        #expect(diag.spillBytes > 0)
-
-        let files = try FileManager.default.contentsOfDirectory(
-            at: spillDirectory,
-            includingPropertiesForKeys: nil)
-        #expect(!files.isEmpty)
-
-        await ring.clear()
-
-        let clearedDiag = await ring.diagnostics()
-        #expect(clearedDiag.chunkCount == 0)
-        #expect(clearedDiag.spillBytes == 0)
-
-        let remainingFiles = try FileManager.default.contentsOfDirectory(
-            at: spillDirectory,
-            includingPropertiesForKeys: nil)
-        #expect(remainingFiles.isEmpty)
     }
 }

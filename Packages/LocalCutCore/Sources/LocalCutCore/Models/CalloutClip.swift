@@ -28,9 +28,18 @@ public struct ArrowCalloutStyle: Hashable, Codable, Sendable {
     public var headAngle: Float
 
     public init(strokeWidth: Float = 3, headLength: Float = 20, headAngle: Float = 0.5) {
-        self.strokeWidth = max(1, strokeWidth)
-        self.headLength = max(5, headLength)
+        self.strokeWidth = strokeWidth.limited(to: 1...pixelLimit)
+        self.headLength = headLength.limited(to: 5...pixelLimit)
         self.headAngle = max(0.1, min(1.5, headAngle))
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            strokeWidth: container.decode(Float.self, forKey: .strokeWidth),
+            headLength: container.decode(Float.self, forKey: .headLength),
+            headAngle: container.decode(Float.self, forKey: .headAngle))
     }
 }
 
@@ -41,9 +50,18 @@ public struct BoxCalloutStyle: Hashable, Codable, Sendable {
     public var fillOpacity: Float
 
     public init(strokeWidth: Float = 3, cornerRadius: Float = 8, fillOpacity: Float = 0) {
-        self.strokeWidth = max(1, strokeWidth)
-        self.cornerRadius = max(0, cornerRadius)
+        self.strokeWidth = strokeWidth.limited(to: 1...pixelLimit)
+        self.cornerRadius = cornerRadius.limited(to: 0...pixelLimit)
         self.fillOpacity = max(0, min(1, fillOpacity))
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            strokeWidth: container.decode(Float.self, forKey: .strokeWidth),
+            cornerRadius: container.decode(Float.self, forKey: .cornerRadius),
+            fillOpacity: container.decode(Float.self, forKey: .fillOpacity))
     }
 }
 
@@ -53,8 +71,16 @@ public struct StepNumberCalloutStyle: Hashable, Codable, Sendable {
     public var diameter: Float
 
     public init(fontSize: Float = 24, diameter: Float = 48) {
-        self.fontSize = max(12, fontSize)
-        self.diameter = max(24, diameter)
+        self.fontSize = fontSize.limited(to: 12...pixelLimit)
+        self.diameter = diameter.limited(to: 24...pixelLimit)
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            fontSize: container.decode(Float.self, forKey: .fontSize),
+            diameter: container.decode(Float.self, forKey: .diameter))
     }
 }
 
@@ -72,6 +98,15 @@ public struct SpotlightCalloutStyle: Hashable, Codable, Sendable {
         self.dimOpacity = max(0, min(1, dimOpacity))
         self.feather = max(0, min(0.1, feather))
     }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            radius: container.decode(Float.self, forKey: .radius),
+            dimOpacity: container.decode(Float.self, forKey: .dimOpacity),
+            feather: container.decode(Float.self, forKey: .feather))
+    }
 }
 
 /// Style parameters for a blur-region callout.
@@ -82,7 +117,15 @@ public struct BlurRegionCalloutStyle: Hashable, Codable, Sendable {
 
     public init(blurRadius: Float = 20, cornerRadius: Float = 8) {
         self.blurRadius = max(1, min(100, blurRadius))
-        self.cornerRadius = max(0, cornerRadius)
+        self.cornerRadius = cornerRadius.limited(to: 0...pixelLimit)
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            blurRadius: container.decode(Float.self, forKey: .blurRadius),
+            cornerRadius: container.decode(Float.self, forKey: .cornerRadius))
     }
 }
 
@@ -141,7 +184,7 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.id = id
         self.kind = kind
         self.timeRange = timeRange
-        self.positionOffset = positionOffset
+        self.positionOffset = positionOffset.limited
         // The inspector caps at 4×; the model allows more.
         self.scale = max(0.1, min(10, scale))
         self.rotation = rotation
@@ -155,6 +198,28 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.stepNumberStyle = stepNumberStyle
         self.spotlightStyle = spotlightStyle
         self.blurRegionStyle = blurRegionStyle
+    }
+
+    /// Goes through the initializer, so a value from a file gets the same limits.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(UUID.self, forKey: .id),
+            kind: container.decode(CalloutKind.self, forKey: .kind),
+            timeRange: container.decode(CodedTimeRange.self, forKey: .timeRange).wrappedValue,
+            positionOffset: container.decode(CGSize.self, forKey: .positionOffset),
+            scale: container.decode(Float.self, forKey: .scale),
+            rotation: container.decode(Float.self, forKey: .rotation),
+            transformKeyframes: container.decode(Keyframed<Transform2D>.self, forKey: .transformKeyframes),
+            startPoint: container.decode(CGPoint.self, forKey: .startPoint),
+            endPoint: container.decode(CGPoint.self, forKey: .endPoint),
+            rect: container.decode(CGRect.self, forKey: .rect),
+            stepNumber: container.decode(Int.self, forKey: .stepNumber),
+            arrowStyle: container.decode(ArrowCalloutStyle.self, forKey: .arrowStyle),
+            boxStyle: container.decode(BoxCalloutStyle.self, forKey: .boxStyle),
+            stepNumberStyle: container.decode(StepNumberCalloutStyle.self, forKey: .stepNumberStyle),
+            spotlightStyle: container.decode(SpotlightCalloutStyle.self, forKey: .spotlightStyle),
+            blurRegionStyle: container.decode(BlurRegionCalloutStyle.self, forKey: .blurRegionStyle))
     }
 
     /// The static position, scale and rotation as a keyframe value.

@@ -405,7 +405,7 @@ public struct ClipDoc: Codable, Equatable, Sendable {
              sourceStart: sourceStart.cmTime,
              duration: duration.cmTime,
              timelineStart: timelineStart.cmTime,
-             opacity: opacity,
+             opacity: opacity.limited(to: 0...1),
              geometry: geometry,
              effects: effects,
              transition: transition?.makeTransition(),

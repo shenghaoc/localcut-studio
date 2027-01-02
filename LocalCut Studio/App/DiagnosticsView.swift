@@ -37,8 +37,6 @@ struct DiagnosticsView: View {
                     row("Chunks", value: "\(agent.replayBufferChunkCount)")
                     row("Duration", value: String(format: "%.1fs", agent.replayBufferDurationSeconds))
                     row("Sources", value: "\(agent.replayBufferSourceCount)")
-                    row("Resident", value: "\(byteString(agent.replayBufferResidentBytes)) / \(byteString(agent.replayBufferMaxMemoryBytes))")
-                    row("Spill", value: "\(byteString(agent.replayBufferSpillBytes)) (\(agent.replayBufferSpilledChunkCount))")
                 }
                 if agent.liveMonitorLatencyMs > 0 {
                     row("Monitor latency", value: String(format: "%.1f ms", agent.liveMonitorLatencyMs))
@@ -86,12 +84,6 @@ struct DiagnosticsView: View {
     private func millis(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "—" }
         return String(format: "%.1f ms", seconds * 1000)
-    }
-
-    private func byteString(_ bytes: Int) -> String {
-        if bytes < 1024 { return "\(bytes) B" }
-        if bytes < 1024 * 1024 { return String(format: "%.0f KB", Double(bytes) / 1024) }
-        return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
     }
 
     // MARK: - Capabilities

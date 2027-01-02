@@ -30,8 +30,6 @@ public struct EncodedChunk: Hashable, Sendable, Identifiable {
     public let sourceTimeStamp: CMTime
     /// Duration of this chunk, if known.
     public let duration: CMTime
-    /// Byte size of the encoded data (for diagnostics/accounting).
-    public let byteSize: Int
     /// Whether this chunk starts on a video keyframe / sync sample. Audio
     /// chunks are always sync chunks.
     public let isKeyframe: Bool
@@ -47,7 +45,6 @@ public struct EncodedChunk: Hashable, Sendable, Identifiable {
                 decodeTimeStamp: CMTime? = nil,
                 sourceTimeStamp: CMTime? = nil,
                 duration: CMTime,
-                byteSize: Int,
                 isKeyframe: Bool,
                 mediaType: EncodedChunkMediaType = .video,
                 sourceID: UUID,
@@ -57,7 +54,6 @@ public struct EncodedChunk: Hashable, Sendable, Identifiable {
         self.decodeTimeStamp = decodeTimeStamp ?? presentationTimeStamp
         self.sourceTimeStamp = sourceTimeStamp ?? presentationTimeStamp
         self.duration = duration
-        self.byteSize = byteSize
         self.isKeyframe = isKeyframe
         self.mediaType = mediaType
         self.sourceID = sourceID
@@ -105,10 +101,5 @@ public enum KeyframeDetector: Sendable {
     public static func decodeTimeStamp(_ sampleBuffer: CMSampleBuffer) -> CMTime {
         let dts = CMSampleBufferGetDecodeTimeStamp(sampleBuffer)
         return dts.isValid ? dts : CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-    }
-
-    /// Returns the data size in bytes of a `CMSampleBuffer` (total sample size).
-    public static func byteSize(_ sampleBuffer: CMSampleBuffer) -> Int {
-        Int(CMSampleBufferGetTotalSampleSize(sampleBuffer))
     }
 }

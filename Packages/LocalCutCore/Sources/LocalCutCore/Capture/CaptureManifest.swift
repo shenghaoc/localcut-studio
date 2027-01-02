@@ -1,6 +1,34 @@
 import Foundation
 import CoreMedia
 
+/// A time in microseconds or a count in a capture record, from zero to
+/// `CaptureManifest.maximumMicroseconds`. Recovery adds and subtracts these, so a
+/// damaged one must not be able to overflow.
+@propertyWrapper
+public struct CaptureNumber<Value: FixedWidthInteger & Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
+    private var stored: Value
+
+    public init(wrappedValue: Value) { stored = Self.limit(wrappedValue) }
+
+    public var wrappedValue: Value {
+        get { stored }
+        set { stored = Self.limit(newValue) }
+    }
+
+    private static func limit(_ value: Value) -> Value {
+        value.limited(to: 0...Value(clamping: CaptureManifest.maximumMicroseconds))
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(wrappedValue: try decoder.singleValueContainer().decode(Value.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(stored)
+    }
+}
+
 public enum CaptureSourceKind: String, Codable, Hashable, Sendable, CaseIterable {
     case display
     case window
@@ -27,7 +55,7 @@ public struct CaptureSourceDescriptor: Codable, Hashable, Sendable, Identifiable
     public var frameRate: Double?
     public var sampleRate: Double?
     public var channels: Int?
-    public var timelineStartUs: Int64
+    @CaptureNumber public var timelineStartUs: Int64
 
     public init(id: UUID = UUID(),
                 kind: CaptureSourceKind,
@@ -48,7 +76,7 @@ public struct CaptureSourceDescriptor: Codable, Hashable, Sendable, Identifiable
         self.frameRate = frameRate
         self.sampleRate = sampleRate
         self.channels = channels
-        self.timelineStartUs = max(0, timelineStartUs)
+        self.timelineStartUs = timelineStartUs
     }
 
     public var timelineStart: CMTime {
@@ -79,7 +107,7 @@ public struct CaptureEncoderConfig: Codable, Hashable, Sendable {
 public struct CaptureManifestHeader: Codable, Hashable, Sendable {
     public var sessionID: UUID
     public var createdAt: Date
-    public var sessionStartHostTimeUs: Int64
+    @CaptureNumber public var sessionStartHostTimeUs: Int64
     public var sources: [CaptureSourceDescriptor]
     public var encoders: [UUID: CaptureEncoderConfig]
 
@@ -97,7 +125,7 @@ public struct CaptureManifestHeader: Codable, Hashable, Sendable {
 }
 
 public struct CaptureEpochRecord: Codable, Hashable, Sendable {
-    public var atUs: Int64
+    @CaptureNumber public var atUs: Int64
     public var wallClock: Date
 
     public init(atUs: Int64, wallClock: Date) {
@@ -108,10 +136,10 @@ public struct CaptureEpochRecord: Codable, Hashable, Sendable {
 
 public struct CaptureSourceEndedRecord: Codable, Hashable, Sendable {
     public var sourceID: UUID
-    public var atUs: Int64
-    public var durationUs: Int64
-    public var timelineStartUs: Int64
-    public var sampleCount: Int
+    @CaptureNumber public var atUs: Int64
+    @CaptureNumber public var durationUs: Int64
+    @CaptureNumber public var timelineStartUs: Int64
+    @CaptureNumber public var sampleCount: Int
 
     public init(sourceID: UUID,
                 atUs: Int64,
@@ -120,9 +148,9 @@ public struct CaptureSourceEndedRecord: Codable, Hashable, Sendable {
                 sampleCount: Int) {
         self.sourceID = sourceID
         self.atUs = atUs
-        self.durationUs = max(0, durationUs)
-        self.timelineStartUs = max(0, timelineStartUs)
-        self.sampleCount = max(0, sampleCount)
+        self.durationUs = durationUs
+        self.timelineStartUs = timelineStartUs
+        self.sampleCount = sampleCount
     }
 
     public var duration: CMTime {
@@ -136,25 +164,25 @@ public struct CaptureSourceEndedRecord: Codable, Hashable, Sendable {
 
 public struct CaptureBackpressureRecord: Codable, Hashable, Sendable {
     public var sourceID: UUID
-    public var atUs: Int64
-    public var droppedSamples: Int
+    @CaptureNumber public var atUs: Int64
+    @CaptureNumber public var droppedSamples: Int
     public var reason: String
 
     public init(sourceID: UUID, atUs: Int64, droppedSamples: Int, reason: String) {
         self.sourceID = sourceID
         self.atUs = atUs
-        self.droppedSamples = max(0, droppedSamples)
+        self.droppedSamples = droppedSamples
         self.reason = reason
     }
 }
 
 public struct CaptureFinalizeRecord: Codable, Hashable, Sendable {
-    public var atUs: Int64
-    public var durationUs: Int64
+    @CaptureNumber public var atUs: Int64
+    @CaptureNumber public var durationUs: Int64
 
     public init(atUs: Int64, durationUs: Int64) {
         self.atUs = atUs
-        self.durationUs = max(0, durationUs)
+        self.durationUs = durationUs
     }
 }
 
@@ -162,7 +190,7 @@ public struct CaptureFinalizeRecord: Codable, Hashable, Sendable {
 /// the subsequent resume is a PTS jump on every source — the timeline shows the
 /// gap, not a stitched continuous clip.
 public struct CapturePauseRecord: Codable, Hashable, Sendable {
-    public var atUs: Int64
+    @CaptureNumber public var atUs: Int64
 
     public init(atUs: Int64) {
         self.atUs = atUs
@@ -171,7 +199,7 @@ public struct CapturePauseRecord: Codable, Hashable, Sendable {
 
 /// Recorded when the user resumes a capture session after a pause.
 public struct CaptureResumeRecord: Codable, Hashable, Sendable {
-    public var atUs: Int64
+    @CaptureNumber public var atUs: Int64
 
     public init(atUs: Int64) {
         self.atUs = atUs
@@ -182,7 +210,7 @@ public struct CaptureResumeRecord: Codable, Hashable, Sendable {
 /// mid-session scene edit. Recovery uses the LATEST `scene-doc` record
 /// found before the crash, NOT the current user's scenes.
 public struct CaptureSceneDocRecord: Codable, Hashable, Sendable {
-    public var atUs: Int64
+    @CaptureNumber public var atUs: Int64
     public var scenes: SceneDoc
 
     public init(atUs: Int64, scenes: SceneDoc) {
@@ -195,7 +223,7 @@ public struct CaptureSceneDocRecord: Codable, Hashable, Sendable {
 /// resolves each switch against the latest preceding `scene-doc` snapshot.
 public struct CaptureSceneSwitchRecord: Codable, Hashable, Sendable {
     public var sceneId: UUID
-    public var atUs: Int64
+    @CaptureNumber public var atUs: Int64
 
     public init(sceneId: UUID, atUs: Int64) {
         self.sceneId = sceneId
@@ -304,6 +332,8 @@ public struct CaptureRecoveredSource: Hashable, Sendable, Identifiable {
 
 public struct CaptureManifest: Hashable, Sendable {
     public static let microsecondTimescale: CMTimeScale = 1_000_000
+    /// About 30 years, longer than any recording or uptime.
+    public static let maximumMicroseconds: Int64 = 1_000_000_000_000_000
 
     public var records: [CaptureManifestRecord]
 
