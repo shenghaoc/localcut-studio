@@ -1,18 +1,26 @@
-# Keyboard Shortcuts
+# Keyboard shortcuts
+
+Update this table when a shortcut changes.
 
 | Action | Shortcut |
-|--------|----------|
-| Play / Pause | Space |
-| Delete selected clip / marker | Delete |
-| Split clip at playhead | ⌘K |
-| Add transition at selected cut | ⌘T |
-| Add marker at playhead | M |
-| Rename selected marker | ⇧M |
-| Previous marker | ⌘⇧[ |
-| Next marker | ⌘⇧] |
-| New / Open | ⌘N / ⌘O |
-| Save / Save As | ⌘S / ⌘⇧S |
-| Undo / Redo (the text you are editing; leave the field to undo on the timeline) | ⌘Z / ⌘⇧Z |
-| Show Diagnostics | ⌘⌥D |
+| --- | --- |
+| New, Open | ⌘N, ⌘O |
+| Import | ⌘I |
+| Save, Save As | ⌘S, ⇧⌘S |
+| Export | ⇧⌘E |
+| Undo, Redo (of the text while you edit a field) | ⌘Z, ⇧⌘Z |
+| Split at the playhead | ⌘K |
+| Add a transition at the selected cut | ⌘T |
+| Previous marker, Next marker | ⇧⌘[, ⇧⌘] |
+| Go to start | ⌘↑ |
+| Show the inspector | ⌥⌘I |
+| Show diagnostics | ⌥⌘D |
 
-> This table is the reference of record. Add a row whenever a shortcut is introduced (required by the PR checklist). `M` / `⇧M` and marker navigation route through the timeline key handler / Edit menu; the marker-navigation chords are modified so they don't fire while typing in a text field.
+These keys work while the timeline has the focus:
+
+| Action | Shortcut |
+| --- | --- |
+| Play or pause | Space |
+| Delete the selected clip, transition or marker | Delete |
+| Add a marker | M |
+| Rename the selected marker | ⇧M |

@@ -17,7 +17,7 @@ private extension CIImage {
 extension EffectCompositor {
     // `internal` (not `private`) so the test target can verify the identity
     // pass-through invariant — an empty effect chain must return the input
-    // image byte-for-byte (R5.1 from feature-colour-grading / EffectsTests).
+    // image byte-for-byte (see EffectsTests).
     nonisolated func applyEffectChain(_ image: CIImage,
                                        effects: [Effect],
                                        at time: CMTime = .zero,
