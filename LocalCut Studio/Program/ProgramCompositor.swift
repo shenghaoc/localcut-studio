@@ -31,6 +31,8 @@ nonisolated final class ProgramCompositor {
     private(set) var activeScene: SceneDefinition?
     private var scenes: [SceneDefinition] = []
 
+    private var hasRendered = false
+
     /// Transition state: when non-nil, we're lerping opacity over 200ms.
     private var transitionStartTime: Date?
     private let transitionDuration: TimeInterval = 0.2
@@ -115,11 +117,16 @@ nonisolated final class ProgramCompositor {
         return Float(1 - pow(1 - progress, 3))
     }
 
-    /// Renders the composited frame into a pixel buffer.
+    /// Renders the composited frame into a pixel buffer, on black. Nil until the
+    /// scene has something to show for the first time.
     func renderFrame() -> CVReadOnlyPixelBuffer? {
-        guard let composited = compositeFrame(),
+        let composited = compositeFrame()
+        guard composited != nil || hasRendered,
               let output = try? pixelBufferPool?.makeMutablePixelBuffer() else { return nil }
-        output.withUnsafeBuffer { ciContext.render(composited, to: $0) }
+        let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: renderSize))
+        let image = composited?.composited(over: black) ?? black
+        output.withUnsafeBuffer { ciContext.render(image, to: $0) }
+        hasRendered = true
         return CVReadOnlyPixelBuffer(output)
     }
 

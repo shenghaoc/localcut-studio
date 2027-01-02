@@ -141,6 +141,12 @@ actor ProgramSession {
     /// Live program frame sinks supplied by Program Mode and publish sessions.
     private var frameSinks: [UUID: @Sendable (CVReadOnlyPixelBuffer) -> Void] = [:]
 
+    /// When the last program frame was drawn.
+    private var lastProgramFrame: ContinuousClock.Instant?
+
+    /// Draws a frame that came too soon after the last one.
+    private var delayedFrame: Task<Void, Never>?
+
     /// Main-actor callback for capture failures that happen after start.
     private var onCaptureFailure: (@MainActor @Sendable (ProgramSessionResult?, String) -> Void)?
 
@@ -347,6 +353,8 @@ actor ProgramSession {
         let atUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
         appendRecord(.sceneSwitch(CaptureSceneSwitchRecord(sceneId: sceneId, atUs: atUs)))
         compositor?.switchScene(to: sceneId, enableTransitions: enableTransitions)
+        // A still screen sends no frames that would show the new scene.
+        sendProgramFrame()
     }
 
     // MARK: - Feed frames
@@ -355,18 +363,50 @@ actor ProgramSession {
     func feedFrame(sourceID: UUID, buffer: CVReadOnlyPixelBuffer) async {
         guard stopTask == nil, writers[sourceID] != nil else { return }
         compositor?.updateSource(sourceID, buffer: buffer)
-        // Only render the composited frame when a caller needs it.
-        // Rendering is expensive (full-resolution CoreImage/Metal composite).
-        if !frameSinks.isEmpty, let frame = compositor?.renderFrame() {
-            for sink in frameSinks.values {
-                sink(frame)
+        sendProgramFrame()
+    }
+
+    /// Draws the program for whoever watches it, at most 60 times a second. Every
+    /// source calls this for each of its frames.
+    private func sendProgramFrame() {
+        guard !frameSinks.isEmpty, delayedFrame == nil else { return }
+        let next = lastProgramFrame.map { $0.advanced(by: .seconds(1) / 60) }
+        if let next, next > .now {
+            delayedFrame = Task { [weak self] in
+                try? await Task.sleep(until: next)
+                await self?.sendDelayedFrame()
             }
+            return
         }
+        guard let frame = compositor?.renderFrame() else { return }
+        lastProgramFrame = .now
+        for sink in frameSinks.values {
+            sink(frame)
+        }
+    }
+
+    private func sendDelayedFrame() {
+        delayedFrame = nil
+        sendProgramFrame()
+    }
+
+    /// The program, from the frame that is live now. A reader that is too slow
+    /// gets only the newest frame.
+    func frames() -> AsyncStream<CVReadOnlyPixelBuffer> {
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: CVReadOnlyPixelBuffer.self, bufferingPolicy: .bufferingNewest(1))
+        let id = addFrameSink { continuation.yield($0) }
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeFrameSink(id: id) }
+        }
+        return stream
     }
 
     func addFrameSink(_ sink: @escaping @Sendable (CVReadOnlyPixelBuffer) -> Void) -> UUID {
         let id = UUID()
         frameSinks[id] = sink
+        // A still screen may not send another frame for a long time.
+        if let frame = compositor?.renderFrame() { sink(frame) }
         return id
     }
 
