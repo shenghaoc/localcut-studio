@@ -53,13 +53,13 @@ struct AutoCaptionWorkflowTests {
         let clip = Clip(mediaID: media.id, sourceStart: time(4), duration: time(6), timelineStart: time(2))
         model.project.audioTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.clipTranscriber = transcriber
+        model.autoCaptions.transcriber = transcriber
         return model
     }
 
     private func transcribe(_ model: EditorModel) async {
-        model.startAutoCaptions()
-        await model.autoCaptionTask?.value
+        model.autoCaptions.start()
+        await model.autoCaptions.task?.value
     }
 
     @Test("Only the used source range is requested, in the chosen language")
@@ -75,7 +75,7 @@ struct AutoCaptionWorkflowTests {
         let request = requests.withLock { $0.first }
         #expect(request?.sourceRange == CMTimeRange(start: time(4), duration: time(6)))
         #expect(request?.locale?.identifier == "zh_CN")
-        #expect(model.isAutoCaptionReviewPresented)
+        #expect(model.autoCaptions.isReviewPresented)
         #expect(model.project.captionTracks.isEmpty, "nothing is applied before review")
     }
 
@@ -86,13 +86,13 @@ struct AutoCaptionWorkflowTests {
         let proposal = try #require(model.autoCaptions.proposal)
         #expect(proposal.acceptedCount == 2)
 
-        model.applyAutoCaptions()
+        model.autoCaptions.apply()
         let track = try #require(model.project.captionTracks.first)
-        #expect(track.name == EditorModel.autoCaptionTrackName)
+        #expect(track.name == AutoCaptions.trackName)
         #expect(track.lines.map(\.text) == ["Hello there.", "Goodbye."])
         #expect(track.lines[0].range == CMTimeRange(start: time(3), end: time(5)))
         #expect(track.lines[0].words?.map(\.word) == ["Hello", "there."])
-        #expect(!model.isAutoCaptionReviewPresented)
+        #expect(!model.autoCaptions.isReviewPresented)
 
         model.undo()
         #expect(model.project.captionTracks.isEmpty)
@@ -103,14 +103,14 @@ struct AutoCaptionWorkflowTests {
     func skippedLines() async throws {
         let model = makeModel(.returning(Self.results))
         await transcribe(model)
-        model.setAllAutoCaptionLines(accepted: false)
-        model.applyAutoCaptions()
+        model.autoCaptions.setAllLines(accepted: false)
+        model.autoCaptions.apply()
         #expect(model.project.captionTracks.isEmpty)
-        #expect(model.isAutoCaptionReviewPresented, "the review stays open")
+        #expect(model.autoCaptions.isReviewPresented, "the review stays open")
 
         let last = try #require(model.autoCaptions.proposal?.lines.last)
-        model.setAutoCaptionLine(last.id, accepted: true)
-        model.applyAutoCaptions()
+        model.autoCaptions.setLine(last.id, accepted: true)
+        model.autoCaptions.apply()
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Goodbye."])
     }
 
@@ -118,16 +118,16 @@ struct AutoCaptionWorkflowTests {
     func cancelReview() async {
         let model = makeModel(.returning(Self.results))
         await transcribe(model)
-        model.isAutoCaptionReviewPresented = false
+        model.autoCaptions.isReviewPresented = false
         #expect(model.autoCaptions.proposal == nil)
         #expect(model.project.captionTracks.isEmpty)
         #expect(!model.canUndo)
     }
 
     private func transcribeAndApply(_ model: EditorModel, _ results: [[TranscribedWord]]) async {
-        model.clipTranscriber = FakeTranscriber.returning(results)
+        model.autoCaptions.transcriber = FakeTranscriber.returning(results)
         await transcribe(model)
-        model.applyAutoCaptions()
+        model.autoCaptions.apply()
     }
 
     @Test("Applying again for a clip replaces its earlier captions in one undo step")
@@ -200,8 +200,8 @@ struct AutoCaptionWorkflowTests {
         // The first line is at 3–5 s, so the cut takes its start and leaves its end.
         let first = try #require(model.project.captionTracks.first?.lines.first)
         let cut = CMTimeRange(start: time(2.5), end: time(4))
-        model.silenceProposals = [ProposedCut(silenceRange: cut, unpaddedSilenceRange: cut)]
-        model.applySelectedSilenceProposals()
+        model.silence.proposals = [ProposedCut(silenceRange: cut, unpaddedSilenceRange: cut)]
+        model.silence.applySelected()
         let parts = model.project.audioTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         try #require(parts.count == 2)
 
@@ -233,7 +233,7 @@ struct AutoCaptionWorkflowTests {
         clip.speedCurve = Keyframed<Float>(defaultValue: 2)
         model.project.audioTracks[0].clips = [clip]
 
-        model.applyAutoCaptions()
+        model.autoCaptions.apply()
         let lines = try #require(model.project.captionTracks.first?.lines)
         #expect(lines.map(\.text) == ["there."])
         #expect(abs(lines[0].range.start.seconds - 20) < 0.001)
@@ -246,9 +246,9 @@ struct AutoCaptionWorkflowTests {
         let model = makeModel(.returning(Self.results))
         await transcribe(model)
         model.project.audioTracks[0].clips = []
-        model.applyAutoCaptions()
+        model.autoCaptions.apply()
         #expect(model.project.captionTracks.isEmpty)
-        #expect(!model.isAutoCaptionReviewPresented)
+        #expect(!model.autoCaptions.isReviewPresented)
         #expect(model.statusMessage.contains("deleted"))
     }
 
@@ -263,23 +263,23 @@ struct AutoCaptionWorkflowTests {
         await transcribe(model)
         #expect(model.statusMessage.contains(error.localizedDescription))
         #expect(model.autoCaptions.progress == nil)
-        #expect(!model.isAutoCaptionReviewPresented)
+        #expect(!model.autoCaptions.isReviewPresented)
     }
 
     @Test("Preconditions are reported without starting")
     func preconditions() async {
         let silent = makeModel(.returning(Self.results), hasAudio: false)
-        silent.startAutoCaptions()
-        #expect(silent.autoCaptionTask == nil)
-        #expect(!silent.canStartAutoCaptions)
+        silent.autoCaptions.start()
+        #expect(silent.autoCaptions.task == nil)
+        #expect(!silent.autoCaptions.canStart)
         #expect(silent.statusMessage.contains("no audio"))
 
         var transcriber = FakeTranscriber.returning(Self.results)
         transcriber.isAvailable = false
         let unsupported = makeModel(transcriber)
-        unsupported.startAutoCaptions()
-        #expect(unsupported.autoCaptionTask == nil)
-        #expect(!unsupported.isAutoCaptioningAvailable)
+        unsupported.autoCaptions.start()
+        #expect(unsupported.autoCaptions.task == nil)
+        #expect(!unsupported.autoCaptions.isAvailable)
         #expect(unsupported.statusMessage.contains("does not support"))
 
         let empty = makeModel(.returning([]))
@@ -298,35 +298,35 @@ struct AutoCaptionWorkflowTests {
             onProgress(.transcribing(1))
             return ClipTranscript(locale: Locale(identifier: "en_US"), results: Self.results)
         })
-        model.startAutoCaptions()
-        let task = try #require(model.autoCaptionTask)
+        model.autoCaptions.start()
+        let task = try #require(model.autoCaptions.task)
         #expect(model.autoCaptions.progress != nil)
         for await _ in started { break }
-        model.cancelAutoCaptions()
+        model.autoCaptions.cancel()
         #expect(model.autoCaptions.progress == nil)
         #expect(model.statusMessage == "Transcription cancelled.")
 
         await task.value
         for _ in 0..<10 { await Task.yield() }
         #expect(model.autoCaptions.progress == nil)
-        #expect(!model.isAutoCaptionReviewPresented)
+        #expect(!model.autoCaptions.isReviewPresented)
     }
 
     @Test("Replacing the project discards the transcription")
     func projectReplaced() async throws {
         let model = makeModel(.returning(Self.results))
-        model.startAutoCaptions()
-        let task = try #require(model.autoCaptionTask)
+        model.autoCaptions.start()
+        let task = try #require(model.autoCaptions.task)
         model.documentController.releaseSession(model: model)
         await task.value
         #expect(model.autoCaptions.progress == nil)
-        #expect(!model.isAutoCaptionReviewPresented)
+        #expect(!model.autoCaptions.isReviewPresented)
     }
 
     @Test("Languages are listed by name")
     func languages() async {
         let model = makeModel(.returning([]))
-        await model.loadAutoCaptionLanguages()
+        await model.autoCaptions.loadLanguages()
         #expect(model.autoCaptions.languages.count == 2)
     }
 

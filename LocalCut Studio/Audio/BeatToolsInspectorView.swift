@@ -12,8 +12,9 @@ struct BeatToolsInspectorView: View {
     @Bindable var model: EditorModel
 
     var body: some View {
+        @Bindable var beats = model.beats
         Section("Beat Tools") {
-            if let source = model.selectedBeatSource {
+            if let source = model.beats.selectedSource {
                 LabeledContent("Source") {
                     Text(source.name)
                         .foregroundStyle(.secondary)
@@ -21,7 +22,7 @@ struct BeatToolsInspectorView: View {
                         .truncationMode(.middle)
                         .help(source.name)
                 }
-                if let analysis = model.beatAnalyses[source.id] {
+                if let analysis = model.beats.analyses[source.id] {
                     LabeledContent("Tempo", value: "\(Int(analysis.tempoBPM.rounded())) BPM")
                     LabeledContent("Beats", value: "\(analysis.beatTimes.count)")
                 }
@@ -31,57 +32,57 @@ struct BeatToolsInspectorView: View {
             }
 
             Button {
-                model.analyzeBeatsForSelection()
+                model.beats.analyzeSelection()
             } label: {
                 Label("Analyse Beats", systemImage: "waveform.path.ecg")
             }
-            .disabled(!model.canAnalyzeBeatsForSelection)
+            .disabled(!model.beats.canAnalyzeSelection)
             .help("Analyse the selected audio source and cache beat markers.")
 
-            Toggle("Show Beat Markers", isOn: $model.showBeatMarkers)
-                .disabled(model.beatAnalyses.isEmpty)
+            Toggle("Show Beat Markers", isOn: $beats.showsMarkers)
+                .disabled(model.beats.analyses.isEmpty)
                 .help("Display beat markers on the timeline ruler")
 
-            Toggle("Snap to Beats", isOn: $model.snapToBeats)
-                .disabled(model.beatAnalyses.isEmpty)
+            Toggle("Snap to Beats", isOn: $beats.isSnapping)
+                .disabled(model.beats.analyses.isEmpty)
                 .help("Snap timeline edits to detected beat positions")
 
             LabeledSliderRow(
                 label: "Offset",
                 spokenLabel: "Beat Offset",
-                display: "\(Int(model.beatOffsetSeconds * 1000)) ms",
-                spokenValue: "\(Int(model.beatOffsetSeconds * 1000)) milliseconds",
-                value: $model.beatOffsetSeconds,
+                display: "\(Int(model.beats.offsetSeconds * 1000)) ms",
+                spokenValue: "\(Int(model.beats.offsetSeconds * 1000)) milliseconds",
+                value: $beats.offsetSeconds,
                 range: -0.2...0.2,
                 step: 0.005,
-                resetAction: { model.beatOffsetSeconds = BeatToolsDefaults.offsetSeconds })
-            .disabled(model.beatAnalyses.isEmpty)
+                resetAction: { model.beats.offsetSeconds = BeatToolsDefaults.offsetSeconds })
+            .disabled(model.beats.analyses.isEmpty)
 
             LabeledSliderRow(
                 label: "Align Window",
                 spokenLabel: "Beat Alignment Window",
-                display: "\(Int(model.beatAlignWindowSeconds * 1000)) ms",
-                spokenValue: "\(Int(model.beatAlignWindowSeconds * 1000)) milliseconds",
-                value: $model.beatAlignWindowSeconds,
+                display: "\(Int(model.beats.alignWindowSeconds * 1000)) ms",
+                spokenValue: "\(Int(model.beats.alignWindowSeconds * 1000)) milliseconds",
+                value: $beats.alignWindowSeconds,
                 range: 0.02...0.5,
                 step: 0.01,
-                resetAction: { model.beatAlignWindowSeconds = BeatToolsDefaults.alignWindowSeconds })
+                resetAction: { model.beats.alignWindowSeconds = BeatToolsDefaults.alignWindowSeconds })
 
             HStack {
                 Button {
-                    model.cutSelectedClipAtBeats()
+                    model.beats.cutSelectedClip()
                 } label: {
                     Label("Cut", systemImage: "scissors")
                 }
-                .disabled(!model.canCutSelectedClipAtBeats)
+                .disabled(!model.beats.canCutSelectedClip)
                 .help("Split the selected clip at beat markers in its range.")
 
                 Button {
-                    model.alignSelectedClipToBeat()
+                    model.beats.alignSelectedClip()
                 } label: {
                     Label("Align", systemImage: "arrow.left.and.right")
                 }
-                .disabled(!model.canAlignSelectedClipToBeat)
+                .disabled(!model.beats.canAlignSelectedClip)
                 .help("Move the selected clip start to the nearest beat within the align window.")
             }
             .controlSize(.small)

@@ -381,7 +381,7 @@ struct WhipPublishTests {
     @Test("Project documents exclude session-only publish tokens")
     func projectDocumentExcludesPublishToken() throws {
         let model = EditorModel()
-        model.publishSettings.bearerToken = "super-secret-stream-key"
+        model.publishing.settings.bearerToken = "super-secret-stream-key"
 
         let data = try model.makeDocumentForSave(forBundle: true).encoded()
         let json = try #require(String(data: data, encoding: .utf8))

@@ -59,10 +59,10 @@ struct RecorderUITestHarnessView: View {
                     .disabled(phase != .recording)
             }
 
-            Button("Collapse Gaps") { model.collapseRecordingGap() }
+            Button("Collapse Gaps") { model.take.collapseGaps() }
                 .accessibilityIdentifier("uitest-collapse-gaps")
                 .keyboardShortcut("5", modifiers: recorderHarnessShortcutModifiers)
-                .disabled(model.lastRecordingSlots.isEmpty)
+                .disabled(model.take.slots.isEmpty)
         }
         .padding(24)
     }
@@ -89,31 +89,31 @@ struct RecorderUITestHarnessView: View {
     }
 
     private func startRecording() {
-        model.isRecording = true
-        model.isPaused = false
-        model.recordingSourceCount = 1
+        model.recorder.isRecording = true
+        model.recorder.isPaused = false
+        model.recorder.sourceCount = 1
         model.statusMessage = "Recording…"
         phase = .recording
     }
 
     private func pauseRecording() {
-        model.isRecording = false
-        model.isPaused = true
+        model.recorder.isRecording = false
+        model.recorder.isPaused = true
         model.statusMessage = "Recording paused."
         phase = .paused
     }
 
     private func resumeRecording() {
-        model.isRecording = true
-        model.isPaused = false
+        model.recorder.isRecording = true
+        model.recorder.isPaused = false
         model.statusMessage = "Recording…"
         phase = .recording
     }
 
     private func stopRecording() {
-        model.isRecording = false
-        model.isPaused = false
-        model.recordingSourceCount = 0
+        model.recorder.isRecording = false
+        model.recorder.isPaused = false
+        model.recorder.sourceCount = 0
         seedGappedRecording()
         model.statusMessage = "Recording stopped."
         phase = .stopped
@@ -131,7 +131,7 @@ struct RecorderUITestHarnessView: View {
         let track = Track(name: "Screen", kind: .video)
         track.clips = [first, second]
         model.project.videoTracks = [track]
-        model.lastRecordingSlots = [
+        model.take.slots = [
             RecordingSlot(
                 key: RecordingSlotKey(sourceKind: .display, trackKind: .video, chunkIndex: 0),
                 trackID: track.id,

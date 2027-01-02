@@ -59,8 +59,8 @@ struct ClipCuttingTests {
     @Test("Beat cuts give each piece its own part of the volume envelope")
     func beatCutsSliceTheEnvelope() throws {
         let (model, clip) = makeModel()
-        model.beatAnalyses[clip.mediaID] = BeatAnalysis(tempoBPM: 60, beatTimes: [cm(2), cm(4)])
-        model.cutSelectedClipAtBeats()
+        model.beats.analyses[clip.mediaID] = BeatAnalysis(tempoBPM: 60, beatTimes: [cm(2), cm(4)])
+        model.beats.cutSelectedClip()
 
         let clips = model.project.audioTracks[0].clips
         try #require(clips.count == 3)
@@ -72,8 +72,8 @@ struct ClipCuttingTests {
     @Test("Silence removal keeps geometry and closes the gap")
     func silenceRemovalKeepsGeometry() throws {
         let (model, _) = makeModel()
-        model.silenceProposals = [proposal(2, 3)]
-        model.applySelectedSilenceProposals()
+        model.silence.proposals = [proposal(2, 3)]
+        model.silence.applySelected()
 
         let clips = model.project.audioTracks[0].clips
         try #require(clips.count == 2)

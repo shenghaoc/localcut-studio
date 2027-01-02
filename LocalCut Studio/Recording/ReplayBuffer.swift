@@ -3,17 +3,102 @@ import AVFoundation
 import CoreMedia
 import LocalCutCore
 
-// MARK: - Replay buffer timeline insertion (Phase 46)
+/// Keeps the last seconds of a recording and puts them on the timeline on request.
+@Observable
+@MainActor
+final class ReplayBuffer {
+    @ObservationIgnored private unowned let editor: EditorModel
 
-extension EditorModel {
+    var isEnabled = false
+    var duration: ReplayBufferConfig.DurationOption = .seconds30
+    var isSaving = false
+    /// Set while a recording runs with the buffer on.
+    @ObservationIgnored var manager: ReplayBufferManager?
+
+    init(editor: EditorModel) {
+        self.editor = editor
+    }
+
+    /// Starts the buffer for a new recording, if it is switched on.
+    func begin() async -> ReplayBufferManager? {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
+        manager = nil
+        guard isEnabled else { return nil }
+        let started = ReplayBufferManager(
+            sessionUUID: UUID(),
+            config: ReplayBufferConfig(durationOption: duration),
+            onClipsSaved: { [weak self] clips in
+                Task { @MainActor in
+                    await self?.insert(clips)
+                }
+            })
+        do {
+            try await started.enable()
+            manager = started
+        } catch {
+            editor.statusMessage = EditorModel.failureStatusMessage(
+                summary: "Could not start replay buffer",
+                detail: error.localizedDescription,
+                recoverySuggestion: "Try restarting the capture session.")
+        }
+        return manager
+    }
+
+    /// Saves the last N seconds from the replay buffer.
+    func save(seconds: Double? = nil) {
+        let saveSeconds = seconds ?? Double(duration.rawValue)
+        guard let manager = manager else {
+            editor.statusMessage = "Replay buffer is not active."
+            return
+        }
+        guard !isSaving else {
+            editor.statusMessage = "A replay save is already in progress."
+            return
+        }
+
+        isSaving = true
+
+        Task { [weak self] in
+            await manager.saveLast(seconds: saveSeconds)
+            self?.isSaving = false
+            if let error = manager.lastSaveError {
+                self?.editor.statusMessage = error
+            } else if let duration = manager.lastSavedDuration {
+                let clipCount = manager.lastSavedClipCount ?? 1
+                self?.editor.statusMessage = clipCount == 1
+                    ? String(format: "Saved %.1fs replay clip.", duration)
+                    : String(format: "Saved %d replay clips spanning %.1fs.", clipCount, duration)
+            }
+        }
+    }
+
+    /// Cleans up replay buffer resources on session end.
+    func finish() {
+        release(manager)
+    }
+
+    /// Releases an enabled replay manager without delaying recorder UI state.
+    func release(_ manager: ReplayBufferManager?) {
+        guard let manager else { return }
+        if self.manager === manager {
+            self.manager = nil
+        }
+        manager.disable()
+        Task {
+            await manager.cleanup()
+        }
+    }
 
     /// Inserts saved replay sources into the timeline at the current playhead.
-    func insertReplayClips(_ savedClips: [ReplayBufferSavedClip]) async {
+    func insert(_ savedClips: [ReplayBufferSavedClip]) async {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
         let validClips = savedClips.filter { clip in
             clip.duration.isNumeric && clip.duration > .zero && clip.duration.seconds.isFinite
         }
         guard !validClips.isEmpty else {
-            statusMessage = "Replay clip has no duration."
+            editor.statusMessage = "Replay clip has no duration."
             return
         }
 
@@ -31,15 +116,15 @@ extension EditorModel {
         }
 
         guard !prepared.isEmpty else {
-            statusMessage = "Replay clip has no readable media."
+            editor.statusMessage = "Replay clip has no readable media."
             return
         }
 
-        let playheadTime = CMTime(seconds: currentTime, preferredTimescale: 600)
+        let playheadTime = CMTime(seconds: editor.currentTime, preferredTimescale: 600)
         let actionName = prepared.count == 1 ? "Insert Replay Clip" : "Insert Replay Clips"
 
-        performUndoable(actionName) {
-            project.mediaItems.append(contentsOf: prepared.map(\.mediaItem))
+        editor.performUndoable(actionName) {
+            editor.project.mediaItems.append(contentsOf: prepared.map(\.mediaItem))
 
             for candidate in prepared {
                 let timelineStart = playheadTime + candidate.clip.timelineOffset
@@ -50,11 +135,11 @@ extension EditorModel {
                         duration: candidate.clip.duration.sanitized,
                         timelineStart: timelineStart)
                     let trackIndex = Self.firstAvailableReplayTrackIndex(
-                        in: project.videoTracks,
+                        in: editor.project.videoTracks,
                         timelineStart: timelineStart,
                         duration: candidate.clip.duration.sanitized)
-                    Self.ensureReplayTrack(at: trackIndex, in: &project.videoTracks, kind: .video)
-                    project.videoTracks[trackIndex].clips.append(videoClip)
+                    Self.ensureReplayTrack(at: trackIndex, in: &editor.project.videoTracks, kind: .video)
+                    editor.project.videoTracks[trackIndex].clips.append(videoClip)
                 }
                 if candidate.mediaItem.hasAudio {
                     let audioClip = Clip(
@@ -63,23 +148,23 @@ extension EditorModel {
                         duration: candidate.clip.duration.sanitized,
                         timelineStart: timelineStart)
                     let trackIndex = Self.firstAvailableReplayTrackIndex(
-                        in: project.audioTracks,
+                        in: editor.project.audioTracks,
                         timelineStart: timelineStart,
                         duration: candidate.clip.duration.sanitized)
-                    Self.ensureReplayTrack(at: trackIndex, in: &project.audioTracks, kind: .audio)
-                    project.audioTracks[trackIndex].clips.append(audioClip)
+                    Self.ensureReplayTrack(at: trackIndex, in: &editor.project.audioTracks, kind: .audio)
+                    editor.project.audioTracks[trackIndex].clips.append(audioClip)
                 }
             }
-            scheduleRebuild()
+            editor.scheduleRebuild()
         }
 
         let savedDuration = prepared.reduce(CMTime.zero) { result, candidate in
             CMTimeMaximum(result, candidate.clip.timelineOffset + candidate.clip.duration.sanitized)
         }
         if prepared.count == 1 {
-            statusMessage = String(format: "Inserted %.1fs replay clip at playhead.", savedDuration.seconds)
+            editor.statusMessage = String(format: "Inserted %.1fs replay clip at playhead.", savedDuration.seconds)
         } else {
-            statusMessage = String(
+            editor.statusMessage = String(
                 format: "Inserted %d replay clips spanning %.1fs at playhead.",
                 prepared.count,
                 savedDuration.seconds)

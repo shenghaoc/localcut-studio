@@ -36,7 +36,7 @@ struct MediaBinView: View {
             Divider()
 
             Group {
-                if model.project.mediaItems.isEmpty && model.recoveredCaptureSessions.isEmpty {
+                if model.project.mediaItems.isEmpty && model.take.recoveredSessions.isEmpty {
                     ContentUnavailableView {
                         Label("No media yet", systemImage: "film.stack")
                     } description: {
@@ -50,18 +50,18 @@ struct MediaBinView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 6) {
-                            if !model.recoveredCaptureSessions.isEmpty {
+                            if !model.take.recoveredSessions.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Recovered")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, 4)
-                                    ForEach(model.recoveredCaptureSessions) { session in
+                                    ForEach(model.take.recoveredSessions) { session in
                                         RecoveredRecordingRow(session: session) {
-                                            model.importRecoveredCaptureSession(session)
+                                            model.take.importRecovered(session)
                                         }
-                                        .disabled(model.importingRecoveredSessionIDs.contains(session.id))
+                                        .disabled(model.take.importingSessionIDs.contains(session.id))
                                     }
                                 }
                                 .padding(.bottom, 6)

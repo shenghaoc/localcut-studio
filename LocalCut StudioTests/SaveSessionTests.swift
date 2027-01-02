@@ -137,7 +137,7 @@ struct SaveSessionTests {
             let open = Task { await model.open(url: other) }
             let new = Task { await model.performNewProjectCommand() }
             await Task.yield()
-            model.isStartingRecording = true
+            model.recorder.isStarting = true
             gate.release()
             await save.value
             #expect(await !open.value)

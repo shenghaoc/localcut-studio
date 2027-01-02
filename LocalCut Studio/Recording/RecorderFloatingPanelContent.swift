@@ -12,14 +12,14 @@ struct RecorderFloatingPanelContent: View {
         HStack(spacing: 12) {
             // Recording indicator.
             Circle()
-                .fill(model.isRecording ? .red : .orange)
+                .fill(model.recorder.isRecording ? .red : .orange)
                 .frame(width: 10, height: 10)
                 .accessibilityHidden(true)
 
             // Elapsed time.
             PanelRecordingElapsedView(model: model)
             sourceIndicator
-            if model.recordingIncludesMicrophone {
+            if model.recorder.includesMicrophone {
                 PanelMicLevelMeterView(model: model)
             }
 
@@ -34,7 +34,7 @@ struct RecorderFloatingPanelContent: View {
                 } else {
                     ForEach(screenOptions) { [weak model] option in
                         Button {
-                            Task { await model?.switchCaptureSource(to: option.target) }
+                            Task { await model?.recorder.switchSource(to: option.target) }
                         } label: {
                             Label(option.title, systemImage: iconName(for: option.target))
                         }
@@ -45,61 +45,61 @@ struct RecorderFloatingPanelContent: View {
             }
             .menuStyle(.button)
             .buttonStyle(.borderless)
-            .disabled(!model.isRecording || model.isPausingRecording || model.isStartingRecording || screenOptions.isEmpty)
+            .disabled(!model.recorder.isRecording || model.recorder.isPausing || model.recorder.isStarting || screenOptions.isEmpty)
             .help(sourceSwitchHelp)
             .accessibilityLabel("Switch capture source")
 
             // Pause / Resume.
-            if model.isPaused {
+            if model.recorder.isPaused {
                 Button { [weak model] in
-                    Task { await model?.resumeRecording() }
+                    Task { await model?.recorder.resume() }
                 } label: {
                     Image(systemName: "play.fill")
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.isStartingRecording || model.isStoppingRecording)
+                .disabled(model.recorder.isStarting || model.recorder.isStopping)
                 .help("Resume recording")
                 .accessibilityLabel("Resume recording")
-            } else if model.isRecording {
+            } else if model.recorder.isRecording {
                 Button { [weak model] in
-                    Task { await model?.pauseRecording() }
+                    Task { await model?.recorder.pause() }
                 } label: {
                     Image(systemName: "pause.fill")
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.isPausingRecording || model.isStoppingRecording)
+                .disabled(model.recorder.isPausing || model.recorder.isStopping)
                 .help("Pause recording")
                 .accessibilityLabel("Pause recording")
             }
 
             // Save replay (Phase 46).
-            if model.isRecording && model.replayBufferManager != nil {
+            if model.recorder.isRecording && model.replay.manager != nil {
                 Button {
-                    model.saveReplayBuffer()
+                    model.replay.save()
                 } label: {
                     Image(systemName: "gobackward")
                 }
                 .buttonStyle(.borderless)
-                .disabled(model.replaySaveInProgress || !model.replayBufferEnabled)
-                .help("Save last \(model.replayBufferDuration.displayName)")
+                .disabled(model.replay.isSaving || !model.replay.isEnabled)
+                .help("Save last \(model.replay.duration.displayName)")
                 .accessibilityLabel("Save replay")
             }
 
             // Stop.
             Button {
-                model.stopRecording()
+                model.recorder.stop()
             } label: {
                 Image(systemName: "stop.fill")
                     .foregroundStyle(.red)
             }
             .buttonStyle(.borderless)
-            .disabled(model.isStartingRecording || model.isPausingRecording || model.isStoppingRecording)
+            .disabled(model.recorder.isStarting || model.recorder.isPausing || model.recorder.isStopping)
             .help("Stop recording")
             .accessibilityLabel("Stop recording")
         }
         .padding(12)
-        .task(id: model.isRecording) {
-            guard model.isRecording else { return }
+        .task(id: model.recorder.isRecording) {
+            guard model.recorder.isRecording else { return }
             await loadScreenSources()
         }
     }
@@ -118,18 +118,18 @@ struct RecorderFloatingPanelContent: View {
         HStack(spacing: 3) {
             Image(systemName: "rectangle.stack")
                 .font(.caption2)
-            Text("\(model.recordingSourceCount)")
+            Text("\(model.recorder.sourceCount)")
                 .font(.caption.monospacedDigit())
         }
         .foregroundStyle(.secondary)
         .help("Recording sources")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(model.recordingSourceCount) recording source\(model.recordingSourceCount == 1 ? "" : "s")")
+        .accessibilityLabel("\(model.recorder.sourceCount) recording source\(model.recorder.sourceCount == 1 ? "" : "s")")
     }
 
     private var sourceSwitchHelp: String {
-        if !model.isRecording { return "Start recording before switching sources" }
-        if model.isPausingRecording || model.isStartingRecording { return "Finish the recording transition before switching sources" }
+        if !model.recorder.isRecording { return "Start recording before switching sources" }
+        if model.recorder.isPausing || model.recorder.isStarting { return "Finish the recording transition before switching sources" }
         if sourceLoadFailed { return "Screen sources are unavailable" }
         if screenOptions.isEmpty { return "No screen sources available" }
         return "Switch capture source"
@@ -147,29 +147,29 @@ struct RecorderFloatingPanelContent: View {
     }
 }
 
-/// Extracted view to isolate high-frequency observation of `model.recordingElapsedSeconds`.
+/// Extracted view to isolate high-frequency observation of `model.recorder.elapsedSeconds`.
 private struct PanelRecordingElapsedView: View {
     let model: EditorModel
 
     var body: some View {
-        let elapsed = formatElapsed(model.recordingElapsedSeconds)
+        let elapsed = formatElapsed(model.recorder.elapsedSeconds)
         Text(elapsed)
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
-            .accessibilityLabel("\(model.isPaused ? "Paused" : "Recording") elapsed \(elapsed)")
+            .accessibilityLabel("\(model.recorder.isPaused ? "Paused" : "Recording") elapsed \(elapsed)")
     }
 }
 
-/// Extracted view to isolate high-frequency observation of `model.recordingMicLevel`.
+/// Extracted view to isolate high-frequency observation of `model.recorder.micLevel`.
 private struct PanelMicLevelMeterView: View {
     let model: EditorModel
 
     var body: some View {
-        MicLevelMeter(level: model.recordingMicLevel)
+        MicLevelMeter(level: model.recorder.micLevel)
             .frame(width: 36, height: 8)
             .help("Microphone level")
             .accessibilityLabel("Microphone level")
-            .accessibilityValue("\(Int(model.recordingMicLevel * 100)) percent")
+            .accessibilityValue("\(Int(model.recorder.micLevel * 100)) percent")
     }
 }
 

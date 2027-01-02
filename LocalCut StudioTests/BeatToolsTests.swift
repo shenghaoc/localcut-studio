@@ -164,7 +164,7 @@ struct BeatToolsEditorTests {
         let videoClip = Clip(mediaID: media.id, sourceStart: .zero, duration: time(5), timelineStart: .zero)
         model.project.videoTracks.first!.clips = [videoClip]
 
-        model.beatAnalyses[media.id] = BeatAnalysis(
+        model.beats.analyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
             beatTimes: [time(1), time(2), time(3), time(4)])
 
@@ -248,7 +248,7 @@ struct BeatToolsEditorTests {
         model.project.videoTracks[0].clips = [clip]
         model.project.audioTracks[0].clips = []
         model.selectedClipID = clip.id
-        model.beatAnalyses[media.id] = BeatAnalysis(
+        model.beats.analyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
             beatTimes: [sourceStart + time(3), sourceStart + time(7)])
         return (model, clip, scalarTrack, speedTrack, transformTrack)
@@ -257,9 +257,9 @@ struct BeatToolsEditorTests {
     @Test("Beat projection uses source-relative times plus global offset")
     func projectedBeatsUseClipMappingAndOffset() {
         let (model, _, _, _) = makeModel()
-        model.beatOffsetSeconds = 0.05
+        model.beats.offsetSeconds = 0.05
 
-        let times = model.projectedBeatTimes()
+        let times = model.beats.projectedTimes()
 
         #expect(times.map(\.seconds) == [1.05, 2.05, 3.05, 4.05])
     }
@@ -270,7 +270,7 @@ struct BeatToolsEditorTests {
         model.project.audioTracks.first!.clips = []
         model.project.videoTracks.first!.clips[0].speedCurve.defaultValue = 0.5
 
-        let times = model.projectedBeatTimes()
+        let times = model.beats.projectedTimes()
 
         #expect(times.map(\.seconds) == [2, 4, 6, 8])
         #expect(model.project.videoTracks.first!.clips[0].id == videoClip.id)
@@ -280,27 +280,27 @@ struct BeatToolsEditorTests {
     func offsetChangeReprojectsBeats() {
         let (model, _, _, _) = makeModel()
 
-        model.beatOffsetSeconds = 0.05
-        #expect(model.projectedBeatTimes().map(\.seconds) == [1.05, 2.05, 3.05, 4.05])
+        model.beats.offsetSeconds = 0.05
+        #expect(model.beats.projectedTimes().map(\.seconds) == [1.05, 2.05, 3.05, 4.05])
 
         // Without cache invalidation this second read returns the stale 0.05 set.
-        model.beatOffsetSeconds = 0.10
-        #expect(model.projectedBeatTimes().map(\.seconds) == [1.10, 2.10, 3.10, 4.10])
+        model.beats.offsetSeconds = 0.10
+        #expect(model.beats.projectedTimes().map(\.seconds) == [1.10, 2.10, 3.10, 4.10])
     }
 
     @Test("Beats appear after analysis arrives even if the memo was seeded empty")
     func analysisArrivalReprojectsBeats() {
         let (model, media, _, _) = makeModel()
-        let analysis = model.beatAnalyses[media.id]!
+        let analysis = model.beats.analyses[media.id]!
 
         // Seed the memo while no analysis exists (mirrors the inspector reading
         // canAlignSelectedClipToBeat before the user runs analysis).
-        model.beatAnalyses.removeAll()
-        #expect(model.projectedBeatTimes().isEmpty)
+        model.beats.analyses.removeAll()
+        #expect(model.beats.projectedTimes().isEmpty)
 
         // Analysis arriving must invalidate the memo so markers/Align light up.
-        model.beatAnalyses[media.id] = analysis
-        #expect(!model.projectedBeatTimes().isEmpty)
+        model.beats.analyses[media.id] = analysis
+        #expect(!model.beats.projectedTimes().isEmpty)
     }
 
     @Test("Moving a clip re-projects its beats after scheduleRebuild")
@@ -308,12 +308,12 @@ struct BeatToolsEditorTests {
         let (model, _, _, _) = makeModel()
         model.project.videoTracks.first!.clips = [] // isolate to the audio clip
 
-        #expect(model.projectedBeatTimes().map(\.seconds) == [1, 2, 3, 4])
+        #expect(model.beats.projectedTimes().map(\.seconds) == [1, 2, 3, 4])
 
         model.project.audioTracks.first!.clips[0].timelineStart = time(2)
         model.scheduleRebuild() // the chokepoint that drops the projected-beat memo
 
-        #expect(model.projectedBeatTimes().map(\.seconds) == [3, 4, 5, 6])
+        #expect(model.beats.projectedTimes().map(\.seconds) == [3, 4, 5, 6])
     }
 
     @Test("Snap targets include projected beats only when the beat snap toggle is on")
@@ -321,7 +321,7 @@ struct BeatToolsEditorTests {
         let (model, _, _, videoClip) = makeModel()
 
         #expect(!model.snapTargets(excluding: videoClip.id).contains(time(2)))
-        model.snapToBeats = true
+        model.beats.isSnapping = true
         #expect(model.snapTargets(excluding: videoClip.id).contains(time(2)))
     }
 
@@ -331,7 +331,7 @@ struct BeatToolsEditorTests {
         let candidate = time(1.97) // 0.03 s from beat 2.0, inside the 0.1 s threshold
 
         #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == candidate)
-        model.snapToBeats = true
+        model.beats.isSnapping = true
         #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == time(2))
     }
 
@@ -340,7 +340,7 @@ struct BeatToolsEditorTests {
         let (model, _, _, videoClip) = makeModel()
         model.selectedClipID = videoClip.id
 
-        model.cutSelectedClipAtBeats()
+        model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips.count == 5)
         #expect(model.canUndo)
@@ -365,9 +365,9 @@ struct BeatToolsEditorTests {
         // Beats every 5 ms — far below one frame (1/30 s) — would yield sub-frame
         // clips without the consecutive min-gap filter.
         let dense = stride(from: 0.2, through: 1.8, by: 0.005).map { time($0) }
-        model.beatAnalyses[media.id] = BeatAnalysis(tempoBPM: 200, beatTimes: dense)
+        model.beats.analyses[media.id] = BeatAnalysis(tempoBPM: 200, beatTimes: dense)
 
-        model.cutSelectedClipAtBeats()
+        model.beats.cutSelectedClip()
 
         let oneFrame = CMTime(value: 1, timescale: CMTimeScale(model.project.frameRate))
         let clips = model.project.videoTracks.first!.clips
@@ -380,11 +380,11 @@ struct BeatToolsEditorTests {
         let (model, media, _, videoClip) = makeModel()
         model.project.audioTracks.first!.clips = []
         model.selectedClipID = videoClip.id
-        model.beatAnalyses[media.id] = BeatAnalysis(
+        model.beats.analyses[media.id] = BeatAnalysis(
             tempoBPM: 120,
             beatTimes: [.zero, videoClip.duration])
 
-        model.cutSelectedClipAtBeats()
+        model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips == [videoClip])
         #expect(!model.canUndo)
@@ -400,7 +400,7 @@ struct BeatToolsEditorTests {
         model.project.videoTracks.first!.clips[0].pitchAlgorithm = .spectral
         model.selectedClipID = videoClip.id
 
-        model.cutSelectedClipAtBeats()
+        model.beats.cutSelectedClip()
 
         let clips = model.project.videoTracks.first!.clips
         #expect(clips.count == 5)
@@ -416,7 +416,7 @@ struct BeatToolsEditorTests {
     func cutAtBeatsPreservesScalarBezierTracks() throws {
         let fixture = makeBezierBeatCutFixture()
 
-        fixture.model.cutSelectedClipAtBeats()
+        fixture.model.beats.cutSelectedClip()
 
         let pieces = fixture.model.project.videoTracks[0].clips
             .sorted { $0.timelineStart < $1.timelineStart }
@@ -444,7 +444,7 @@ struct BeatToolsEditorTests {
     func cutAtBeatsPreservesTransformBezierTracks() throws {
         let fixture = makeBezierBeatCutFixture()
 
-        fixture.model.cutSelectedClipAtBeats()
+        fixture.model.beats.cutSelectedClip()
 
         let pieces = fixture.model.project.videoTracks[0].clips
             .sorted { $0.timelineStart < $1.timelineStart }
@@ -469,9 +469,9 @@ struct BeatToolsEditorTests {
         let targetClip = Clip(mediaID: media.id, sourceStart: .zero, duration: time(1), timelineStart: time(2.08))
         model.project.videoTracks.first!.clips = [targetClip]
         model.selectedClipID = targetClip.id
-        model.beatAlignWindowSeconds = 0.2
+        model.beats.alignWindowSeconds = 0.2
 
-        model.alignSelectedClipToBeat()
+        model.beats.alignSelectedClip()
 
         let moved = try #require(model.project.videoTracks.first!.clips.first)
         #expect(moved.timelineStart == time(2))
@@ -485,9 +485,9 @@ struct BeatToolsEditorTests {
         let mover = Clip(mediaID: media.id, sourceStart: .zero, duration: time(1), timelineStart: time(2.08))
         model.project.videoTracks.first!.clips = [blocker, mover]
         model.selectedClipID = mover.id
-        model.beatAlignWindowSeconds = 0.2
+        model.beats.alignWindowSeconds = 0.2
 
-        model.alignSelectedClipToBeat()
+        model.beats.alignSelectedClip()
 
         let moverNow = try #require(model.project.videoTracks.first!.clips.first { $0.id == mover.id })
         #expect(moverNow.timelineStart == time(2.08)) // unchanged
@@ -503,9 +503,9 @@ struct BeatToolsEditorTests {
         let bundleURL = directory.appendingPathComponent("Project.lcbundle", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let key = "abc123"
-        model.beatAnalysisKeys[media.id] = key
+        model.beats.analysisKeys[media.id] = key
 
-        await model.persistBeatCaches(to: bundleURL)
+        await model.beats.persistCaches(to: bundleURL)
 
         let cacheURL = bundleURL
             .appendingPathComponent(ProjectBundleLayout.beatCachesSubdirectory, isDirectory: true)
@@ -519,11 +519,11 @@ struct BeatToolsEditorTests {
         model.selectedClipID = videoClip.id
 
         // 1. Verify beat analysis exists
-        let analysis = try #require(model.beatAnalyses[media.id])
+        let analysis = try #require(model.beats.analyses[media.id])
         #expect(analysis.beatTimes.count == 4)
 
         // 2. Cut at beats
-        model.cutSelectedClipAtBeats()
+        model.beats.cutSelectedClip()
         #expect(model.project.videoTracks.first!.clips.count == 5)
 
         // 3. Undo
@@ -535,8 +535,8 @@ struct BeatToolsEditorTests {
             .appendingPathComponent("beat-smoke-\(UUID().uuidString)", isDirectory: true)
         let bundleURL = directory.appendingPathComponent("Smoke.lcbundle", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        model.beatAnalysisKeys[media.id] = "smoke-key"
-        await model.persistBeatCaches(to: bundleURL)
+        model.beats.analysisKeys[media.id] = "smoke-key"
+        await model.beats.persistCaches(to: bundleURL)
 
         // 5. Verify cache file exists and can be reloaded
         let cacheDir = bundleURL
@@ -546,9 +546,9 @@ struct BeatToolsEditorTests {
         #expect(reloadedAnalysis == analysis)
 
         // 6. Verify beat markers can be projected after reload
-        model.beatAnalyses.removeAll()
-        model.beatAnalyses[media.id] = reloadedAnalysis
-        let markers = model.projectedBeatMarkers()
+        model.beats.analyses.removeAll()
+        model.beats.analyses[media.id] = reloadedAnalysis
+        let markers = model.beats.projectedMarkers()
         #expect(!markers.isEmpty)
     }
 
@@ -574,9 +574,9 @@ struct BeatToolsEditorTests {
         saver.project.audioTracks.first!.clips = [
             Clip(mediaID: savedMedia.id, sourceStart: .zero, duration: time(4), timelineStart: .zero)
         ]
-        saver.beatAnalyses[savedMedia.id] = analysis
-        saver.beatAnalysisKeys[savedMedia.id] = key
-        await saver.persistBeatCaches(to: bundleURL)
+        saver.beats.analyses[savedMedia.id] = analysis
+        saver.beats.analysisKeys[savedMedia.id] = key
+        await saver.beats.persistCaches(to: bundleURL)
 
         // Reopen side: a fresh model pointed at the bundle reloads via the real entry point.
         // Production open sets projectStorageKind from ProjectLocationInspector; this
@@ -591,13 +591,13 @@ struct BeatToolsEditorTests {
             Clip(mediaID: reopenedMedia.id, sourceStart: .zero, duration: time(4), timelineStart: .zero)
         ]
 
-        reopened.loadAvailableBeatCaches()
-        await reopened.beatAnalysisTask?.value
+        reopened.beats.loadCaches()
+        await reopened.beats.task?.value
 
-        let reloaded = try #require(reopened.beatAnalyses[reopenedMedia.id])
+        let reloaded = try #require(reopened.beats.analyses[reopenedMedia.id])
         #expect(reloaded == analysis)
-        #expect(reopened.showBeatMarkers)
-        #expect(!reopened.projectedBeatMarkers().isEmpty)
+        #expect(reopened.beats.showsMarkers)
+        #expect(!reopened.beats.projectedMarkers().isEmpty)
     }
 
     private func sourceLocalTrack(_ effect: Effect) -> Keyframed<Float>? {

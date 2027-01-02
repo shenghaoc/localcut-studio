@@ -19,18 +19,18 @@ struct RecordingCountdownView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 24) {
-                Text(model.countdownRemaining > 0 ? "\(model.countdownRemaining)" : "Recording")
+                Text(model.recorder.countdownRemaining > 0 ? "\(model.recorder.countdownRemaining)" : "Recording")
                     .font(.largeTitle.weight(.bold))
                     .foregroundStyle(.white)
                     .scaleEffect(reduceMotion ? 1.0 : scale)
                     .animation(reduceMotion ? .none : .easeInOut(duration: 0.3), value: scale)
-                    .accessibilityLabel(model.countdownRemaining > 0
-                        ? "Starting in \(model.countdownRemaining) seconds"
+                    .accessibilityLabel(model.recorder.countdownRemaining > 0
+                        ? "Starting in \(model.recorder.countdownRemaining) seconds"
                         : "Recording started")
 
-                if model.countdownRemaining > 0 {
+                if model.recorder.countdownRemaining > 0 {
                     Button("Cancel Countdown") {
-                        model.cancelCountdown()
+                        model.recorder.cancelCountdown()
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -39,10 +39,10 @@ struct RecordingCountdownView: View {
             }
         }
         .onAppear {
-            announceCountdown(model.countdownRemaining)
+            announceCountdown(model.recorder.countdownRemaining)
             pulse()
         }
-        .onChange(of: model.countdownRemaining) { _, newValue in
+        .onChange(of: model.recorder.countdownRemaining) { _, newValue in
             announceCountdown(newValue)
             guard newValue > 0 else { return }
             pulse()

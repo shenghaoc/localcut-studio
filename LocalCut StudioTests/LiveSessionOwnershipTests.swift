@@ -69,9 +69,9 @@ struct LiveSessionOwnershipTests {
     }
 
     private func startPublish(_ model: EditorModel, session: WhipSession) async throws {
-        model.publishSettings.endpointURL = "http://localhost:1/whip"
+        model.publishing.settings.endpointURL = "http://localhost:1/whip"
         do {
-            try await model.startWhipPublish(config: PublishConfig(), session: session)
+            try await model.publishing.start(config: PublishConfig(), session: session)
         } catch WhipPublishStartError.audioUnavailable(let message) {
             try Test.cancel("No audio output on this host: \(message)")
         }
@@ -142,10 +142,10 @@ struct LiveSessionOwnershipTests {
                     model, session: WhipSession(client: client, budget: model.encoderBudget))
             }
             #expect(await client.publishCount == attempt)
-            #expect(model.whipSession == nil)
-            #expect(model.publishVideoTap == nil)
-            #expect(model.publishAudioBridge == nil)
-            #expect(model.publishProgramFrameSinkID == nil)
+            #expect(model.publishing.session == nil)
+            #expect(model.publishing.videoTap == nil)
+            #expect(model.publishing.audioBridge == nil)
+            #expect(model.publishing.programFrameSinkID == nil)
             // Only the Program source still holds a lease.
             #expect(await model.encoderBudget.activeCount == 1)
         }
@@ -177,7 +177,7 @@ struct LiveSessionOwnershipTests {
         let client = StubWhipClient()
         let stale = WhipSession(client: client, budget: model.encoderBudget)
         try? await stale.start(endpointURL: try #require(URL(string: "http://localhost:1/whip")))
-        model.whipSession = stale
+        model.publishing.session = stale
 
         await #expect(throws: WhipError.self) {
             try await startPublish(

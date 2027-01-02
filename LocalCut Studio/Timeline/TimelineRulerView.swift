@@ -20,7 +20,7 @@ struct TimelineRulerView: View {
 
     var body: some View {
         let markers = model.project.markers
-        let beatMarkers = model.showBeatMarkers ? model.projectedBeatMarkers() : []
+        let beatMarkers = model.beats.showsMarkers ? model.beats.projectedMarkers() : []
         let selectedMarkerID = model.selectedMarkerID
         return ZStack(alignment: .topLeading) {
             // The primary scrub gesture lives on the Canvas — *not* the ZStack —
@@ -30,7 +30,7 @@ struct TimelineRulerView: View {
                 pps: pps,
                 rulerHeight: rulerHeight,
                 tickStep: tickStep(),
-                beatMarkersRevision: model.projectedBeatTimesRevision,
+                beatMarkersRevision: model.beats.projectionRevision,
                 beatMarkers: beatMarkers
             )
             .equatable()

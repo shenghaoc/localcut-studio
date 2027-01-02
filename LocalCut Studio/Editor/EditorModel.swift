@@ -5,34 +5,10 @@ import Observation
 import LocalCutCore
 import LocalCutPlatform
 
-/// The single source of truth driving the editor UI: it owns the project, the
-/// preview `AVPlayer`, the current selection, and the timeline view state, and it
-/// rebuilds the composition whenever the arrangement changes.
+/// The open project, the selection and the view state of one editor window.
 ///
-/// ### Observation policy
-///
-/// `EditorModel` uses Swift's `@Observable` macro (Observation framework). Most
-/// stored properties are automatically tracked so that SwiftUI views re-render
-/// when they change. Each ignored property has a reason documented alongside
-/// its owner. Common categories are stable services, framework handles,
-/// task/observer lifetimes, cache bookkeeping, and operation guards.
-///
-/// **Cross-cutting notes:**
-///
-/// - **Task handles** include `coalescedCommitTask` for undo coalescing and
-///   standalone cancellation handles for capture or analysis work.
-/// - **`replayBufferManager`** is a framework object, not capture-internal
-///   state. The UI reads it only while observed `isRecording` is true;
-///   failed capture startup disables and releases the manager before returning
-///   with `isRecording == false`, then clears ring storage asynchronously.
-/// - **`closeSaveInProgress`** is a document/operation guard, separate
-///   from capture state because it prevents duplicate asynchronous close-save
-///   operations and is not rendered.
-///
-/// **When in doubt:** ask whether a SwiftUI view reads the property *directly*
-/// (not via a computed wrapper or another observed property). If yes, the
-/// property probably should NOT be ignored. If no, the annotation is likely
-/// correct.
+/// Work with state of its own, such as recording or beat analysis, lives in the
+/// owners listed below. A property is `@ObservationIgnored` when no view reads it.
 @Observable
 @MainActor
 final class EditorModel {
@@ -60,15 +36,17 @@ final class EditorModel {
     let programPanel = ProgramPanelState()
     let publishPanel = PublishPanelState()
 
-    /// The active WHIP publish session, if any. At most one publish session
-    /// may be active at a time.
-    var whipSession: WhipSession?
-    var publishVideoTap: VideoPublishTap?
-    var publishAudioBridge: AudioPublishBridge?
-    var publishProgramFrameSinkID: UUID?
-
-    /// Stored publish settings (endpoint, token, codec config).
-    let publishSettings = PublishSettings()
+    // Each owner keeps its own state and reaches the project through the editor.
+    // An owner's async method holds the editor until it returns, because only
+    // the editor keeps the owner's `unowned` reference valid.
+    @ObservationIgnored private(set) lazy var recorder = Recorder(editor: self)
+    @ObservationIgnored private(set) lazy var take = RecordedTake(editor: self)
+    @ObservationIgnored private(set) lazy var replay = ReplayBuffer(editor: self)
+    @ObservationIgnored private(set) lazy var publishing = Publishing(editor: self)
+    @ObservationIgnored private(set) lazy var audio = AudioEditing(editor: self)
+    @ObservationIgnored private(set) lazy var beats = BeatTools(editor: self)
+    @ObservationIgnored private(set) lazy var silence = SilenceRemoval(editor: self)
+    @ObservationIgnored private(set) lazy var autoCaptions = AutoCaptions(editor: self)
 
     // Selection
     var selectedClipID: Clip.ID?
@@ -81,21 +59,6 @@ final class EditorModel {
     var selectedCalloutID: CalloutClip.ID?
     /// Phase 43 auto-zoom proposals from the event log.
     var autoZoomProposals: [ZoomPanProposal] = []
-    /// Phase 44 silence detection proposals for review-before-apply.
-    var silenceProposals: [ProposedCut] = []
-    /// Tracks the in-flight silence detection task for cancellation.
-    @ObservationIgnored var silenceDetectionTask: Task<Void, Never>?
-    /// Incremented on each detection invocation to prevent stale results.
-    var silenceDetectionGeneration: Int = 0
-
-    // Auto captions (Phase 29)
-    var autoCaptions = AutoCaptionState()
-    /// In-flight transcription, cancelled in `deinit`.
-    @ObservationIgnored var autoCaptionTask: Task<Void, Never>?
-    /// Identifies the current transcription, so a cancelled one cannot report.
-    @ObservationIgnored var autoCaptionRunID: UUID?
-    /// Injected service; replaced in tests.
-    @ObservationIgnored var clipTranscriber: any ClipTranscribing = SpeechClipTranscriber()
 
     // Playback
     let player = AVPlayer()
@@ -112,27 +75,6 @@ final class EditorModel {
     /// Shared between the Media Bin toggle and the File ▸ Import… menu command
     /// so the user's preference is respected from either entry point.
     var copyImportsIntoBundle: Bool = true
-
-    // Beat tools (Phase 34)
-    /// Whether beat markers are shown on the timeline ruler. Session-only;
-    /// reset on document open because beat analyses are project-scoped.
-    var showBeatMarkers = false
-    /// Whether clip editing snaps to beat boundaries. Session-only;
-    /// reset on document open because beat analyses are project-scoped.
-    var snapToBeats = false
-    /// Global draw/snap offset in seconds, clamped by the inspector to ±200 ms.
-    /// Changing it must drop the projected-beat memo so markers, snap targets,
-    /// and cut/align reflect the new offset on the next read.
-    var beatOffsetSeconds: Double = BeatToolsDefaults.offsetSeconds {
-        didSet { invalidateProjectedBeatTimesCache() }
-    }
-    /// Maximum distance for Align to Beat in seconds.
-    var beatAlignWindowSeconds: Double = BeatToolsDefaults.alignWindowSeconds
-    /// Per-source beat analyses. Mutating this set (analysis completes, caches
-    /// load, document reset) invalidates the projected-beat memo.
-    var beatAnalyses: [MediaItem.ID: BeatAnalysis] = [:] {
-        didSet { invalidateProjectedBeatTimesCache() }
-    }
 
     // Scopes panel (colour-management feature) — session-only UI flag, not persisted.
     var showScopes: Bool = false
@@ -178,35 +120,9 @@ final class EditorModel {
     @ObservationIgnored private let previewRebuildCoordinator = PreviewRebuildCoordinator()
     @ObservationIgnored private let exportCoordinator = ExportCoordinator()
     @ObservationIgnored let documentController = DocumentController()
-    @ObservationIgnored let captureCoordinator = CaptureCoordinator()
-
-    // MARK: - Replay buffer (Phase 46)
-
-    /// The replay buffer manager for the current recording session, if any.
-    /// Ignored: UI only checks `!= nil` while observed `isRecording` is true.
-    /// Failed capture startup disables and releases it immediately, then clears
-    /// ring storage asynchronously.
-    @ObservationIgnored var replayBufferManager: ReplayBufferManager?
-    /// Whether the replay buffer is enabled for the current session.
-    var replayBufferEnabled: Bool = false
-    /// Current replay buffer duration setting.
-    var replayBufferDuration: ReplayBufferConfig.DurationOption = .seconds30
-    /// Whether a replay save is currently in progress.
-    var replaySaveInProgress: Bool = false
 
     // Skin smoothing debug
     var showSkinMask = false
-
-    /// Monotonic token guarding asynchronous loudness measurements. Bumped on any
-    /// project mutation or document load (see `invalidateLoudnessMeasurement`), so
-    /// a measurement that finishes after the project it measured has changed — an
-    /// edit, a new target, or a different document — is discarded rather than
-    /// writing a stale gain into the current project and undo stack.
-    @ObservationIgnored var loudnessMeasurementToken = 0
-
-    /// In-flight loudness measurement task. Cancelled on the next invocation
-    /// to prevent concurrent full-composition decode + DSP operations.
-    @ObservationIgnored var loudnessTask: Task<Void, Never>?
 
     /// Session cache of imported LUT filenames keyed by their bookmark, so the
     /// inspector can show a LUT's name without resolving the security-scoped
@@ -227,86 +143,10 @@ final class EditorModel {
     }
     let diagnostics: DiagnosticsAgent
 
-    // Capture engine (Phase 41)
-    var isRecorderPresented = false
-    var isStartingRecording = false
-    var isRecording = false
-    var isPausingRecording = false
-    var isStoppingRecording = false
-    var hideFloatingPanelWhileRecording = false
-    var recordingStartedAt: Date?
-    var recordingElapsedSeconds: Double = 0
-    var recordingDiskFreeBytes: Int64?
-    var recordingDiskWarning: RecordingDiskWarning?
-    var recordingSourceCount: Int = 0
-    var recordingBackpressureCount: Int = 0
-    var recordingIncludesMicrophone = false
-    var recordingMicLevel: Float = 0
-    var recordingLiveMonitorLatencyMs: Double = 0
-    var recoveredCaptureSessions: [CaptureSessionResult] = []
-    /// The recovered sessions that are being added to the timeline.
-    var importingRecoveredSessionIDs: Set<UUID> = []
-    /// Security-scoped URL for the recordings folder. Owned by `EditorModel`;
-    /// updated on `@MainActor` recording setup/teardown and stopped in `deinit`.
-    @ObservationIgnored var recordingsFolderAccessURL: URL?
-    /// In-flight recording monitor task. Cancelled in `deinit` for cleanup.
-    @ObservationIgnored var recordingMonitorTask: Task<Void, Never>?
-    /// Accumulated wall-clock time spent paused, subtracted from elapsed display.
-    /// Ignored: consumed only by `recordingElapsedSeconds` computation; the
-    /// elapsed-seconds readout IS observed.
-    @ObservationIgnored var recordingPausedDuration: TimeInterval = 0
-    /// Wall-clock time when the current pause started, or nil if not paused.
-    @ObservationIgnored var pauseStartedAt: Date?
-
-    // Phase 42 — Recorder UX
-    var isCountdownActive = false
-    var countdownSeconds = 3
-    var countdownRemaining = 0
-    var isPaused = false
-    var hasLastRecordingTake = false
-    // Retake / recording-landing plumbing — ignored because the UI-facing flags
-    // (isRecording, isPaused, hasLastRecordingTake, activePiPPreset) are observed;
-    // these backing fields are only consumed by capture/retake logic.
-    /// Stored request for retake: replaces the most recent chunk-set in the same
-    /// timeline slot.
-    @ObservationIgnored var lastRecordingRequest: CaptureStartRequest?
-    /// Tracks the timeline slots occupied by the most recent recording landing,
-    /// so retake can replace them without touching unrelated tracks.
-    /// Ignored: consumed only by capture/retake logic; the UI reads
-    /// `hasLastRecordingTake` (observed) instead. (`RecorderUITestHarnessView`
-    /// reads `.isEmpty` directly, but that view is `#if DEBUG` only.)
-    @ObservationIgnored var lastRecordingSlots: [RecordingSlot] = []
-    /// When set, `landCaptureSession` uses these positions instead of capture PTS
-    /// so a retake lands in the original timeline slot.
-    @ObservationIgnored var retakeTimelinePositions: [RecordingSlotKey: CMTime] = [:]
-    /// Captured before a retake removes the old chunk set; landing registers one
-    /// undo step spanning both removal and replacement.
-    @ObservationIgnored var retakeUndoBefore: ProjectState?
-    @ObservationIgnored var retakePreviousSlots: [RecordingSlot] = []
-    /// Track indices from the original recording, keyed by source/chunk, so
-    /// retake can reinsert each replacement track at the same stack position.
-    @ObservationIgnored var retakeTrackIndices: [RecordingSlotKey: Int] = [:]
-    /// PiP preset applied to webcam tracks.
-    var activePiPPreset: PiPPreset?
-    /// Snapshot of the PiP preset from the last recording, for retake restores.
-    /// Ignored: backing field for retake logic; `activePiPPreset` IS observed.
-    @ObservationIgnored var lastRecordingPiPPreset: PiPPreset?
-    /// Floating control panel controller.
-    @ObservationIgnored let floatingPanelController = FloatingPanelController()
-
     /// AVPlayer time observer. Installed on `@MainActor`, removed in `deinit`.
     @ObservationIgnored private var timeObserver: Any?
     /// AVPlayer end-of-item observer. Installed on `@MainActor`, removed in `deinit`.
     @ObservationIgnored private var endObserver: NSObjectProtocol?
-    @ObservationIgnored let beatAnalyzer = BeatAnalyzer()
-    // Beat-analysis cache — ignored: these are memoisation plumbing for
-    // `projectedBeatTimes`; the UI reads the computed output, not these tokens.
-    /// In-flight beat-analysis task.
-    @ObservationIgnored var beatAnalysisTask: Task<Void, Never>?
-    @ObservationIgnored var beatAnalysisKeys: [MediaItem.ID: String] = [:]
-    @ObservationIgnored var cachedProjectedBeatTimes: [CMTime] = []
-    @ObservationIgnored var projectedBeatTimesRevision: Int = 0
-    @ObservationIgnored var lastProjectedBeatTimesRevision: Int = -1
     /// Active overlay source registry ID for the current preview.
     @ObservationIgnored var activeOverlaySourceRegistryID: UUID?
 
@@ -465,18 +305,12 @@ final class EditorModel {
 
     isolated deinit {
         previewRebuildCoordinator.cancelAll()
-        beatAnalysisTask?.cancel()
-        recordingMonitorTask?.cancel()
-        silenceDetectionTask?.cancel()
-        autoCaptionTask?.cancel()
         coalescedCommitTask?.cancel()
-        loudnessTask?.cancel()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         EffectCompositor.releaseOverlaySources(for: activeOverlaySourceRegistryID)
         for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
         bundleAccessURL?.stopAccessingSecurityScopedResource()
-        recordingsFolderAccessURL?.stopAccessingSecurityScopedResource()
     }
 
     /// Starts or stops the diagnostics agent to match the panel's visibility.
@@ -538,7 +372,7 @@ final class EditorModel {
     /// layout the beats project through changes.
     func scheduleRebuild() {
         rebuildClipIndex()
-        invalidateProjectedBeatTimesCache()
+        beats.invalidateProjection()
         previewRebuildCoordinator.scheduleRebuild(model: self)
     }
 
@@ -762,7 +596,7 @@ final class EditorModel {
         guard let id = selectedClipID else { return }
         performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
             mutateClip(id: id, transform)
-            self.invalidateProjectedBeatTimesCache()
+            self.beats.invalidateProjection()
         }
     }
 
@@ -771,7 +605,7 @@ final class EditorModel {
         guard let id = selectedClipID else { return }
         performUndoable(actionName) {
             mutateClip(id: id, transform)
-            self.invalidateProjectedBeatTimesCache()
+            self.beats.invalidateProjection()
             scheduleRebuild()
         }
     }
@@ -887,7 +721,7 @@ final class EditorModel {
     }
 
     /// The track and index hosting `id`, or nil if not found.
-    private func trackAndIndex(of id: Clip.ID) -> (track: Track, index: Int)? {
+    func trackAndIndex(of id: Clip.ID) -> (track: Track, index: Int)? {
         for track in allTracks {
             if let index = track.clips.firstIndex(where: { $0.id == id }) {
                 return (track, index)

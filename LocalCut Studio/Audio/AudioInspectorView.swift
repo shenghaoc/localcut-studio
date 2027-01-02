@@ -55,7 +55,7 @@ struct AudioInspectorView: View {
                     if !editing { model.commitCoalescedUndo() }
                 },
                 resetAction: {
-                    model.setMasterGain(1, coalesced: true)
+                    model.audio.setMasterGain(1, coalesced: true)
                     model.commitCoalescedUndo()
                 })
 
@@ -164,7 +164,7 @@ struct AudioInspectorView: View {
                 step: 0.5,
                 onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
                 resetAction: {
-                    model.updateVoiceCleanup("Reset Loudness Normalisation") {
+                    model.audio.updateVoiceCleanup("Reset Loudness Normalisation") {
                         $0.loudness.enabled = false
                         $0.loudness.appliedGainDB = 0
                         $0.loudness.measuredLUFS = nil
@@ -173,7 +173,7 @@ struct AudioInspectorView: View {
                 })
             HStack {
                 Button("Measure Now") {
-                    model.measureCurrentProjectLoudness()
+                    model.audio.measureLoudness()
                 }
                 .disabled(model.project.duration.seconds < 3)
                 .help(model.project.duration.seconds < 3
@@ -310,7 +310,7 @@ struct AudioInspectorView: View {
             resetAction: {
                 var input = model.project.trackInput(for: track.id)
                 input.gain = 1
-                model.setTrackInput(input, coalesced: true)
+                model.audio.setTrackInput(input, coalesced: true)
                 model.commitCoalescedUndo()
             })
     }
@@ -318,14 +318,14 @@ struct AudioInspectorView: View {
     private var masterGainBinding: Binding<Double> {
         Binding(
             get: { AudioGainMapping.decibels(fromLinear: Double(model.project.masterGain)) },
-            set: { model.setMasterGain(Float(AudioGainMapping.linear(fromDecibels: $0)), coalesced: true) })
+            set: { model.audio.setMasterGain(Float(AudioGainMapping.linear(fromDecibels: $0)), coalesced: true) })
     }
 
     private var loudnessPresetBinding: Binding<LoudnessPreset> {
         Binding(
             get: { model.project.voiceCleanup.loudness.preset },
             set: { newValue in
-                model.updateVoiceCleanup("Set Loudness Target") {
+                model.audio.updateVoiceCleanup("Set Loudness Target") {
                     $0.loudness.preset = newValue
                     if newValue != .custom {
                         $0.loudness.customTargetLUFS = newValue.targetLUFS
@@ -344,7 +344,7 @@ struct AudioInspectorView: View {
         Binding(
             get: { model.project.voiceCleanup.loudness.customTargetLUFS },
             set: { newValue in
-                model.updateVoiceCleanup(coalesced: true,
+                model.audio.updateVoiceCleanup(coalesced: true,
                                          target: AnyHashable("audio.voiceCleanup.loudness.target")) {
                     $0.loudness.customTargetLUFS = newValue
                     $0.loudness.refreshAppliedGainFromMeasurement()
@@ -359,7 +359,7 @@ struct AudioInspectorView: View {
         Binding(
             get: { model.project.voiceCleanup.loudness.appliedGainDB },
             set: { newValue in
-                model.updateVoiceCleanup(coalesced: true,
+                model.audio.updateVoiceCleanup(coalesced: true,
                                          target: AnyHashable("audio.voiceCleanup.loudness.gain")) {
                     $0.loudness.appliedGainDB = newValue
                     $0.loudness.enabled = newValue != 0
@@ -380,7 +380,7 @@ struct AudioInspectorView: View {
             set: { newValue in
                 var input = model.project.trackInput(for: track.id)
                 input.gain = Float(AudioGainMapping.linear(fromDecibels: newValue))
-                model.setTrackInput(input, coalesced: true)
+                model.audio.setTrackInput(input, coalesced: true)
             })
     }
 
@@ -389,7 +389,7 @@ struct AudioInspectorView: View {
         Binding(
             get: { model.project.voiceCleanup[keyPath: keyPath] },
             set: { newValue in
-                model.updateVoiceCleanup(coalesced: true, target: AnyHashable(target)) {
+                model.audio.updateVoiceCleanup(coalesced: true, target: AnyHashable(target)) {
                     $0[keyPath: keyPath] = newValue
                 }
             })
@@ -400,7 +400,7 @@ struct AudioInspectorView: View {
         Binding(
             get: { !model.project.voiceCleanup[keyPath: bypassKeyPath] },
             set: { enabled in
-                model.updateVoiceCleanup("Toggle Voice Cleanup Insert", target: AnyHashable(target)) {
+                model.audio.updateVoiceCleanup("Toggle Voice Cleanup Insert", target: AnyHashable(target)) {
                     $0[keyPath: bypassKeyPath] = !enabled
                 }
             })
@@ -496,7 +496,7 @@ struct AudioClipFadesInspectorView: View {
             set: { newValue in
                 var envelope = clip.volumeEnvelope
                 envelope[keyPath: keyPath] = CMTime(seconds: newValue, preferredTimescale: 600)
-                model.setClipVolumeEnvelope(envelope, clipID: clip.id, coalesced: true)
+                model.audio.setVolumeEnvelope(envelope, clipID: clip.id, coalesced: true)
             })
     }
 }
