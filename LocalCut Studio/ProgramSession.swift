@@ -115,6 +115,10 @@ actor ProgramSession {
     /// reentrant `start()` calls during the async capture startup phase.
     private var isStarting = false
 
+    /// The stop of this session, kept so that a second one gets the same result:
+    /// a capture failure and the Stop button can arrive together.
+    private var stopTask: Task<ProgramSessionResult, any Error>?
+
     /// The encoder budget shared across the app.
     private let budget: EncoderBudget
 
@@ -204,6 +208,7 @@ actor ProgramSession {
             throw ProgramSessionError.sessionAlreadyRunning
         }
         isStarting = true
+        stopTask = nil
         let sources = captureSources.map(\.descriptor)
         guard !sources.isEmpty else {
             isStarting = false
@@ -253,12 +258,10 @@ actor ProgramSession {
             var encoderConfigs: [UUID: CaptureEncoderConfig] = [:]
             for source in sources {
                 if source.kind.isVideo {
-                    let pixels = (source.width ?? 1920) * (source.height ?? 1080)
-                    let fps = source.frameRate ?? 30
-                    let bitrate = min(80_000_000, max(4_000_000, Int(Double(pixels) * fps * 0.08)))
+                    let encoding = videoEncoding(for: source)
                     encoderConfigs[source.id] = CaptureEncoderConfig(
-                        codec: "h264",
-                        bitrate: bitrate,
+                        codec: encoding.codec.rawValue,
+                        bitrate: encoding.bitrate,
                         fragmentIntervalUs: 2_000_000)
                 } else {
                     encoderConfigs[source.id] = CaptureEncoderConfig(
@@ -292,6 +295,15 @@ actor ProgramSession {
                 sceneId: scenes[0].id,
                 atUs: sessionStartHostTimeUs)))
 
+            // A dead writer ends the session, so that what was recorded lands.
+            let onSourceFailed: @Sendable (CaptureSourceDescriptor, String) -> Void = { [weak self] source, reason in
+                Task {
+                    await self?.handleCaptureStopError(
+                        sourceID: source.id,
+                        error: CaptureEngineError.writerFinishFailed("\(source.displayName): \(reason)"))
+                }
+            }
+
             for captureSource in captureSources {
                 let source = captureSource.descriptor
                 let tap = LiveComposeTap(sourceID: source.id)
@@ -303,10 +315,11 @@ actor ProgramSession {
                         source: source,
                         outputURL: dir.appendingPathComponent(source.relativePath),
                         mediaType: .video,
-                        outputSettings: videoOutputSettings(for: source),
+                        outputSettings: videoEncoding(for: source).outputSettings,
                         fragmentInterval: CMTime(value: 2, timescale: 1),
                         sessionStartHostTimeUs: sessionStartHostTimeUs,
-                        manifest: manifest)
+                        manifest: manifest,
+                        onFailure: onSourceFailed)
                 } else {
                     writer = try ContinuousCaptureWriter(
                         source: source,
@@ -315,7 +328,8 @@ actor ProgramSession {
                         outputSettings: audioOutputSettings(for: source),
                         fragmentInterval: CMTime(value: 2, timescale: 1),
                         sessionStartHostTimeUs: sessionStartHostTimeUs,
-                        manifest: manifest)
+                        manifest: manifest,
+                        onFailure: onSourceFailed)
                 }
                 writers[source.id] = writer
 
@@ -397,17 +411,25 @@ actor ProgramSession {
 
     /// Stops the session, finishes all writers, and returns the result.
     /// ISO track URLs and scene-switch data are included for layout
-    /// track landing.
+    /// track landing. Every later stop gets the same result, so a capture error and
+    /// the user can both stop the session in any order.
     func stop() async throws -> ProgramSessionResult {
+        if let stopTask { return try await stopTask.value }
         guard isRunning else {
             throw ProgramSessionError.cancelled
         }
+        let task = Task { try await finish() }
+        stopTask = task
+        return try await task.value
+    }
 
+    private func finish() async throws -> ProgramSessionResult {
         guard let sid = sessionID, let dir = sessionURL else {
             throw ProgramSessionError.cancelled
         }
 
-        let stopTimeUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
+        let stopTimeUs = CaptureManifest.microseconds(from: stopTime)
 
         // Stop live capture before closing taps/writers so no late samples race
         // with writer finalization.
@@ -427,7 +449,7 @@ actor ProgramSession {
             for (sourceID, writer) in writers {
                 group.addTask {
                     do {
-                        return (sourceID, .success(try await writer.finish()))
+                        return (sourceID, .success(try await writer.finish(at: stopTime)))
                     } catch {
                         return (sourceID, .failure(error))
                     }
@@ -448,9 +470,12 @@ actor ProgramSession {
             appendRecord(.sourceEnded(record))
         }
 
-        // Write finalize record.
+        // Finalize only a clean stop. A session with a failed writer stays open
+        // in its manifest, so recovery offers the part that reached the disk.
         let durationUs = stopTimeUs - sessionStartHostTimeUs
-        appendRecord(.finalize(CaptureFinalizeRecord(atUs: stopTimeUs, durationUs: durationUs)))
+        if finishFailures.isEmpty {
+            appendRecord(.finalize(CaptureFinalizeRecord(atUs: stopTimeUs, durationUs: durationUs)))
+        }
 
         // Close manifest.
         manifestWriter?.close()
@@ -521,7 +546,7 @@ actor ProgramSession {
     /// user knows the recording is compromised.
     private func handleCaptureStopError(sourceID: UUID, error: Error) {
         NSLog("[ProgramSession] capture stop error for source \(sourceID): \(error)")
-        guard isRunning else { return }
+        guard isRunning, stopTask == nil else { return }
         let failureMessage = ProgramSessionError.captureFailed(error.localizedDescription).errorDescription
             ?? "Program capture failed: \(error.localizedDescription)"
         let handler = onCaptureFailure
@@ -582,10 +607,11 @@ actor ProgramSession {
         for session in runningSessions.values {
             await session.stop()
         }
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         await withTaskGroup(of: Void.self) { group in
             for writer in writers.values {
                 group.addTask {
-                    _ = try? await writer.finish()
+                    _ = try? await writer.finish(at: stopTime)
                 }
             }
         }
@@ -612,15 +638,11 @@ actor ProgramSession {
         manifestErrors.removeAll()
     }
 
-    /// Video output settings for a capture source.
-    private func videoOutputSettings(for source: CaptureSourceDescriptor) -> [String: Any] {
-        let width = source.width ?? 1920
-        let height = source.height ?? 1080
-        return [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-        ]
+    private func videoEncoding(for source: CaptureSourceDescriptor) -> CaptureVideoEncoding {
+        CaptureVideoEncoding(
+            width: source.width ?? 1920,
+            height: source.height ?? 1080,
+            frameRate: source.frameRate ?? 30)
     }
 
     private func audioOutputSettings(for source: CaptureSourceDescriptor) -> [String: Any] {

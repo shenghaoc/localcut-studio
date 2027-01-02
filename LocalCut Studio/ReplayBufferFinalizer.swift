@@ -84,152 +84,111 @@ enum ReplayBufferFinalizer: Sendable {
         let outputEnd = plans.map(\.timelineEnd).max() ?? .zero
         let overallDuration = outputEnd - outputStart
 
-        // Create the output writer.
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
         writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
-        let writerBox = WriterBox(writer)
 
-        // Process each source file and collect reader/track info.
-        var sourceReaders: [SourceReader] = []
-
+        var readers: [AVAssetReader] = []
+        var pipes: [TrackPipe] = []
         for plan in plans {
             let asset = AVURLAsset(url: plan.sourceURL)
-            let isReadable = (try? await asset.load(.isReadable)) ?? false
-            guard isReadable else {
-                log.warning("Source file not readable: \(plan.sourceURL.lastPathComponent)")
-                continue
-            }
-
-            let reader: AVAssetReader
-            do {
-                reader = try AVAssetReader(asset: asset)
-            } catch {
-                log.warning("Could not create reader for \(plan.sourceURL.lastPathComponent): \(error.localizedDescription)")
-                continue
-            }
-
+            let reader = try AVAssetReader(asset: asset)
             reader.timeRange = CMTimeRange(start: plan.sourceStart, duration: plan.sourceDuration)
 
-            let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-            let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-            let tracks = Array(videoTracks.prefix(1)) + audioTracks
-            var pipes: [TrackPipe] = []
-
-            for track in tracks {
-                let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-                guard reader.canAdd(readerOutput) else { continue }
-                reader.add(readerOutput)
-
-                let writerInput = AVAssetWriterInput(mediaType: track.mediaType, outputSettings: nil)
-                guard writer.canAdd(writerInput) else { continue }
-                writer.add(writerInput)
-
-                pipes.append(TrackPipe(readerOutput: readerOutput, writerInput: writerInput))
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            for track in Array(videoTracks.prefix(1)) + audioTracks {
+                let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+                let input = AVAssetWriterInput(mediaType: track.mediaType, outputSettings: nil)
+                guard reader.canAdd(output), writer.canAdd(input) else { continue }
+                pipes.append(TrackPipe(
+                    provider: reader.outputProvider(for: output),
+                    receiver: writer.inputReceiver(for: input),
+                    timelineOffset: plan.timelineOffset - outputStart))
             }
-
-            if !pipes.isEmpty {
-                sourceReaders.append(SourceReader(
-                    reader: reader,
-                    pipes: pipes,
-                    timelineOffset: plan.timelineOffset))
-            }
+            readers.append(reader)
         }
 
-        guard !sourceReaders.isEmpty else {
+        guard !pipes.isEmpty else {
             throw ReplayBufferError.finalizeFailed("No valid tracks found in source files.")
         }
 
-        // Start the writer session.
-        guard writer.startWriting() else {
-            throw ReplayBufferError.writerStartFailed(writer.error?.localizedDescription ?? "unknown")
+        do {
+            try writer.start()
+        } catch {
+            throw ReplayBufferError.writerStartFailed(error.localizedDescription)
         }
         writer.startSession(atSourceTime: .zero)
 
-        // Start all readers first to allow concurrent, interleaved writing.
-        for source in sourceReaders {
-            guard source.reader.startReading() else {
-                log.warning("Could not start reader: \(source.reader.error?.localizedDescription ?? "unknown")")
-                continue
-            }
-        }
-
-        // Process all pipes concurrently across all sources to maintain
-        // proper interleaving for AVAssetWriter.
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let group = DispatchGroup()
-            let writerQueue = DispatchQueue(label: "com.localcutstudio.replay.writer")
-
-            for source in sourceReaders {
-                guard source.reader.status == .reading else { continue }
-                for pipe in source.pipes {
-                    group.enter()
-                    pipe.writerInput.requestMediaDataWhenReady(on: writerQueue) {
-                        while pipe.writerInput.isReadyForMoreMediaData {
-                            guard let sample = pipe.readerOutput.copyNextSampleBuffer() else {
-                                pipe.writerInput.markAsFinished()
-                                group.leave()
-                                return
-                            }
-                            let rebased = sampleByRebasing(
-                                sample,
-                                timelineOffset: source.timelineOffset,
-                                outputStart: outputStart) ?? sample
-                            if !pipe.writerInput.append(rebased) {
-                                pipe.writerInput.markAsFinished()
-                                group.leave()
-                                return
-                            }
-                        }
-                    }
+        do {
+            for reader in readers {
+                do {
+                    try reader.start()
+                } catch {
+                    throw ReplayBufferError.readerStartFailed(error.localizedDescription)
                 }
             }
-
-            group.notify(queue: writerQueue) {
-                continuation.resume()
+            // Copy every track at once: the writer interleaves, so one track
+            // cannot run ahead of the others.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for pipe in pipes {
+                    group.addTask { try await pipe.copy() }
+                }
+                try await group.waitForAll()
             }
+        } catch {
+            for reader in readers { reader.cancelReading() }
+            writer.cancelWriting()
+            throw error
         }
 
-        // Finish writing.
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            writerBox.writer.finishWriting {
-                if let error = writerBox.writer.error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            throw ReplayBufferError.finalizeFailed(
+                writer.error?.localizedDescription ?? "the file did not complete")
         }
 
         return overallDuration
     }
 
-    private struct SourceReader {
-        let reader: AVAssetReader
-        let pipes: [TrackPipe]
-        let timelineOffset: CMTime
-    }
-
-    /// `@unchecked Sendable`: queue-confined wrapper for the non-`Sendable`
-    /// `AVAssetReaderTrackOutput` + `AVAssetWriterInput` pair. Each pipe is
-    /// accessed only from `requestMediaDataWhenReady(on: writerQueue)` pump
-    /// callbacks on the same serial `writerQueue`.
+    /// Copies one track without re-encoding, moved by `timelineOffset`.
+    ///
+    /// `@unchecked Sendable`: the provider and receiver are non-`Sendable`, but
+    /// only the one task that runs `copy()` uses them.
     nonisolated private final class TrackPipe: @unchecked Sendable {
-        let readerOutput: AVAssetReaderTrackOutput
-        let writerInput: AVAssetWriterInput
+        private let provider: AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>
+        private let receiver: AVAssetWriterInput.SampleBufferReceiver
+        private let timelineOffset: CMTime
 
-        init(readerOutput: AVAssetReaderTrackOutput,
-             writerInput: AVAssetWriterInput) {
-            self.readerOutput = readerOutput
-            self.writerInput = writerInput
+        init(provider: AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>,
+             receiver: AVAssetWriterInput.SampleBufferReceiver,
+             timelineOffset: CMTime) {
+            self.provider = provider
+            self.receiver = receiver
+            self.timelineOffset = timelineOffset
         }
-    }
 
-    /// `@unchecked Sendable`: immutable wrapper for non-`Sendable` `AVAssetWriter`.
-    nonisolated private final class WriterBox: @unchecked Sendable {
-        let writer: AVAssetWriter
+        func copy() async throws {
+            // A pending `append` on another track ignores cancellation and waits
+            // for the writer to want its data, so finish on an error too.
+            defer { receiver.finish() }
+            while let sample = try await provider.next() {
+                guard let moved = try movedSample(sample) else { continue }
+                try await receiver.append(moved)
+            }
+        }
 
-        init(_ writer: AVAssetWriter) {
-            self.writer = writer
+        /// Nil for a buffer that only marks an edit and holds no media.
+        private func movedSample(
+            _ sample: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>
+        ) throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent>? {
+            try sample.withUnsafeSampleBuffer { buffer in
+                guard CMSampleBufferGetNumSamples(buffer) > 0 else { return nil }
+                guard let copy = ReplayBufferFinalizer.sampleByMoving(buffer, by: timelineOffset) else {
+                    throw ReplayBufferError.finalizeFailed("A sample could not be retimed.")
+                }
+                nonisolated(unsafe) let moved = copy
+                return CMReadySampleBuffer(unsafeBuffer: moved)
+            }
         }
     }
 
@@ -245,15 +204,14 @@ enum ReplayBufferFinalizer: Sendable {
             let reader = try AVAssetReader(asset: asset)
             reader.timeRange = CMTimeRange(start: scanStart, end: requestedStart)
             let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-            output.alwaysCopiesSampleData = false
             guard reader.canAdd(output) else { return requestedStart }
-            reader.add(output)
-            guard reader.startReading() else { return requestedStart }
+            let provider = reader.outputProvider(for: output)
+            try reader.start()
 
             var latestSync: CMTime?
-            while let sample = output.copyNextSampleBuffer() {
-                let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-                if pts <= requestedStart, KeyframeDetector.isKeyframe(sample) {
+            while let sample = try await provider.next() {
+                let pts = sample.presentationTimeStamp
+                if pts <= requestedStart, sample.withUnsafeSampleBuffer({ KeyframeDetector.isKeyframe($0) }) {
                     latestSync = pts
                 }
             }
@@ -263,9 +221,8 @@ enum ReplayBufferFinalizer: Sendable {
         }
     }
 
-    nonisolated private static func sampleByRebasing(_ sample: CMSampleBuffer,
-                                                     timelineOffset: CMTime,
-                                                     outputStart: CMTime) -> CMSampleBuffer? {
+    nonisolated private static func sampleByMoving(_ sample: CMSampleBuffer,
+                                                   by offset: CMTime) -> CMSampleBuffer? {
         var timingCount: CMItemCount = 0
         let countStatus = CMSampleBufferGetSampleTimingInfoArray(
             sample,
@@ -289,12 +246,10 @@ enum ReplayBufferFinalizer: Sendable {
 
         for index in timing.indices {
             if timing[index].presentationTimeStamp.isValid {
-                timing[index].presentationTimeStamp =
-                    timing[index].presentationTimeStamp + timelineOffset - outputStart
+                timing[index].presentationTimeStamp = timing[index].presentationTimeStamp + offset
             }
             if timing[index].decodeTimeStamp.isValid {
-                timing[index].decodeTimeStamp =
-                    timing[index].decodeTimeStamp + timelineOffset - outputStart
+                timing[index].decodeTimeStamp = timing[index].decodeTimeStamp + offset
             }
         }
 

@@ -8,9 +8,10 @@ import LocalCutCore
 struct ProgramPanel: View {
     @Bindable var model: EditorModel
 
-    @State private var programState = ProgramPanelState()
     @State private var editingSceneDraft: SceneEditorDraft?
     @FocusState private var receivesProgramHotkeys: Bool
+
+    private var programState: ProgramPanelState { model.programPanel }
 
     private var scenes: [SceneDefinition] {
         model.project.sceneDoc.scenes
@@ -58,19 +59,12 @@ struct ProgramPanel: View {
         .focused($receivesProgramHotkeys)
         .onAppear {
             programState.refreshCapability(budget: model.encoderBudget)
-            programState.syncSessionState(model: model, scenes: scenes)
             receivesProgramHotkeys = true
-        }
-        .onDisappear {
-            programState.teardownIfRunning(budget: model.encoderBudget, model: model)
         }
         .onChange(of: programState.isRunning) { _, isRunning in
             if isRunning {
                 receivesProgramHotkeys = true
             }
-        }
-        .onChange(of: model.programSession != nil) { _, _ in
-            programState.syncSessionState(model: model, scenes: scenes)
         }
         .onKeyPress { press in
             guard programState.isRunning,

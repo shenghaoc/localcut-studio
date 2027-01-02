@@ -625,6 +625,7 @@ extension EditorModel {
 
     private var hasActiveRecordingLifecycle: Bool {
         isCountdownActive || isRecording || isPaused || isStartingRecording || isPausingRecording || isStoppingRecording
+            || programSession != nil
     }
 
     private func recordingLifecycleBlockMessage(action: String) -> String {
@@ -642,6 +643,9 @@ extension EditorModel {
         }
         if isPaused {
             return "Resume and stop the recording before \(action)."
+        }
+        if programSession != nil {
+            return "Stop the Program session before \(action)."
         }
         return "Stop the recording before \(action)."
     }

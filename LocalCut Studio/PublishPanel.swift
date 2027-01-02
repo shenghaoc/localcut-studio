@@ -2,8 +2,13 @@ import SwiftUI
 import LocalCutCore
 
 struct PublishPanel: View {
-    @Bindable var model: EditorModel
-    @State private var publishState = PublishPanelState()
+    let model: EditorModel
+    @Bindable private var publishState: PublishPanelState
+
+    init(model: EditorModel) {
+        self.model = model
+        publishState = model.publishPanel
+    }
 
     var body: some View {
         Form {

@@ -1,7 +1,6 @@
 import Foundation
 import AVFoundation
 import CoreMedia
-import VideoToolbox
 import LocalCutCore
 import LocalCutDomain
 
@@ -28,6 +27,7 @@ public actor CaptureCoordinator {
         /// Callbacks for stream events, stored for resume().
         var onStreamStopped: (@Sendable (Error) -> Void)?
         var onBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)?
+        var onSourceFailed: (@Sendable (CaptureSourceDescriptor, String) -> Void)?
         var onMicrophoneLevel: (@Sendable (Float) -> Void)?
         var onEncodedChunk: (@Sendable (EncodedChunk) -> Void)?
         /// Monotonically increasing chunk counter for unique file names. Incremented
@@ -55,12 +55,15 @@ public actor CaptureCoordinator {
 
     public init() {}
 
+    /// Returns a warning to show when the encoder may not keep up.
+    @discardableResult
     public func start(_ request: CaptureStartRequest,
                encoderBudget: EncoderBudget? = nil,
                onStreamStopped: (@Sendable (Error) -> Void)? = nil,
                onBackpressure: (@Sendable (CaptureSourceDescriptor) -> Void)? = nil,
+               onSourceFailed: (@Sendable (CaptureSourceDescriptor, String) -> Void)? = nil,
                onMicrophoneLevel: (@Sendable (Float) -> Void)? = nil,
-               onEncodedChunk: (@Sendable (EncodedChunk) -> Void)? = nil) async throws {
+               onEncodedChunk: (@Sendable (EncodedChunk) -> Void)? = nil) async throws -> String? {
         guard state == .idle else { throw CaptureEngineError.alreadyRecording }
         state = .starting
         var didStartRecording = false
@@ -82,15 +85,14 @@ public actor CaptureCoordinator {
             throw CaptureEngineError.captureSessionFailed(capability.reason)
         }
         // Phase 41: one/two video streams need .accelerated, three or more need
-        // .pro headroom (extra encoders / memory).
+        // .pro headroom (memory).
         if videoStreamCount >= 3, capability.tier < .pro {
             throw CaptureEngineError.captureSessionFailed(
                 "Recording three or more video sources requires a Pro-tier Mac.")
         }
 
-        // Per-source resolution / fps preflight: compute the total pixel rate and
-        // validate it against the tier's budget so a 4K60 config on accelerated
-        // tier is rejected before capture starts rather than dropping mid-record.
+        // Resolution / fps preflight: refuse, or warn about, a configuration that
+        // the encoder may not sustain, before capture starts.
         var totalPixelRate: Double = 0
         if let target = request.target {
             let size = target.outputSize
@@ -100,12 +102,7 @@ public actor CaptureCoordinator {
             let camSize = Self.webcamDimensions(deviceID: webcamDeviceID)
             totalPixelRate += Double(camSize.width * camSize.height) * request.frameRate
         }
-        let budget = Self.maxPixelRate(for: capability.tier)
-        let budgetFormatted = Int(budget / 1_000_000)
-        if totalPixelRate > budget {
-            throw CaptureEngineError.captureSessionFailed(
-                "Total capture rate (\(Int(totalPixelRate / 1_000_000).formatted()) MPx/s) exceeds the \(capability.tier == .accelerated ? "Accelerated" : "Pro") tier budget of \(budgetFormatted) MPx/s. Lower resolution or frame rate, or reduce the number of video sources.")
-        }
+        let encoderWarning = try request.capabilities.checkCapturePixelRate(totalPixelRate)
 
         try await Self.preflightPermissions(for: request)
 
@@ -155,24 +152,23 @@ public actor CaptureCoordinator {
                 width: size.width,
                 height: size.height,
                 frameRate: request.frameRate)
-            let settings = Self.videoSettings(
-                width: size.width,
-                height: size.height,
-                bitrate: Self.videoBitrate(width: size.width, height: size.height, frameRate: request.frameRate))
+            let encoding = CaptureVideoEncoding(
+                width: size.width, height: size.height, frameRate: request.frameRate)
             let writer = try ContinuousCaptureWriter(
                 source: source,
                 outputURL: directoryURL.appendingPathComponent(source.relativePath),
                 mediaType: .video,
-                outputSettings: settings,
+                outputSettings: encoding.outputSettings,
                 fragmentInterval: fragment,
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
-                codec: "h264",
-                bitrate: Self.videoBitrate(width: size.width, height: size.height, frameRate: request.frameRate),
+                codec: encoding.codec.rawValue,
+                bitrate: encoding.bitrate,
                 fragmentIntervalUs: CaptureManifest.microseconds(from: fragment))
             writers.append(writer)
             screenVideoWriter = writer
@@ -194,6 +190,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -219,7 +216,8 @@ public actor CaptureCoordinator {
             // Match the writer to the camera's native dimensions so frames are
             // not rescaled by the encoder; fall back to 720p if unavailable.
             let camSize = Self.webcamDimensions(deviceID: webcamDeviceID)
-            let bitrate = Self.videoBitrate(width: camSize.width, height: camSize.height, frameRate: request.frameRate)
+            let encoding = CaptureVideoEncoding(
+                width: camSize.width, height: camSize.height, frameRate: request.frameRate)
             let source = CaptureSourceDescriptor(
                 kind: .webcam,
                 displayName: "Webcam",
@@ -231,19 +229,17 @@ public actor CaptureCoordinator {
                 source: source,
                 outputURL: directoryURL.appendingPathComponent(source.relativePath),
                 mediaType: .video,
-                outputSettings: Self.videoSettings(
-                    width: camSize.width,
-                    height: camSize.height,
-                    bitrate: bitrate),
+                outputSettings: encoding.outputSettings,
                 fragmentInterval: fragment,
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
-                codec: "h264",
-                bitrate: bitrate,
+                codec: encoding.codec.rawValue,
+                bitrate: encoding.bitrate,
                 fragmentIntervalUs: CaptureManifest.microseconds(from: fragment))
             writers.append(writer)
             sessions.append(AVCaptureSampleSession(deviceID: webcamDeviceID, mediaType: .video, writer: writer))
@@ -265,6 +261,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: onBackpressure,
+                onFailure: onSourceFailed,
                 onEncodedChunk: onEncodedChunk)
             descriptors.append(source)
             encoders[source.id] = CaptureEncoderConfig(
@@ -323,6 +320,7 @@ public actor CaptureCoordinator {
                 startRequest: request,
                 onStreamStopped: onStreamStopped,
                 onBackpressure: onBackpressure,
+                onSourceFailed: onSourceFailed,
                 onMicrophoneLevel: onMicrophoneLevel,
                 onEncodedChunk: onEncodedChunk,
                 currentTarget: request.target,
@@ -363,12 +361,14 @@ public actor CaptureCoordinator {
         await activeSession?.eventLogWriter?.startMonitoring()
         state = .recording
         didStartRecording = true
+        return encoderWarning
     }
 
     public func stop() async throws -> CaptureSessionResult {
         guard state == .recording || state == .paused, let active = activeSession else {
             throw CaptureEngineError.notRecording
         }
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         state = .stopping
         activeSession = nil
 
@@ -406,7 +406,7 @@ public actor CaptureCoordinator {
                 let sourceID = writer.source.id
                 group.addTask {
                     do {
-                        let ended = try await writer.finish()
+                        let ended = try await writer.finish(at: stopTime)
                         return (sourceID, .success(ended))
                     } catch {
                         return (sourceID, .failure(error))
@@ -443,7 +443,7 @@ public actor CaptureCoordinator {
         if finishErrors.isEmpty, !active.manifestWriteFailed {
             let durationUs = max(
                 0,
-                CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock())) - active.startHostTimeUs)
+                CaptureManifest.microseconds(from: stopTime) - active.startHostTimeUs)
             do {
                 try active.manifest.append(.finalize(CaptureFinalizeRecord(
                     atUs: active.startHostTimeUs + durationUs,
@@ -500,6 +500,7 @@ public actor CaptureCoordinator {
         guard state == .recording, var active = activeSession else {
             throw CaptureEngineError.notRecording
         }
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         state = .pausing
 
         await active.eventLogWriter?.stopMonitoring()
@@ -518,7 +519,7 @@ public actor CaptureCoordinator {
                 let sourceID = writer.source.id
                 group.addTask {
                     do {
-                        let ended = try await writer.finish()
+                        let ended = try await writer.finish(at: stopTime)
                         return (sourceID, .success(ended))
                     } catch {
                         return (sourceID, .failure(error))
@@ -540,7 +541,7 @@ public actor CaptureCoordinator {
         }
 
         // Record the pause event and accumulate finished writers.
-        let pauseHostTimeUs = CaptureManifest.microseconds(from: CMClockGetTime(CMClockGetHostTimeClock()))
+        let pauseHostTimeUs = CaptureManifest.microseconds(from: stopTime)
         do {
             try active.manifest.append(.pause(CapturePauseRecord(atUs: pauseHostTimeUs)))
         } catch {
@@ -608,19 +609,18 @@ public actor CaptureCoordinator {
                 width: size.width,
                 height: size.height,
                 frameRate: request.frameRate)
-            let settings = Self.videoSettings(
-                width: size.width,
-                height: size.height,
-                bitrate: Self.videoBitrate(width: size.width, height: size.height, frameRate: request.frameRate))
+            let encoding = CaptureVideoEncoding(
+                width: size.width, height: size.height, frameRate: request.frameRate)
             let writer = try ContinuousCaptureWriter(
                 source: source,
                 outputURL: directoryURL.appendingPathComponent(filename),
                 mediaType: .video,
-                outputSettings: settings,
+                outputSettings: encoding.outputSettings,
                 fragmentInterval: fragment,
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             screenVideoWriter = writer
@@ -645,6 +645,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             screenAudioWriter = writer
@@ -663,7 +664,8 @@ public actor CaptureCoordinator {
 
         if let webcamDeviceID = request.webcamDeviceID {
             let camSize = Self.webcamDimensions(deviceID: webcamDeviceID)
-            let bitrate = Self.videoBitrate(width: camSize.width, height: camSize.height, frameRate: request.frameRate)
+            let encoding = CaptureVideoEncoding(
+                width: camSize.width, height: camSize.height, frameRate: request.frameRate)
             let filename = "webcam-\(chunkIndex).mov"
             let sourceID = active.sourceIDs[.webcam] ?? UUID()
             let source = CaptureSourceDescriptor(
@@ -678,14 +680,12 @@ public actor CaptureCoordinator {
                 source: source,
                 outputURL: directoryURL.appendingPathComponent(filename),
                 mediaType: .video,
-                outputSettings: Self.videoSettings(
-                    width: camSize.width,
-                    height: camSize.height,
-                    bitrate: bitrate),
+                outputSettings: encoding.outputSettings,
                 fragmentInterval: fragment,
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             sessions.append(AVCaptureSampleSession(deviceID: webcamDeviceID, mediaType: .video, writer: writer))
@@ -710,6 +710,7 @@ public actor CaptureCoordinator {
                 sessionStartHostTimeUs: startHostTimeUs,
                 manifest: manifest,
                 onSustainedBackpressure: active.onBackpressure,
+                onFailure: active.onSourceFailed,
                 onEncodedChunk: active.onEncodedChunk)
             writers.append(writer)
             sessions.append(AVCaptureSampleSession(
@@ -848,11 +849,12 @@ public actor CaptureCoordinator {
     }
 
     private static func finishWritersCollectingErrors(_ writers: [ContinuousCaptureWriter]) async -> [String] {
-        await withTaskGroup(of: String?.self) { group in
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
+        return await withTaskGroup(of: String?.self) { group in
             for writer in writers {
                 group.addTask {
                     do {
-                        _ = try await writer.finish()
+                        _ = try await writer.finish(at: stopTime)
                         return nil
                     } catch {
                         return error.localizedDescription
@@ -904,17 +906,6 @@ public actor CaptureCoordinator {
         }
     }
 
-    /// Maximum combined pixel rate (width × height × fps) per tier. Accelerated
-    /// tops out at 1080p30 (≈ 62 MPx/s); Pro allows 4K60 (≈ 498 MPx/s).
-    /// Baseline returns 0 so any capture request is rejected.
-    private static func maxPixelRate(for tier: CapabilityTier) -> Double {
-        switch tier {
-        case .baseline: return 0
-        case .accelerated: return 1920 * 1080 * 30  // ~62 MPx/s
-        case .pro: return 3840 * 2160 * 60  // ~498 MPx/s
-        }
-    }
-
     private static func webcamDimensions(deviceID: String) -> (width: Int, height: Int) {
         let fallback = (width: 1280, height: 720)
         guard let device = AVCaptureDevice(uniqueID: deviceID) else { return fallback }
@@ -924,26 +915,6 @@ public actor CaptureCoordinator {
         let height = Int(dims.height) & ~1
         guard width >= 16, height >= 16 else { return fallback }
         return (width, height)
-    }
-
-    private static func videoBitrate(width: Int, height: Int, frameRate: Double) -> Int {
-        let pixels = Double(max(1, width * height))
-        // Keep roughly 0.08 bits per pixel per frame for real-time H.264,
-        // bounded to avoid unusably low 720p output or excessive 4K rates.
-        let base = pixels * max(1, frameRate) * 0.08
-        return max(4_000_000, min(80_000_000, Int(base)))
-    }
-
-    private static func videoSettings(width: Int, height: Int, bitrate: Int) -> [String: Any] {
-        [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitrate,
-                kVTCompressionPropertyKey_RealTime as String: true,
-            ],
-        ]
     }
 
     private static func audioSettings(sampleRate: Double, channels: Int) -> [String: Any] {

@@ -156,6 +156,25 @@ struct ProgramSessionTests {
         #expect(await !session.isRunning)
     }
 
+    @Test("Every stop gets the recording, also one that comes after the end")
+    func repeatedStops() async throws {
+        let dir = try tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = ProgramSession(budget: EncoderBudget(maxConcurrent: 4), rootURL: dir)
+        let source = testSource()
+        try await session.start(
+            sources: [source],
+            scenes: [testScene(sourceId: source.id)],
+            renderSize: CGSize(width: 1920, height: 1080),
+            onFrame: { _ in })
+
+        async let first = session.stop()
+        async let second = session.stop()
+        let id = try await first.sessionID
+        #expect(try await second.sessionID == id)
+        #expect(try await session.stop().sessionID == id)
+    }
+
     @Test("Scene switch records manifest event")
     func sceneSwitchRecordsEvent() async throws {
         let budget = EncoderBudget(maxConcurrent: 4)

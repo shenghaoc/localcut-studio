@@ -13,19 +13,21 @@ extension Capabilities {
         return Capabilities(
             chipGeneration: appleSiliconGeneration(forBoard: board),
             unifiedMemoryBytes: sysctlUInt64("hw.memsize") ?? 0,
-            videoEncoderCount: probeHardwareEncoderCount())
+            hasHardwareVideoEncoder: probeHardwareVideoEncoder())
     }
 
-    /// Counts hardware-accelerated encoders reported by VideoToolbox.
-    public static func probeHardwareEncoderCount() -> Int {
+    /// Whether VideoToolbox lists a hardware encoder for a codec the app
+    /// records. ProRes and JPEG rows do not count.
+    static func probeHardwareVideoEncoder() -> Bool {
         var listRef: CFArray?
-        let status = VTCopyVideoEncoderList(nil, &listRef)
-        guard status == noErr, let list = listRef else { return 0 }
-        let hardwareKey = kVTVideoEncoderList_IsHardwareAccelerated as String
-        return (list as NSArray).reduce(into: 0) { count, entry in
-            guard let properties = entry as? [String: Any],
-                  properties[hardwareKey] as? Bool == true else { return }
-            count += 1
+        guard VTCopyVideoEncoderList(nil, &listRef) == noErr,
+              let list = listRef as? [[String: Any]] else { return false }
+        let codecs = [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC]
+        return list.contains { encoder in
+            guard encoder[kVTVideoEncoderList_IsHardwareAccelerated as String] as? Bool == true,
+                  let codec = (encoder[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value
+            else { return false }
+            return codecs.contains(codec)
         }
     }
 }

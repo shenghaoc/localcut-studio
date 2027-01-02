@@ -35,6 +35,7 @@
 - **R5.2** Backoff 2 / 4 / 8 / 16 / 16 s; max 5 attempts; terminal `failed` after exhaustion.
 - **R5.3** PATCH ICE restart (with `If-Match` ETag) attempted before full re-POST; 412 / 428 / 405 / 501 / restart failure all fall through to re-POST.
 - **R5.4** State changes surfaced in `PublishState` for the UI.
+- **R5.5** After a failed publish, a new publish starts without restarting Program Mode.
 
 ## R6 — Settings + secrets
 
