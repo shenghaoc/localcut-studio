@@ -107,6 +107,8 @@ Choose **Record ▸ Open Recorder**. Select the sources and a folder, then start
 macOS asks for permission the first time. After you stop, the clips appear on the
 timeline. The camera is a separate clip, so you can move or remove it.
 
+- Your Mac stays awake during a recording, but not while it is paused. If you record
+  the screen, the display stays on too.
 - **Pause** leaves a gap. **Record ▸ Collapse Recording Gaps** removes the gaps.
 - If the app closes during a recording, look for **Recovered** in the media bin
   the next time.
@@ -123,7 +125,8 @@ timeline. The camera is a separate clip, so you can move or remove it.
 
 **File ▸ Export…** makes an H.264 movie in the YouTube 1080p format. For another
 format, open **Tools ▸ Renders**, choose a preset, and add the movie to the queue.
-The app exports one movie at a time, and you can continue to edit. If you quit, the
+The app exports one movie at a time, and you can continue to edit. Your Mac stays awake
+until the queue is done. The display can turn off. If you quit, the
 queue continues the next time.
 
 If the preset has another shape than the project, the movie gets black bars.

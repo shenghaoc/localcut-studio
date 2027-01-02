@@ -221,3 +221,4 @@ fails without it.
 | Pixel buffers and images | Do not keep them after use. |
 | Overlay frame sources | Release them when the preview item changes. |
 | Encoder lease | Return it on success, failure and cancel. |
+| `KeepAwake` | Keep it only while an export, a recording or a Program session runs. A paused recording has none. |
