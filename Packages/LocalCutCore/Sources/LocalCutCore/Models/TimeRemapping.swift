@@ -193,6 +193,14 @@ public nonisolated enum TimeRemapping: Sendable {
         return result
     }
 
+    /// The plan that playback uses for `sourceRange` of `clip`.
+    public static func playbackPlan(for clip: Clip, sourceRange: CMTimeRange,
+                                    sourceSampleDuration: CMTime?) -> [TimeRemapSegment] {
+        let plan = segmentPlan(for: clip, sourceRange: sourceRange)
+        guard let sourceSampleDuration else { return plan }
+        return snapSegmentPlan(plan, toSourceSampleDuration: sourceSampleDuration)
+    }
+
     /// Snaps internal segment boundaries to the nearest source sample time while
     /// preserving the original output ranges. The source span remains exact at
     /// the outer boundaries; only internal cuts move, bounded by the caller's

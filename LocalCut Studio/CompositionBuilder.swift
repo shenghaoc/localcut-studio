@@ -276,16 +276,7 @@ enum CompositionBuilder: Sendable {
                 guard let media = project.media(for: clip.mediaID), media.hasAudio else { continue }
                 let sourceTracks = try await media.asset.loadTracks(withMediaType: .audio)
                 guard let sourceTrack = sourceTracks.first else { continue }
-                let audioSampleDuration = try? await sourceTrack.load(.minFrameDuration)
-                let sourceSampleDuration: CMTime?
-                if media.hasVideo,
-                   let videoSourceTracks = try? await media.asset.loadTracks(withMediaType: .video),
-                   let videoSourceTrack = videoSourceTracks.first {
-                    sourceSampleDuration = (try? await videoSourceTrack.load(.minFrameDuration))
-                        ?? audioSampleDuration
-                } else {
-                    sourceSampleDuration = audioSampleDuration
-                }
+                let sourceSampleDuration = await media.audioRetimingSampleDuration()
                 if !clip.volumeEnvelope.isEmpty { hasBusContribution = true }
                 for piece in TransitionLayout.pieces(for: clip, overlap: .zero, cuts: cuts) {
                     guard let compTrack = composition.addMutableTrack(
@@ -519,15 +510,8 @@ enum CompositionBuilder: Sendable {
                                            sourceSampleDuration: CMTime?,
                                            into compTrack: AVMutableCompositionTrack)
         throws -> [TimeRemapSegment] {
-        let rawSegments = TimeRemapping.segmentPlan(for: clip, sourceRange: piece.sourceRange)
-        let remapSegments: [TimeRemapSegment]
-        if let sourceSampleDuration, sourceSampleDuration.isNumeric, sourceSampleDuration > .zero {
-            remapSegments = TimeRemapping.snapSegmentPlan(
-                rawSegments,
-                toSourceSampleDuration: sourceSampleDuration)
-        } else {
-            remapSegments = rawSegments
-        }
+        let remapSegments = TimeRemapping.playbackPlan(
+            for: clip, sourceRange: piece.sourceRange, sourceSampleDuration: sourceSampleDuration)
         for segment in remapSegments {
             let start = piece.effectiveStart + (segment.outputOffset - piece.outputOffset)
             try compTrack.insertTimeRange(segment.sourceRange, of: sourceTrack, at: start)

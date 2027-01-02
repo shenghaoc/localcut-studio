@@ -58,6 +58,18 @@ final class MediaItem: Identifiable {
         self.name = url.deletingPathExtension().lastPathComponent
     }
 
+    /// The grid that speed changes of this media's audio are rounded to: the
+    /// video's frames, so that both stay together, or the audio's own samples.
+    func audioRetimingSampleDuration() async -> CMTime? {
+        for type in hasVideo ? [AVMediaType.video, .audio] : [.audio] {
+            if let track = try? await asset.loadTracks(withMediaType: type).first,
+               let duration = try? await track.load(.minFrameDuration) {
+                return duration
+            }
+        }
+        return nil
+    }
+
     var durationSeconds: Double { duration.seconds.isFinite ? duration.seconds : 0 }
 
     /// Generates the poster frame from near the asset's start. Lives on the media

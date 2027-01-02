@@ -340,6 +340,8 @@ struct EditorView: View {
         .onDisappear {
             editorRegistry.markUnavailable(model)
             model.teardownAudioMetering()
+            // The model outlives the window, which held the progress and Cancel.
+            model.resetAutoCaptions()
         }
         .focusedSceneValue(\.localCutInspectorVisibility, $inspectorVisible)
         .focusedSceneValue(\.localCutInterchangeExport, InterchangeExportAction { kind in
@@ -371,6 +373,9 @@ struct EditorView: View {
         }
         .sheet(isPresented: $model.isRecorderPresented) {
             RecorderSetupView(model: model)
+        }
+        .sheet(isPresented: $model.isAutoCaptionReviewPresented) {
+            AutoCaptionReviewView(model: model)
         }
         .overlay {
             if model.isCountdownActive {

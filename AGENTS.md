@@ -42,7 +42,7 @@ Each spec has `design.md`, `requirements.md`, and `tasks.md` (bugfix specs use `
 
 **Effects & grade** — [Colour grading](.kiro/specs/feature-colour-grading/tasks.md) (custom `AVVideoCompositing`, shared preview/export path) · [Colour management + scopes](.kiro/specs/feature-colour-management/tasks.md) · [Title raster path](.kiro/specs/feature-title-raster/tasks.md) · [Skin smoothing (Phase 32a, no ML)](.kiro/specs/phase-32a-skin-smoothing/tasks.md) · [Look packs & overlays (Phase 38)](.kiro/specs/phase-38-look-packs/tasks.md) · [Vertical & platform finishing (Phase 39)](.kiro/specs/phase-39-vertical-finishing/tasks.md)
 
-**Audio & captions** — [Audio master bus](.kiro/specs/feature-audio-master-bus/tasks.md) · [Caption tracks](.kiro/specs/feature-caption-tracks/tasks.md) · [Animated caption styles (Phase 30, 花字)](.kiro/specs/phase-30-animated-captions/tasks.md) · [Beat tools (Phase 34, 卡点)](.kiro/specs/phase-34-beat-tools/tasks.md) · [Voice cleanup (Phase 36)](.kiro/specs/phase-36-voice-cleanup/tasks.md)
+**Audio & captions** — [Audio master bus](.kiro/specs/feature-audio-master-bus/tasks.md) · [Caption tracks](.kiro/specs/feature-caption-tracks/tasks.md) · [Animated caption styles (Phase 30, 花字)](.kiro/specs/phase-30-animated-captions/tasks.md) · [Beat tools (Phase 34, 卡点)](.kiro/specs/phase-34-beat-tools/tasks.md) · [Voice cleanup (Phase 36)](.kiro/specs/phase-36-voice-cleanup/tasks.md) · [On-device auto captions (Phase 29)](.kiro/specs/phase-29-auto-captions/tasks.md) (`SpeechAnalyzer`, review before apply)
 
 **Recording & publishing** — [Capture engine (Phase 41)](.kiro/specs/phase-41-capture-engine/tasks.md) · [Recorder UX (Phase 42)](.kiro/specs/phase-42-recorder-ux/tasks.md) · [Screencast post pack (Phase 43)](.kiro/specs/phase-43-screencast-look/tasks.md) · [Tutorial finishing (Phase 44)](.kiro/specs/phase-44-tutorial-finishing/tasks.md) · [Replay buffer + live audio chain (Phase 46)](.kiro/specs/phase-46-replay-buffer/tasks.md) · [WHIP publish (Phase 47)](.kiro/specs/phase-47-whip-publish/tasks.md)
 
@@ -60,11 +60,10 @@ Each spec has `design.md`, `requirements.md`, and `tasks.md` (bugfix specs use `
 
 ### Proposed (ready — not blocked)
 
-In ship order. **Phase 29 is next.** These phases use Apple's on-device ML frameworks; none needs a custom model.
+In ship order. **Phase 31 is next.** These phases use Apple's on-device ML frameworks; none needs a custom model.
 
 | Tag | Spec | Scope |
 | --- | --- | --- |
-| v0.2.1 | [Phase 29 — On-device auto captions](.kiro/specs/phase-29-auto-captions/tasks.md) | `SpeechAnalyzer` transcription of clip audio → review-before-apply caption proposals. |
 | v0.2.2 | [Phase 31 — Portrait matting](.kiro/specs/phase-31-portrait-matting/tasks.md) | `Vision` person segmentation as a per-clip effect, zero-copy through the compositor. |
 | v0.2.3 | [Phase 33 — Smart reframe](.kiro/specs/phase-33-smart-reframe/tasks.md) | Subject-aware crop-path keyframes for aspect conversion, with shot-boundary resets. |
 | v0.2.4 | [Phase 32b — Landmark beauty](.kiro/specs/phase-32b-landmark-beauty/tasks.md) | `Vision` face-landmark-driven beauty adjustments. |

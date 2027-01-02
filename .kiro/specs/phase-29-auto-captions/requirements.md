@@ -1,42 +1,54 @@
 # Requirements: Phase 29 — On-Device Auto Captions
 
-## R1 — ASR engine
+## R1 — Support and language
 
-- **R1.1** `SFSpeechRecognizer(locale:)` is the engine; every request additionally sets `SFSpeechRecognitionRequest.requiresOnDeviceRecognition = true`.
-- **R1.2** Availability gate: `SFSpeechRecognizer(locale:)` is Optional — `nil` for unsupported locales. The probe is `guard let recognizer = SFSpeechRecognizer(locale:), recognizer.supportsOnDeviceRecognition else { return .unavailable }` and runs BEFORE the feature is exposed. Either branch hides the feature — no cloud fallback, no degraded path. The probe re-runs when the user changes language.
-- **R1.3** Language is chosen at recognizer init from (a) explicit user override → (b) clip asset metadata → (c) system locale. The recognizer cannot change language after init; `NLLanguageRecognizer` runs only as an after-the-fact verification flag.
+- **R1.1** Transcription uses `SpeechAnalyzer` with `SpeechTranscriber`. `SFSpeechRecognizer` is not used.
+- **R1.2** `SpeechTranscriber.isAvailable` gates the feature. When it is false, the inspector says so and offers no transcribe button.
+- **R1.3** The language menu lists `SpeechTranscriber.supportedLocales`, read at runtime.
+- **R1.4** The language is the user's choice, else the audio track's language tag, else the system language. An unsupported language gives a visible message.
+- **R1.5** The app asks for no speech-recognition permission and ships no usage string for it.
 
-## R2 — Audio extraction + windowing
+## R2 — Model installation
 
-- **R2.1** `AVAssetReader` decodes clip audio in the format Speech expects.
-- **R2.2** A VAD pre-pass (energy + hysteresis) skips silence and tightens segment boundaries.
-- **R2.3** Windowed recognition uses overlap stride; window boundaries align to VAD output.
+- **R2.1** A missing model is installed through `AssetInventory`, with progress and a Cancel button.
+- **R2.2** A failed installation gives a visible message with the reason.
+- **R2.3** Reaching the reserved-language limit does not block a new language.
 
-## R3 — Output model
+## R3 — Audio
 
-- **R3.1** Output `[CaptionLine]` with `WordTiming` arrays at segment granularity — populates the Phase 30 `CaptionTrack`.
-- **R3.2** Timeline timestamp mapping goes through the clip's source-to-timeline evaluator so Phase 35 speed ramps are honoured: `sourceTime = clip.sourceStart + windowOffsetInClip + segment.timestamp`, then `timelinePTS = clip.mapSourceTimeToTimeline(sourceTime)`. The same chain applies to every `WordTiming` and every `CaptionLine.range`. Tests assert proposals land within ±1 frame of the spoken audio on (a) an unramped trimmed-clip fixture, and (b) a ramped clip whose speed curve covers acceleration + deceleration.
-- **R3.3** `NLLanguageRecognizer` runs after recognition only as a verification flag (proposal marked "likely wrong language" if it disagrees with the chosen locale); it is NOT the primary language source.
+- **R3.1** `AssetInputSequenceProvider` supplies the audio. Only the clip's used source range is read.
+- **R3.2** A clip without audio, or whose used range has none, gives a visible message.
+- **R3.3** Protected media gives a visible message.
 
-## R4 — Review-before-apply
+## R4 — Lines and timings
 
-- **R4.1** Modal surfaces proposed lines with per-line apply / skip and scrubbable preview.
-- **R4.2** Apply commits as a single undoable transaction onto the existing `CaptionTrack`.
-- **R4.3** Cancelling the modal leaves the project unchanged.
+- **R4.1** Word timings come from the `audioTimeRange` attribute.
+- **R4.2** Characters that form one word share one timing. Punctuation belongs to the word before it.
+- **R4.3** Each sentence starts a new line. Longer sentences are split to a readable width and never inside a word.
+- **R4.4** Mapping goes through the clip's speed-ramp evaluator and the transition ripple. Tests cover an unramped trimmed clip, and a ramped clip that accelerates and decelerates.
 
-## R5 — Performance
+## R5 — Review and apply
 
-- **R5.1** The UI remains interactive throughout (transcription runs on a background actor).
-- **R5.2** Capacity-constrained hosts surface progress + cancel rather than blocking.
+- **R5.1** A sheet lists the proposed lines with a per-line choice and a scrub button.
+- **R5.2** Apply is one undo step. Cancel leaves the project unchanged.
+- **R5.3** Applying after the clip was edited uses the current clip. Applying after it was deleted adds nothing and says why.
+- **R5.4** Applying again for a clip replaces that clip's earlier auto captions, in the same undo step. Captions of other clips and lines written by hand stay.
+- **R5.5** Closing or replacing the project stops the transcription and discards the proposal.
 
-## R6 — Offline
+## R6 — Highlighting
 
-- **R6.1** Works offline on every host where `SFSpeechRecognizer` reports on-device availability.
-- **R6.2** No network calls.
-- **R6.3** Bundle round-trip preserves the caption proposals' review state and accepted lines.
+- **R6.1** Word highlighting works for Chinese, English, and mixed lines.
+- **R6.2** English lines that Phase 30 highlighted correctly are highlighted the same way.
+- **R6.3** After the user edits a line's text, words that still occur in it stay highlighted.
 
-## R7 — Verification
+## R7 — Performance and privacy
 
-- **R7.1** Smoke: select clip → transcribe → review → apply → export burn-in captions match preview.
-- **R7.2** Hidden-when-unsupported test on a mocked probe.
-- **R7.3** `xcodebuild` (Debug, macOS) green; no test count regression.
+- **R7.1** The UI stays interactive. Progress and Cancel are visible throughout.
+- **R7.2** Cancelling never yields a partial proposal.
+- **R7.3** No audio leaves the Mac and there is no cloud fallback. The only network use is the system's model download.
+
+## R8 — Verification
+
+- **R8.1** Support, cancellation, and failure paths are tested with a replaced recogniser.
+- **R8.2** An end-to-end test transcribes generated speech when the model is installed, and is skipped when it is not.
+- **R8.3** Manual: transcribe → review → apply → export; burned-in captions match the preview.

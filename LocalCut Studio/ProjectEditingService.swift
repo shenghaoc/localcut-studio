@@ -124,6 +124,7 @@ final class ProjectEditingService {
                              pitchAlgorithm: clip.pitchAlgorithm)
 
             track.clips.replaceSubrange(index...index, with: [left, right])
+            model.project.assignAutoCaptions(of: clip.id, to: [left, right])
             model.selectedClipID = left.id
             model.selectedOverlayID = nil
             model.statusMessage = "Split clip."
