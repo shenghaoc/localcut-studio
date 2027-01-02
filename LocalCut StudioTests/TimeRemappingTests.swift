@@ -637,7 +637,7 @@ struct TimeRemappingKeyframeRebaseTests {
             switch effect {
             case .skinSmooth(let effect): effect.strength
             case .grain, .halation, .vignette: effect.lookStrength
-            case .colourGrade, .lut, .portraitMatte: nil
+            case .colourGrade, .lut, .portraitMatte, .faceBeauty: nil
             }
         }
         #expect(trimmedTracks.count == 4)
@@ -656,7 +656,7 @@ struct TimeRemappingKeyframeRebaseTests {
             switch effect {
             case .skinSmooth(let effect): track = effect.strength
             case .grain, .halation, .vignette: track = effect.lookStrength
-            case .colourGrade, .lut, .portraitMatte: track = nil
+            case .colourGrade, .lut, .portraitMatte, .faceBeauty: track = nil
             }
             #expect(track?.keyframes.allSatisfy { $0.time <= trTime(4) } ?? true)
         }

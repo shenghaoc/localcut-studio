@@ -192,14 +192,14 @@ public struct VignetteEffect: Hashable, Codable, Sendable {
     }
 }
 
-private func clamped(_ value: Float, to range: ClosedRange<Float>) -> Float {
+func clamped(_ value: Float, to range: ClosedRange<Float>) -> Float {
     guard value.isFinite else {
         return range.contains(0) ? 0 : range.lowerBound
     }
     return max(range.lowerBound, min(range.upperBound, value))
 }
 
-private func clampedKeyframed(_ value: Keyframed<Float>, to range: ClosedRange<Float>) -> Keyframed<Float> {
+func clampedKeyframed(_ value: Keyframed<Float>, to range: ClosedRange<Float>) -> Keyframed<Float> {
     let keyframes = value.keyframes.map { keyframe in
         Keyframe(id: keyframe.id, time: keyframe.time, value: clamped(keyframe.value, to: range),
                  incomingHandle: keyframe.incomingHandle,
@@ -217,6 +217,7 @@ public enum Effect: Hashable, Codable, Sendable {
     case halation(HalationEffect)
     case vignette(VignetteEffect)
     case portraitMatte(PortraitMatteEffect)
+    case faceBeauty(FaceBeautyEffect)
 
     public static func == (lhs: Effect, rhs: Effect) -> Bool {
         switch (lhs, rhs) {
@@ -227,6 +228,7 @@ public enum Effect: Hashable, Codable, Sendable {
         case (.halation(let a), .halation(let b)): a == b
         case (.vignette(let a), .vignette(let b)): a == b
         case (.portraitMatte(let a), .portraitMatte(let b)): a == b
+        case (.faceBeauty(let a), .faceBeauty(let b)): a == b
         default: false
         }
     }
@@ -240,6 +242,7 @@ public enum Effect: Hashable, Codable, Sendable {
         case .halation(let h): hasher.combine(4); hasher.combine(h)
         case .vignette(let v): hasher.combine(5); hasher.combine(v)
         case .portraitMatte(let m): hasher.combine(6); hasher.combine(m)
+        case .faceBeauty(let b): hasher.combine(7); hasher.combine(b)
         }
     }
 }
@@ -272,7 +275,7 @@ extension Effect {
         case .grain: .grain
         case .halation: .halation
         case .vignette: .vignette
-        case .colourGrade, .lut, .skinSmooth, .portraitMatte: nil
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte, .faceBeauty: nil
         }
     }
 
@@ -294,6 +297,7 @@ extension Effect {
         case .halation: "Halation"
         case .vignette: "Vignette"
         case .portraitMatte: "Portrait Matte"
+        case .faceBeauty: "Face Shape"
         }
     }
 
@@ -305,7 +309,7 @@ extension Effect {
         case .grain(let g): g.amount
         case .halation(let h): h.strength
         case .vignette(let v): v.amount
-        case .colourGrade, .lut, .skinSmooth, .portraitMatte: nil
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte, .faceBeauty: nil
         }
     }
 
@@ -323,7 +327,7 @@ extension Effect {
         case .vignette(let vignette):
             return time.map(vignette.amount(at:))
                 ?? clamped(vignette.amount.defaultValue, to: -1...1)
-        case .colourGrade, .lut, .skinSmooth, .portraitMatte:
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte, .faceBeauty:
             return nil
         }
     }
@@ -335,7 +339,7 @@ extension Effect {
         case .grain(var g): g.amount = track; g.clamp(); return .grain(g)
         case .halation(var h): h.strength = track; h.clamp(); return .halation(h)
         case .vignette(var v): v.amount = track; v.clamp(); return .vignette(v)
-        case .colourGrade, .lut, .skinSmooth, .portraitMatte: return self
+        case .colourGrade, .lut, .skinSmooth, .portraitMatte, .faceBeauty: return self
         }
     }
 
@@ -344,7 +348,7 @@ extension Effect {
     /// LUT come first, then skin smoothing, then the look-pack nodes in their
     /// documented order (halation → vignette → grain, so grain is laid down last
     /// and is not blurred or reshaped by the glow/shading passes). The matte cuts
-    /// out the finished picture.
+    /// out the finished picture, and the face warp moves both.
     public var pipelineOrder: Int {
         switch self {
         case .colourGrade: 0
@@ -354,6 +358,7 @@ extension Effect {
         case .vignette: 4
         case .grain: 5
         case .portraitMatte: 6
+        case .faceBeauty: 7
         }
     }
 }
