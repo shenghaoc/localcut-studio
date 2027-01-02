@@ -27,6 +27,13 @@ final class ProgramPanelState {
 
     var sourceBindings: [ProgramCaptureSource] = []
 
+    /// Whether the next session records a screen, a window or an app.
+    var recordsScreen: Bool {
+        sourceBindings.contains {
+            $0.isEnabled && [.display, .window, .application].contains($0.descriptor.kind)
+        }
+    }
+
     func refreshCapability(budget: EncoderBudget) {
         let verdict = Capabilities.current.tier(for: .programMode)
         capabilitySufficient = verdict.tier >= .accelerated

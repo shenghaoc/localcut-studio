@@ -32,7 +32,11 @@ final class RenderQueue {
 
     /// `true` while the runner Task is alive. Toggling this directly from UI
     /// is allowed only through `start()` / `stop()`.
-    private(set) var isRunning: Bool
+    private(set) var isRunning: Bool {
+        didSet { keepAwake = isRunning ? keepAwake ?? KeepAwake("Exporting a movie") : nil }
+    }
+
+    @ObservationIgnored private(set) var keepAwake: KeepAwake?
 
     /// One-line user-visible status, mirrored into the editor's status bar.
     var statusMessage: String? {

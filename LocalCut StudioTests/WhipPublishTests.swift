@@ -281,11 +281,10 @@ struct WhipPublishTests {
     @MainActor
     @Test("Publish settings do not send hidden stream keys to tokenless endpoints")
     func publishSettingsDoNotSendTokenToTokenlessEndpoint() {
-        let settings = PublishSettings()
+        let settings = PublishSettings(defaults: temporaryDefaults())
         settings.endpointType = .mediaMTX
         settings.endpointURL = PublishEndpointType.mediaMTX.defaultEndpointURL
         settings.bearerToken = "hidden-token"
-        settings.rememberToken = false
 
         #expect(settings.tokenForCurrentEndpoint() == nil)
     }
@@ -294,11 +293,12 @@ struct WhipPublishTests {
     @Test("Endpoint type changes reset defaults and clear hidden tokens")
     func endpointTypeChangeResetsDefaultsAndClearsToken() {
         let model = EditorModel()
+        model.publishing.settings = PublishSettings(defaults: temporaryDefaults(), keys: .refusing)
         let state = PublishPanelState()
         state.endpointType = .twitch
         state.endpointURL = PublishEndpointType.twitch.defaultEndpointURL
         state.bearerToken = "stream-key"
-        state.rememberToken = true
+        state.setRemembersKey(true, model: model)
 
         state.endpointType = .mediaMTX
         state.endpointTypeDidChange(from: .twitch, model: model)
@@ -312,6 +312,7 @@ struct WhipPublishTests {
     @Test("Project documents exclude session-only publish tokens")
     func projectDocumentExcludesPublishToken() throws {
         let model = EditorModel()
+        model.publishing.settings = PublishSettings(defaults: temporaryDefaults(), keys: .refusing)
         model.publishing.settings.bearerToken = "super-secret-stream-key"
 
         let data = try model.document.makeDocument(forBundle: true).encoded()

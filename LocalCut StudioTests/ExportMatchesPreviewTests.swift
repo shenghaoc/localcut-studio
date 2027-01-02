@@ -138,10 +138,12 @@ struct ExportMatchesPreviewTests {
         queue.enqueue(job)
         try await wait(for: .seconds(30), in: [queue]) { queue.jobs[0].progress > 0 }
 
+        #expect(queue.keepAwake != nil)
         queue.cancel(jobID: job.id)
 
         try await wait(for: .seconds(10), in: [queue]) { queue.jobs[0].isTerminal && !queue.isRunning }
         #expect(queue.jobs[0].status == .cancelled)
+        #expect(queue.keepAwake == nil)
         let size = try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize
         #expect((size ?? 0) == 0)
     }
@@ -332,6 +334,7 @@ struct ExportMatchesPreviewTests {
             return queue.jobs[0].isTerminal && !queue.isRunning
         }
         try #require(queue.jobs[0].status == .completed, "\(queue.jobs[0].errorMessage ?? "no message")")
+        #expect(queue.keepAwake == nil)
         return output
     }
 

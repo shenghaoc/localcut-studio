@@ -19,7 +19,9 @@ final class PublishPanelState {
     var endpointURL: String = ""
     var endpointType: PublishEndpointType = .custom
     var bearerToken: String = ""
-    var rememberToken: Bool = false
+    private(set) var rememberToken: Bool = false
+    /// What went wrong with the saved stream key.
+    private(set) var keyMessage = ""
 
     var videoBitrate: Int = 6_000
     var audioBitrate: Int = 128
@@ -74,11 +76,63 @@ final class PublishPanelState {
         endpointURL = model.publishing.settings.endpointURL.isEmpty
             ? endpointType.defaultEndpointURL
             : model.publishing.settings.endpointURL
-        rememberToken = model.publishing.settings.rememberToken
-        bearerToken = endpointRequiresToken
-            ? (model.publishing.settings.tokenForCurrentEndpoint() ?? "")
-            : ""
+        rememberToken = model.publishing.settings.remembersKey(for: endpointType)
+        bearerToken = ""
+        loadSavedKey(from: model.publishing.settings)
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
+    }
+
+    /// Fills in the saved key, unless the user types one while macOS asks for
+    /// permission.
+    private func loadSavedKey(from settings: PublishSettings) {
+        let type = endpointType
+        guard type.requiresToken, rememberToken else { return }
+        Task {
+            do {
+                let key = try await settings.savedKey(for: type)
+                guard endpointType == type, rememberToken, bearerToken.isEmpty else { return }
+                bearerToken = key ?? ""
+            } catch {
+                guard endpointType == type, bearerToken.isEmpty else { return }
+                keyMessage = "Could not read the saved stream key. Type it here. (\(error.localizedDescription))"
+            }
+        }
+    }
+
+    /// Turning this on saves the key that is in the field. Turning it off removes
+    /// the saved one.
+    func setRemembersKey(_ remembers: Bool, model: EditorModel) {
+        let settings = model.publishing.settings
+        let type = endpointType
+        rememberToken = remembers
+        settings.setRemembersKey(remembers, for: type)
+        keyMessage = ""
+        guard !remembers else {
+            if !bearerToken.isEmpty { saveKey(to: settings) }
+            return
+        }
+        Task {
+            do {
+                try await settings.removeKey(for: type)
+            } catch {
+                keyMessage = "The stream key is still in your keychain. Delete it in Keychain Access. (\(error.localizedDescription))"
+            }
+        }
+    }
+
+    private func saveKey(to settings: PublishSettings) {
+        let type = endpointType
+        let key = bearerToken
+        keyMessage = ""
+        Task {
+            do {
+                try await settings.saveKey(key, for: type)
+            } catch {
+                settings.setRemembersKey(false, for: type)
+                if endpointType == type { rememberToken = false }
+                keyMessage = "Could not save the stream key. LocalCut keeps it until you quit. (\(error.localizedDescription))"
+            }
+        }
     }
 
     func endpointTypeDidChange(from oldType: PublishEndpointType, model: EditorModel) {
@@ -86,13 +140,14 @@ final class PublishPanelState {
             endpointURL = endpointType.defaultEndpointURL
         }
         applyProfile(PublishEndpointDefaults.default(for: endpointType))
+        bearerToken = ""
+        keyMessage = ""
         if endpointRequiresToken {
             model.publishing.settings.endpointType = endpointType
             model.publishing.settings.endpointURL = endpointURL
-            rememberToken = model.publishing.settings.rememberToken
-            bearerToken = model.publishing.settings.tokenForCurrentEndpoint() ?? ""
+            rememberToken = model.publishing.settings.remembersKey(for: endpointType)
+            loadSavedKey(from: model.publishing.settings)
         } else {
-            bearerToken = ""
             rememberToken = false
         }
     }
@@ -114,11 +169,10 @@ final class PublishPanelState {
         model.publishing.settings.endpointType = endpointType
 
         if endpointRequiresToken {
-            model.publishing.settings.bearerToken = bearerToken.isEmpty ? nil : bearerToken
-            model.publishing.settings.rememberToken = rememberToken
+            model.publishing.settings.bearerToken = bearerToken
+            if rememberToken { saveKey(to: model.publishing.settings) }
         } else {
             model.publishing.settings.bearerToken = nil
-            model.publishing.settings.rememberToken = false
         }
 
         Task { [weak self] in
