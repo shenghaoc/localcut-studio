@@ -30,7 +30,7 @@ struct CompositorLayer {
             case .skinSmooth(let skin): skin.strength.isAnimated
             case .halation(let halation): halation.strength.isAnimated
             case .vignette(let vignette): vignette.amount.isAnimated
-            case .colourGrade, .lut: false
+            case .colourGrade, .lut, .portraitMatte: false
             }
         }
     }
@@ -72,14 +72,17 @@ enum RenderUnit {
     case transition(outgoing: CompositorLayer, incoming: CompositorLayer,
                     type: TransitionType, wipeAngle: Double, overlap: CMTimeRange)
 
-    /// Every source track this unit reads from.
-    nonisolated var trackIDs: [CMPersistentTrackID] {
+    /// The layers that show a source track.
+    nonisolated var layers: [CompositorLayer] {
         switch self {
-        case .layer(let layer): [layer.trackID]
+        case .layer(let layer): [layer]
         case .colour: []
-        case .transition(let outgoing, let incoming, _, _, _): [outgoing.trackID, incoming.trackID]
+        case .transition(let outgoing, let incoming, _, _, _): [outgoing, incoming]
         }
     }
+
+    /// Every source track this unit reads from.
+    nonisolated var trackIDs: [CMPersistentTrackID] { layers.map(\.trackID) }
 
     nonisolated var zOrder: Int {
         switch self {

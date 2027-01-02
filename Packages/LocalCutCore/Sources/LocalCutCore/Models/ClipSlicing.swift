@@ -102,7 +102,7 @@ extension Array where Element == Effect {
             case .vignette(var vignette):
                 vignette.amount = transform(vignette.amount)
                 return .vignette(vignette)
-            case .colourGrade, .lut:
+            case .colourGrade, .lut, .portraitMatte:
                 return effect
             }
         }
