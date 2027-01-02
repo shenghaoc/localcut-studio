@@ -198,6 +198,10 @@ struct ExportMatchesPreviewTests {
         var first = Clip(mediaID: backdrop.id, sourceStart: .zero, duration: time(3.5), timelineStart: .zero)
         first.effects = [.colourGrade(ColourGrade(exposure: 0.2, contrast: 1.1, saturation: 1.3,
                                                   temperatureOffset: 500, tintOffset: 0))]
+        first.transformKeyframes = Keyframed(keyframes: [
+            Keyframe(time: .zero, value: .identity),
+            Keyframe(time: time(3), value: Transform2D(translateX: 0.1, translateY: -0.05, scale: 1.4, rotation: 0)),
+        ], defaultValue: .identity)
         var second = Clip(mediaID: camera.id, sourceStart: .zero, duration: time(3), timelineStart: time(3.5))
         second.transition = Transition(type: .crossDissolve, duration: time(0.5))
         project.videoTracks[0].clips = [first, second]

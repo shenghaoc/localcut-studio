@@ -126,6 +126,7 @@ struct PreviewView: View {
                     profile: profile,
                     renderSize: model.project.renderSize)
             }
+            SmartReframeOverlay(model: model)
         }
     }
 
