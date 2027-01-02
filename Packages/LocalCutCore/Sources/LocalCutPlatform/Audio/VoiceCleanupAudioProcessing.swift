@@ -5,7 +5,7 @@ import Accelerate
 import LocalCutCore
 
 public enum VoiceCleanupAudioProcessing: Sendable {
-    public struct PCMBlock {
+    public struct PCMBlock: Sendable {
         public var samples: [Float]
         public var channels: Int
         public var sampleRate: Double
@@ -34,10 +34,10 @@ public enum VoiceCleanupAudioProcessing: Sendable {
             source: sample)
     }
 
-    public nonisolated static func measureLoudness(composition: AVComposition,
+    public nonisolated(nonsending) static func measureLoudness(composition: AVComposition,
                                                    audioMix: AVAudioMix?,
                                                    duration: Double,
-                                                   settings: VoiceCleanupSettings) throws -> LoudnessAnalysisResult {
+                                                   settings: VoiceCleanupSettings) async throws -> LoudnessAnalysisResult {
         guard duration >= 3 else {
             return LoudnessAnalysisResult(
                 measuredLUFS: -.infinity,
@@ -70,14 +70,11 @@ public enum VoiceCleanupAudioProcessing: Sendable {
                 AVLinearPCMIsNonInterleaved: false,
             ])
         output.audioMix = audioMix
-        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else {
             throw VoiceCleanupError.readerOutputRejected
         }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw reader.error ?? VoiceCleanupError.readerStartFailed
-        }
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
 
         var analysisSettings = settings
         analysisSettings.loudness.appliedGainDB = 0
@@ -85,12 +82,9 @@ public enum VoiceCleanupAudioProcessing: Sendable {
         var state = VoiceCleanupProcessorState()
         var analyser = EBUR128LoudnessAnalyser(sampleRate: 48_000, channels: 2)
 
-        while let sample = output.copyNextSampleBuffer() {
-            if Task.isCancelled {
-                reader.cancelReading()
-                throw CancellationError()
-            }
-            guard var block = floatBlock(from: sample) else { continue }
+        while let sample = try await provider.next() {
+            try Task.checkCancellation()
+            guard var block = sample.withUnsafeSampleBuffer({ floatBlock(from: $0) }) else { continue }
             VoiceCleanupDSP.processInterleaved(
                 &block.samples,
                 channels: block.channels,
@@ -98,10 +92,6 @@ public enum VoiceCleanupAudioProcessing: Sendable {
                 settings: analysisSettings,
                 state: &state)
             analyser.feedInterleaved(block.samples, channels: block.channels)
-        }
-
-        if reader.status == .failed, let error = reader.error {
-            throw error
         }
 
         let measured = analyser.integratedLoudness()
@@ -261,14 +251,11 @@ public enum VoiceCleanupAudioProcessing: Sendable {
 
 public enum VoiceCleanupError: LocalizedError, Sendable {
     case readerOutputRejected
-    case readerStartFailed
 
     public var errorDescription: String? {
         switch self {
         case .readerOutputRejected:
             "Could not add an audio reader output for loudness measurement."
-        case .readerStartFailed:
-            "Could not start audio reader for loudness measurement."
         }
     }
 }

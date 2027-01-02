@@ -167,57 +167,38 @@ nonisolated enum CaptionTailFiller {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
         ])
-        videoInput.expectsMediaDataInRealTime = false
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: videoInput,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: width,
-                kCVPixelBufferHeightKey as String: height,
-            ])
-        writer.add(videoInput)
-
-        guard writer.startWriting() else {
-            throw writer.error ?? FillerError.writerStartFailed
-        }
+        // This also adds the input to the writer.
+        let receiver = writer.inputPixelBufferReceiver(
+            for: videoInput,
+            pixelBufferAttributes: CVPixelBufferCreationAttributes(
+                pixelFormatType: CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA),
+                size: CVImageSize(width: width, height: height)))
+        try writer.start()
         writer.startSession(atSourceTime: .zero)
 
-        for frame in 0..<frameCount {
-            // Allow rapid undo/redo to tear down a half-written filler quickly.
-            try Task.checkCancellation()
-            // Spin until the input can accept more data, but bail out if the
-            // writer transitions out of `.writing` — otherwise a writer
-            // failure mid-loop would hang this task forever.
-            while !videoInput.isReadyForMoreMediaData {
-                if writer.status != .writing { break }
-                await Task.yield()
+        do {
+            guard let pool = receiver.pixelBufferPool else { throw FillerError.writerStartFailed }
+            let mutableFrame = try pool.makeMutablePixelBuffer()
+            mutableFrame.withUnsafeBuffer { buffer in
+                CVPixelBufferLockBaseAddress(buffer, [])
+                defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+                if let base = CVPixelBufferGetBaseAddress(buffer) {
+                    // H.264 drops the alpha channel, so all-zero bytes are
+                    // sufficient to encode an opaque black frame.
+                    memset(base, 0, CVPixelBufferGetBytesPerRow(buffer) * height)
+                }
             }
-            guard writer.status == .writing else { break }
-            guard let pool = adaptor.pixelBufferPool else {
-                throw FillerError.writerStartFailed
+            let blackFrame = CVReadOnlyPixelBuffer(mutableFrame)
+            for frame in 0..<frameCount {
+                // Allow rapid undo/redo to tear down a half-written filler quickly.
+                try Task.checkCancellation()
+                try await receiver.append(blackFrame, with: CMTime(value: CMTimeValue(frame), timescale: fpsTimescale))
             }
-            var pixelBuffer: CVPixelBuffer?
-            let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer)
-            guard status == kCVReturnSuccess, let buffer = pixelBuffer else {
-                throw FillerError.writerStartFailed
-            }
-            CVPixelBufferLockBaseAddress(buffer, [])
-            if let base = CVPixelBufferGetBaseAddress(buffer) {
-                // H.264 drops the alpha channel, so all-zero bytes are
-                // sufficient to encode an opaque black frame.
-                memset(base, 0, CVPixelBufferGetBytesPerRow(buffer) * height)
-            }
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            let pts = CMTime(value: CMTimeValue(frame), timescale: fpsTimescale)
-            // Surface a dropped append immediately so a partial encode
-            // doesn't hide behind the post-loop `.completed` check.
-            guard adaptor.append(buffer, withPresentationTime: pts) else {
-                videoInput.markAsFinished()
-                writer.cancelWriting()
-                throw FillerError.writerFinishFailed
-            }
+            receiver.finish()
+        } catch {
+            writer.cancelWriting()
+            throw error
         }
-        videoInput.markAsFinished()
 
         await writer.finishWriting()
         if writer.status != .completed {

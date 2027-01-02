@@ -681,6 +681,20 @@ func titleRasterRequestWordsDigest() {
     #expect(a != b)
 }
 
+@Test("Captions of two canvas sizes don't share a raster at the same output size")
+func captionRasterKeepsCanvasScalesApart() {
+    let rasterer = CaptionRasterer()
+    let line = CaptionLine(range: CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)), text: "hi",
+                           words: [WordTiming(range: CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)),
+                                              word: "hi")])
+    let size = CGSize(width: 320, height: 180)
+    for scale in [1.0, 2.0] {
+        _ = rasterer.idleRaster(line: line, style: CaptionStyle(), renderSize: size, pixelScale: scale)
+        _ = rasterer.highlightRaster(line: line, style: CaptionStyle(), renderSize: size, pixelScale: scale, wordIndex: 0)
+    }
+    #expect(rasterer.count == 4)
+}
+
 @Test("ProjectDocument: legacy document without captionTracks decodes to empty")
 func captionPersistenceLegacyDoc() throws {
     let legacyJSON = """

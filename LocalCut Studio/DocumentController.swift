@@ -186,72 +186,24 @@ final class DocumentController {
             adoptBundleAccess(bundleURL, didStart: true, model: model)
         }
 
-        model.project.name = url?.deletingPathExtension().lastPathComponent ?? document.name
-        let width = max(1, document.renderWidth.isFinite ? document.renderWidth : 1920)
-        let height = max(1, document.renderHeight.isFinite ? document.renderHeight : 1080)
-        model.project.renderSize = CGSize(width: width, height: height)
-        model.project.aspect = document.aspect
-        model.project.frameRate = max(1, document.frameRate.isFinite ? document.frameRate : 30)
         EffectCompositor.purgeCaptionRasterCache()
-        model.project.workingColourSpace = document.workingColourSpace
-        model.project.coverFrame = document.coverFrame
-
-        var unresolved: [MediaRef] = []
-        var refreshedBookmark = false
-        for ref in document.media {
-            if let item = resolveMedia(ref, bundleURL: bundleURL, model: model) {
-                // Treat nil and empty Data as equivalent — bundled media has
-                // nil bookmark, while the decoded ref defaults to empty Data.
-                let itemBookmark = item.bookmark ?? Data()
-                let refBookmark = ref.bookmark
-                if itemBookmark != refBookmark { refreshedBookmark = true }
-                model.project.mediaItems.append(item)
-            } else {
-                unresolved.append(ref)
-            }
+        let outcome = ProjectLoader.load(
+            document,
+            sources: ProjectLoader.resolveSources(of: document, bundleURL: bundleURL),
+            bundleURL: bundleURL,
+            into: model.project)
+        for accessedURL in outcome.accessedURLs {
+            retainAccess(accessedURL, didStart: true, model: model)
         }
-
-        model.project.videoTracks = makeTracks(from: document.videoTracks, kind: .video, fallbackName: "V1")
-        model.project.audioTracks = makeTracks(from: document.audioTracks, kind: .audio, fallbackName: "A1")
-        model.project.captionTracks = document.captionTracks.map { $0.makeTrack() }
-        model.project.markers = document.markers.sorted { $0.time < $1.time }
-        model.project.masterGain = document.audioBus.masterGain
-        model.project.trackInputs = document.audioBus.trackInputs.map(\.trackInput)
-        model.project.voiceCleanup = document.audioBus.voiceCleanup
-
-        // Load overlays from the document.
-        model.project.overlays = document.overlays.map { $0.makeOverlayClip() }
-        model.project.overlayBookmarks = [:]
-        model.project.overlayBundlePaths = [:]
-        for doc in document.overlays {
-            model.project.overlayBookmarks[doc.id] = doc.bookmark
-            if let path = doc.bundleRelativePath,
-               ProjectBundleLayout.isSafeAssetRelativePath(path) {
-                model.project.overlayBundlePaths[doc.id] = path
-            }
-        }
-
-        // Load callouts and padded background (Phase 43).
-        model.project.callouts = document.callouts
-        model.project.paddedBackground = PaddedBackgroundBundleResolver.resolve(
-            document.paddedBackground,
-            bundleURL: bundleURL)
-        model.project.screencastEventLogs = document.screencastEventLogs.filter(\.isSupportedSchema)
+        let unresolved = outcome.unresolvedMedia
+        let refreshedBookmark = outcome.refreshedBookmarks
+        if let url { model.project.name = url.deletingPathExtension().lastPathComponent }
         if let log = model.project.screencastEventLogs.last {
             model.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log,
                 canvasSize: model.project.renderSize)
         } else {
             model.autoZoomProposals.removeAll()
-        }
-        model.project.keystrokeOverlayClips = document.keystrokeOverlayClips
-        // Phase 45: scene doc is migrated on decode (in ProjectDocument.init(from:)).
-        model.project.sceneDoc = document.sceneDoc
-        model.project.layoutTracks = document.layoutTracks.map {
-            let track = LayoutTrack(id: $0.id, name: $0.name)
-            track.isMuted = $0.isMuted
-            track.clips = $0.clips
-            return track
         }
 
         let isNewerSchema = document.schemaVersion > ProjectDocument.currentSchemaVersion
@@ -356,63 +308,6 @@ final class DocumentController {
         } else {
             model.accessedURLs.insert(url)
         }
-    }
-
-    private func makeTracks(from docs: [TrackDoc], kind: TrackKind, fallbackName: String) -> [Track] {
-        guard !docs.isEmpty else { return [Track(name: fallbackName, kind: kind)] }
-        return docs.map { doc in
-            let track = Track(id: doc.id, name: doc.name.isEmpty ? fallbackName : doc.name, kind: kind)
-            track.isMuted = doc.isMuted
-            track.clips = doc.clips.map { $0.makeClip() }
-            return track
-        }
-    }
-
-    private func resolveMedia(_ ref: MediaRef, bundleURL: URL?, model: EditorModel) -> MediaItem? {
-        if let relative = ref.bundleRelativePath, let bundleURL {
-            guard ProjectBundleLayout.isSafeAssetRelativePath(relative) else {
-                return ref.bookmark.isEmpty ? nil : resolveMediaViaBookmark(ref, model: model)
-            }
-            let fileURL = bundleURL.appendingPathComponent(relative)
-            guard FileManager.default.isReadableFile(atPath: fileURL.path) else {
-                return ref.bookmark.isEmpty ? nil : resolveMediaViaBookmark(ref, model: model)
-            }
-            let item = MediaItem(url: fileURL, id: ref.id)
-            populate(item: item, from: ref)
-            item.bundleRelativePath = relative
-            item.bookmark = nil
-            return item
-        }
-        return resolveMediaViaBookmark(ref, model: model)
-    }
-
-    private func resolveMediaViaBookmark(_ ref: MediaRef, model: EditorModel) -> MediaItem? {
-        guard !ref.bookmark.isEmpty else { return nil }
-        var isStale = false
-        guard let url = try? URL(resolvingBookmarkData: ref.bookmark,
-                                 options: [.withSecurityScope],
-                                 relativeTo: nil,
-                                 bookmarkDataIsStale: &isStale) else { return nil }
-        let access = url.startAccessingSecurityScopedResource()
-        guard access || FileManager.default.isReadableFile(atPath: url.path) else { return nil }
-        retainAccess(url, didStart: access, model: model)
-
-        let item = MediaItem(url: url, id: ref.id)
-        populate(item: item, from: ref)
-        item.bookmark = isStale
-            ? (try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil))
-            : ref.bookmark
-        return item
-    }
-
-    private func populate(item: MediaItem, from ref: MediaRef) {
-        item.name = ref.displayName
-        item.duration = ref.duration.cmTime.sanitized
-        item.naturalSize = CGSize(width: ref.naturalWidth, height: ref.naturalHeight).sanitized
-        item.preferredTransform = ref.preferredTransform.cgTransform.sanitized
-        item.hasVideo = ref.hasVideo
-        item.hasAudio = ref.hasAudio
-        item.captureSourceID = ref.captureSourceID
     }
 
     private func lottieOverlayWarnings(model: EditorModel) async -> [String] {
