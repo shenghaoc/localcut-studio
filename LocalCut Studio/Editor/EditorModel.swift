@@ -29,7 +29,14 @@ final class EditorModel {
 
     /// The active Program Mode session. It belongs to the model, not to a
     /// panel, so it keeps running while the user works in another tab.
-    var programSession: ProgramSession?
+    var programSession: ProgramSession? {
+        didSet {
+            // A live stream needs a Program session, so this covers it too.
+            keepAwake = programSession == nil ? nil : KeepAwake(
+                "Recording a live program", includesDisplay: programPanel.recordsScreen)
+        }
+    }
+    @ObservationIgnored private(set) var keepAwake: KeepAwake?
 
     /// State behind the Program and Publish panels. Kept here because a panel
     /// view is destroyed whenever another tab is selected.

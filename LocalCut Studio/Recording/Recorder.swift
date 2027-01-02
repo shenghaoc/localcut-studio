@@ -50,11 +50,11 @@ final class Recorder {
     var isPresented = false
     var hidesFloatingPanel = false
 
-    var isStarting = false
-    var isRecording = false
-    var isPausing = false
+    var isStarting = false { didSet { updateKeepAwake() } }
+    var isRecording = false { didSet { updateKeepAwake() } }
+    var isPausing = false { didSet { updateKeepAwake() } }
     var isPaused = false
-    var isStopping = false
+    var isStopping = false { didSet { updateKeepAwake() } }
 
     var isCountdownActive = false
     var countdownRemaining = 0
@@ -72,6 +72,7 @@ final class Recorder {
     /// Security-scoped access to the recordings folder, held until `deinit`.
     @ObservationIgnored private(set) var folderAccessURL: URL?
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var keepAwake: KeepAwake?
     /// Time spent paused, left out of `elapsedSeconds`.
     @ObservationIgnored private var pausedDuration: TimeInterval = 0
     @ObservationIgnored private var pauseStartedAt: Date?
@@ -88,6 +89,19 @@ final class Recorder {
     /// Whether a recording exists in any stage after the countdown.
     var isBusy: Bool {
         isRecording || isPaused || isStarting || isPausing || isStopping
+    }
+
+    /// A paused recording lets the Mac sleep. The display stays on for a screen
+    /// recording, because a display that sleeps sends no new pictures.
+    private func updateKeepAwake() {
+        guard isStarting || isRecording || isPausing || isStopping else {
+            keepAwake = nil
+            return
+        }
+        let needsDisplay = editor.take.request?.target != nil
+        if keepAwake?.includesDisplay != needsDisplay {
+            keepAwake = KeepAwake("Recording", includesDisplay: needsDisplay)
+        }
     }
 
     func present() {
