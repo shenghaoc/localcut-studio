@@ -94,9 +94,9 @@ struct AutoCaptionWorkflowTests {
         #expect(track.lines[0].words?.map(\.word) == ["Hello", "there."])
         #expect(!model.autoCaptions.isReviewPresented)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.captionTracks.isEmpty)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     @Test("Skipped lines are not added, and no selection adds nothing")
@@ -121,7 +121,7 @@ struct AutoCaptionWorkflowTests {
         model.autoCaptions.isReviewPresented = false
         #expect(model.autoCaptions.proposal == nil)
         #expect(model.project.captionTracks.isEmpty)
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     private func transcribeAndApply(_ model: EditorModel, _ results: [[TranscribedWord]]) async {
@@ -147,9 +147,9 @@ struct AutoCaptionWorkflowTests {
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Again."])
         #expect(model.statusMessage.contains("Replaced 2"))
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Hello, edited.", "Goodbye."])
-        model.redo()
+        model.history.redo()
         #expect(model.project.captionTracks.first?.lines.map(\.text) == ["Again."])
     }
 
@@ -178,8 +178,8 @@ struct AutoCaptionWorkflowTests {
     func splitClip() async throws {
         let model = makeModel(.returning([]))
         await transcribeAndApply(model, Self.results)
-        model.currentTime = 5.5
-        model.splitSelectedClipAtPlayhead()
+        model.preview.currentTime = 5.5
+        model.timeline.splitSelectedClipAtPlayhead()
         let parts = model.project.audioTracks[0].clips.sorted { $0.timelineStart < $1.timelineStart }
         try #require(parts.count == 2)
         // Captions stay where they are when a clip moves, and still belong to it.
@@ -317,7 +317,7 @@ struct AutoCaptionWorkflowTests {
         let model = makeModel(.returning(Self.results))
         model.autoCaptions.start()
         let task = try #require(model.autoCaptions.task)
-        model.documentController.releaseSession(model: model)
+        model.document.releaseSession()
         await task.value
         #expect(model.autoCaptions.progress == nil)
         #expect(!model.autoCaptions.isReviewPresented)

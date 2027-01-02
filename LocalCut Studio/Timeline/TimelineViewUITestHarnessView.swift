@@ -18,7 +18,7 @@ struct TimelineViewUITestHarnessView: View {
             didSeedMarker = true
             // Keep the marker and its popover away from the window edge where
             // unrelated floating panels can overlap UI-test interactions.
-            model.currentTime = 8
+            model.preview.currentTime = 8
             model.addMarkerAtPlayhead()
         }
     }

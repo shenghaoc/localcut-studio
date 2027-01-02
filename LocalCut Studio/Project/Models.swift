@@ -179,12 +179,15 @@ final class Project {
         mediaItems.first { $0.id == id }
     }
 
+    /// The tracks that hold media clips.
+    var clipTracks: [Track] { videoTracks + audioTracks }
+
     /// Longest end time across every track — the project's total duration.
     /// Caption tracks count too, so a final caption past the last clip extends
     /// the timeline rather than being clipped off the end. Markers are
     /// annotations, not content, so they do not contribute here.
     var duration: CMTime {
-        let av = (videoTracks + audioTracks).reduce(CMTime.zero) { CMTimeMaximum($0, $1.endTime) }
+        let av = clipTracks.reduce(CMTime.zero) { CMTimeMaximum($0, $1.endTime) }
         let captions = captionTracks.reduce(CMTime.zero) { CMTimeMaximum($0, $1.endTime) }
         return CMTimeMaximum(av, captions)
     }

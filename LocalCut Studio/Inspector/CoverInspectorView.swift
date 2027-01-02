@@ -3,7 +3,7 @@ import AVFoundation
 import SwiftUI
 import LocalCutCore
 
-/// Extracted view to isolate `@Observable` high-frequency updates (like `model.currentTime`)
+/// Extracted view to isolate `@Observable` high-frequency updates (like `model.preview.currentTime`)
 /// from the main `InspectorView.body`, preventing unnecessary re-renders of the entire form during playback.
 struct CoverInspectorView: View {
     @Bindable var model: EditorModel
@@ -24,7 +24,7 @@ struct CoverInspectorView: View {
                     Label("Previous Frame", systemImage: "backward.frame")
                 }
                 .labelStyle(.iconOnly)
-                .disabled(model.totalDuration <= 0)
+                .disabled(model.preview.totalDuration <= 0)
                 .controlSize(.small)
                 .help("Move cover frame back one frame")
                 .accessibilityLabel("Move cover frame back one frame")
@@ -42,7 +42,7 @@ struct CoverInspectorView: View {
                     Label("Next Frame", systemImage: "forward.frame")
                 }
                 .labelStyle(.iconOnly)
-                .disabled(model.totalDuration <= 0)
+                .disabled(model.preview.totalDuration <= 0)
                 .controlSize(.small)
                 .help("Move cover frame forward one frame")
                 .accessibilityLabel("Move cover frame forward one frame")
@@ -58,7 +58,7 @@ struct CoverInspectorView: View {
             TextField("Title", text: coverTitleBinding)
                 .help("Optional title text drawn onto the cover image")
                 .accessibilityLabel("Cover title text")
-                .onSubmit { model.commitCoalescedUndo() }
+                .onSubmit { model.history.commitCoalesced() }
             HStack {
                 Button {
                     exportCoverTapped()
@@ -66,7 +66,7 @@ struct CoverInspectorView: View {
                     Label("Export Cover…", systemImage: "photo")
                 }
                 .help("Save the cover image to a file")
-                .disabled(model.totalDuration <= 0)
+                .disabled(model.preview.totalDuration <= 0)
                 .controlSize(.small)
                 Spacer()
             }
@@ -118,8 +118,8 @@ struct CoverInspectorView: View {
     private var coverPreviewKey: String {
         let cover = model.project.coverFrame
         let title = cover?.title?.text ?? ""
-        let isPlaying = model.isPlaying
-        let time = cover?.time.cmTime.sanitized.seconds ?? (isPlaying ? -1 : model.currentTime)
+        let isPlaying = model.preview.isPlaying
+        let time = cover?.time.cmTime.sanitized.seconds ?? (isPlaying ? -1 : model.preview.currentTime)
         return [
             "\(CoverPreviewInvalidationKey.make(for: model.project))",
             "\(isPlaying)",
@@ -132,8 +132,8 @@ struct CoverInspectorView: View {
     }
 
     private func refreshCoverPreview() async {
-        guard model.totalDuration > 0, !model.isPlaying else {
-            if model.totalDuration <= 0 {
+        guard model.preview.totalDuration > 0, !model.preview.isPlaying else {
+            if model.preview.totalDuration <= 0 {
                 coverPreviewImage = nil
                 coverPreviewError = nil
             }
@@ -197,7 +197,7 @@ private struct CoverTimeLabelView: View {
     }
 
     private var coverTimeLabel: String {
-        let time = model.project.coverFrame?.time.cmTime.sanitized.seconds ?? model.currentTime
+        let time = model.project.coverFrame?.time.cmTime.sanitized.seconds ?? model.preview.currentTime
         return TimeFormatting.timecode(time)
     }
 }

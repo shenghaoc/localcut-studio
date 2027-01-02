@@ -194,9 +194,9 @@ struct PersistenceTests {
             id: UUID(), displayName: "Missing", bookmark: Data([0x02]),
             duration: CMTimeCode(time(3)), naturalWidth: 1920, naturalHeight: 1080,
             preferredTransform: TransformCode(.identity), hasVideo: true, hasAudio: false)
-        model.unresolvedMedia = [missing]
+        model.document.unresolvedMedia = [missing]
 
-        let doc = model.makeDocumentForSave()
+        let doc = model.document.makeDocument()
         #expect(doc.media.count == 2)
         #expect(doc.media.contains { $0.id == media.id })
         #expect(doc.media.contains { $0.id == missing.id })

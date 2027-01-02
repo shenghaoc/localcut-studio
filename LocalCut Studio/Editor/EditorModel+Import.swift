@@ -2,12 +2,11 @@ import Foundation
 import AVFoundation
 import LocalCutCore
 
-@MainActor
-final class ImportService {
-    @MainActor
-    func importMedia(urls: [URL], wantsBundling: Bool = true, model: EditorModel) async -> EditorCommandOutcome {
+extension EditorModel {
+    /// Adds files to the media bin with their metadata and a poster frame.
+    func importMedia(urls: [URL], wantsBundling: Bool = true) async -> EditorCommandOutcome {
         guard !urls.isEmpty else { return .actionCancelled }
-        let generation = model.sessionGeneration
+        let session = document.generation
         var loaded: [(item: MediaItem, didAccess: Bool)] = []
         var failureMessages: [String] = []
         for url in urls {
@@ -24,7 +23,7 @@ final class ImportService {
                 }
                 item.hasAudio = try await !item.asset.loadTracks(withMediaType: .audio).isEmpty
 
-                guard !Task.isCancelled, model.sessionGeneration == generation else {
+                guard !Task.isCancelled, document.generation == session else {
                     if didAccess { url.stopAccessingSecurityScopedResource() }
                     stopPendingAccesses(loaded)
                     return .actionCancelled
@@ -48,26 +47,26 @@ final class ImportService {
             }
         }
         guard !loaded.isEmpty else {
-            model.statusMessage = Self.boundedFailureSummary(failureMessages)
+            statusMessage = Self.importFailureSummary(failureMessages)
             return .failed
         }
-        guard !Task.isCancelled, model.sessionGeneration == generation else {
+        guard !Task.isCancelled, document.generation == session else {
             stopPendingAccesses(loaded)
             return .actionCancelled
         }
 
         for entry in loaded {
-            model.retainAccess(entry.item.url, didStart: entry.didAccess)
+            document.retainAccess(entry.item.url, didStart: entry.didAccess)
         }
 
-        let before = model.captureState()
-        model.project.mediaItems.append(contentsOf: loaded.map { $0.item })
-        model.registerImportUndo(name: "Import Media", before: before)
-        model.markDirty()
+        let before = captureState()
+        project.mediaItems.append(contentsOf: loaded.map { $0.item })
+        history.register(name: "Import Media", before: before)
+        document.markDirty()
         let successMessage = loaded.count == 1
             ? "Imported \(loaded[0].item.name)."
             : "Imported \(loaded.count) items."
-        model.statusMessage = Self.combinedStatusMessage(
+        statusMessage = Self.importStatusMessage(
             successMessage: successMessage,
             failureMessages: failureMessages)
         for entry in loaded {
@@ -82,15 +81,15 @@ final class ImportService {
         }
     }
 
-    nonisolated static func combinedStatusMessage(
+    nonisolated static func importStatusMessage(
         successMessage: String,
         failureMessages: [String]
     ) -> String {
         guard !failureMessages.isEmpty else { return successMessage }
-        return "\(successMessage) \(boundedFailureSummary(failureMessages))"
+        return "\(successMessage) \(importFailureSummary(failureMessages))"
     }
 
-    nonisolated static func boundedFailureSummary(_ failureMessages: [String]) -> String {
+    nonisolated static func importFailureSummary(_ failureMessages: [String]) -> String {
         guard let firstFailure = failureMessages.first else {
             return "Could not import the selected media. Try choosing supported files that are still accessible."
         }

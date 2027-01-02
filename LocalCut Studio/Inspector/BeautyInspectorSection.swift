@@ -9,7 +9,7 @@ struct BeautyInspectorSection: View {
         Section("Beauty") {
             LabeledSliderRow(
                 label: "Strength",
-                display: "\(Int(model.selectedClipSkinSmoothDefaultStrength * 100))%",
+                display: "\(Int(model.effects.skinSmoothDefaultStrength * 100))%",
                 value: skinSmoothDefaultStrengthBinding,
                 range: 0...1
             )
@@ -17,26 +17,26 @@ struct BeautyInspectorSection: View {
             KeyframeTrackGroup(
                 title: "Strength Keyframes",
                 timeTitle: "Clip Time",
-                localTime: model.selectedClipSourceLocalPlayheadTime,
+                localTime: model.timeline.sourceTimeAtPlayhead,
                 valueTitle: "Strength",
-                value: "\(Int(model.selectedClipSkinSmoothStrengthAtPlayhead * 100))%",
-                count: model.selectedClipSkinSmooth.strength.keyframes.count,
+                value: "\(Int(model.effects.skinSmoothStrengthAtPlayhead * 100))%",
+                count: model.effects.skinSmooth.strength.keyframes.count,
                 navigation: KeyframeNavBar(
                     keyframeKind: "skin-smooth",
-                    canGoToPrevious: model.hasPreviousSelectedClipSkinSmoothStrengthKeyframe,
-                    canAddOrUpdate: model.selectedClipSourceLocalPlayheadTime != nil,
-                    canRemove: model.selectedClipSkinSmoothStrengthKeyframeAtPlayhead != nil,
-                    canGoToNext: model.hasNextSelectedClipSkinSmoothStrengthKeyframe,
-                    hasKeyframeAtPlayhead: model.selectedClipSkinSmoothStrengthKeyframeAtPlayhead != nil,
-                    onPrevious: { model.seekToPreviousSelectedClipSkinSmoothStrengthKeyframe() },
-                    onAddOrUpdate: { model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe() },
-                    onRemove: { model.removeSelectedClipSkinSmoothStrengthKeyframe() },
-                    onNext: { model.seekToNextSelectedClipSkinSmoothStrengthKeyframe() }))
+                    canGoToPrevious: model.effects.hasPreviousSkinSmoothKeyframe,
+                    canAddOrUpdate: model.timeline.sourceTimeAtPlayhead != nil,
+                    canRemove: model.effects.skinSmoothKeyframeAtPlayhead != nil,
+                    canGoToNext: model.effects.hasNextSkinSmoothKeyframe,
+                    hasKeyframeAtPlayhead: model.effects.skinSmoothKeyframeAtPlayhead != nil,
+                    onPrevious: { model.effects.seekToPreviousSkinSmoothKeyframe() },
+                    onAddOrUpdate: { model.effects.addOrUpdateSkinSmoothKeyframe() },
+                    onRemove: { model.effects.removeSkinSmoothKeyframe() },
+                    onNext: { model.effects.seekToNextSkinSmoothKeyframe() }))
 
             DisclosureGroup("Advanced") {
                 LabeledSliderRow(
                     label: "Mask Warmth",
-                    display: String(format: "%+.2f", model.selectedClipSkinSmooth.maskWarmthBias),
+                    display: String(format: "%+.2f", model.effects.skinSmooth.maskWarmthBias),
                     value: skinSmoothBinding(\.maskWarmthBias),
                     range: -1...1,
                     step: 0.05
@@ -44,7 +44,7 @@ struct BeautyInspectorSection: View {
 
                 LabeledSliderRow(
                     label: "Luminance Gate",
-                    display: String(format: "%.2f", model.selectedClipSkinSmooth.maskLuminanceGate),
+                    display: String(format: "%.2f", model.effects.skinSmooth.maskLuminanceGate),
                     value: skinSmoothBinding(\.maskLuminanceGate),
                     range: 0...1,
                     step: 0.05
@@ -52,24 +52,24 @@ struct BeautyInspectorSection: View {
             }
 
             Toggle("Bypass", isOn: Binding(
-                get: { model.selectedClipSkinSmooth.bypass },
+                get: { model.effects.skinSmooth.bypass },
                 set: { newValue in
-                    model.updateSelectedClipSkinSmooth { smooth in
+                    model.effects.updateSkinSmooth { smooth in
                         smooth.bypass = newValue
                     }
                 }))
                 .toggleStyle(.checkbox)
 
             Toggle("Show Mask", isOn: Binding(
-                get: { model.showSkinMask },
+                get: { model.effects.showSkinMask },
                 set: { newValue in
-                    model.showSkinMask = newValue
+                    model.effects.showSkinMask = newValue
                     model.scheduleRebuild()
                 }))
                 .toggleStyle(.checkbox)
 
             HStack {
-                Button("Reset") { model.resetClipSkinSmooth() }
+                Button("Reset") { model.effects.resetSkinSmooth() }
                     .controlSize(.small)
                 Spacer()
             }
@@ -78,9 +78,9 @@ struct BeautyInspectorSection: View {
 
     private var skinSmoothDefaultStrengthBinding: Binding<Float> {
         Binding(
-            get: { model.selectedClipSkinSmoothDefaultStrength },
+            get: { model.effects.skinSmoothDefaultStrength },
             set: { newValue in
-                model.updateSelectedClipSkinSmooth { smooth in
+                model.effects.updateSkinSmooth { smooth in
                     smooth.strength.defaultValue = newValue
                 }
             }
@@ -89,9 +89,9 @@ struct BeautyInspectorSection: View {
 
     private func skinSmoothBinding(_ keyPath: WritableKeyPath<SkinSmoothEffect, Float>) -> Binding<Float> {
         Binding(
-            get: { model.selectedClipSkinSmooth[keyPath: keyPath] },
+            get: { model.effects.skinSmooth[keyPath: keyPath] },
             set: { newValue in
-                model.updateSelectedClipSkinSmooth { smooth in
+                model.effects.updateSkinSmooth { smooth in
                     smooth[keyPath: keyPath] = newValue
                 }
             }

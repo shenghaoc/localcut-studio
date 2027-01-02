@@ -87,7 +87,7 @@ struct AppIntentsTests {
     @Test func coldLaunchNewProjectWaitsForEditorReadiness() async throws {
         let model = EditorModel()
         model.project.name = "Dirty"
-        model.isDirty = true
+        model.document.isDirty = true
         let registry = ActiveEditorRegistry()
         let tracker = AppIntentEventTracker()
         let router = LocalCutAppIntentRouter(editorRegistry: registry) { action, routed in
@@ -466,7 +466,7 @@ struct AppIntentsTests {
 
     @Test func exportProjectCommandPropagatesQueueFailure() async {
         let model = EditorModel()
-        model.totalDuration = 1
+        model.preview.totalDuration = 1
         let outputURL = URL(filePath: "/private/tmp/app-intents-export-failure.mov")
 
         let outcome = await model.performExportProjectCommand(
@@ -518,7 +518,7 @@ struct AppIntentsTests {
 
     @Test func exportPanelCancellationPreservesStatus() async {
         let model = EditorModel()
-        model.totalDuration = 1
+        model.preview.totalDuration = 1
         model.statusMessage = "Ready to export."
 
         let outcome = await model.performExportProjectCommand(
@@ -534,12 +534,12 @@ struct AppIntentsTests {
         #expect(model.statusMessage == "Ready to export.")
     }
 
-    @Test func exportCoordinatorPropagatesQueueRejection() async {
+    @Test func exportPropagatesQueueRejection() async {
         let model = EditorModel()
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("app-intents-export-queue-rejection-\(UUID()).mov")
         defer { try? FileManager.default.removeItem(at: outputURL) }
-        let outcome = await ExportCoordinator().export(to: outputURL, model: model) { _ in
+        let outcome = model.queueExport(to: outputURL) { _ in
             .failed("Output destination unavailable.")
         }
 

@@ -99,7 +99,7 @@ struct CaptionsInspectorView: View {
             Toggle("Muted", isOn: Binding(
                 get: { track.isMuted },
                 set: { new in
-                    // Route through performUndoable so mute toggles join the
+                    // Route through history.perform so mute toggles join the
                     // undo stack alongside every other caption edit.
                     model.setCaptionTrackMuted(new, in: track.id)
                 }))
@@ -231,7 +231,7 @@ struct CaptionsInspectorView: View {
                 value: captionStyleFloatBinding(\.scale, for: line, in: track),
                 range: 0.1...4,
                 step: 0.05,
-                onEditingChanged: { editing in if !editing { model.commitCoalescedUndo() } })
+                onEditingChanged: { editing in if !editing { model.history.commitCoalesced() } })
                 .disabled(!isEditable)
 
             LabeledSliderRow(
@@ -240,7 +240,7 @@ struct CaptionsInspectorView: View {
                 value: captionStyleFloatBinding(\.offsetX, for: line, in: track),
                 range: -960...960,
                 step: 1,
-                onEditingChanged: { editing in if !editing { model.commitCoalescedUndo() } })
+                onEditingChanged: { editing in if !editing { model.history.commitCoalesced() } })
                 .disabled(!isEditable)
 
             LabeledSliderRow(
@@ -249,7 +249,7 @@ struct CaptionsInspectorView: View {
                 value: captionStyleFloatBinding(\.offsetY, for: line, in: track),
                 range: -540...540,
                 step: 1,
-                onEditingChanged: { editing in if !editing { model.commitCoalescedUndo() } })
+                onEditingChanged: { editing in if !editing { model.history.commitCoalesced() } })
                 .disabled(!isEditable)
 
             LabeledSliderRow(
@@ -258,7 +258,7 @@ struct CaptionsInspectorView: View {
                 value: captionStyleFloatBinding(\.opacity, for: line, in: track),
                 range: 0...1,
                 step: 0.01,
-                onEditingChanged: { editing in if !editing { model.commitCoalescedUndo() } })
+                onEditingChanged: { editing in if !editing { model.history.commitCoalesced() } })
                 .disabled(!isEditable)
 
             LabeledSliderRow(
@@ -267,7 +267,7 @@ struct CaptionsInspectorView: View {
                 value: captionStyleFloatBinding(\.letterSpacing, for: line, in: track),
                 range: -32...64,
                 step: 0.5,
-                onEditingChanged: { editing in if !editing { model.commitCoalescedUndo() } })
+                onEditingChanged: { editing in if !editing { model.history.commitCoalesced() } })
                 .disabled(!isEditable)
 
             HStack {
@@ -339,7 +339,7 @@ struct CaptionsInspectorView: View {
                 .frame(width: compactSecondsFieldWidth)
                 .monospacedDigit()
                 .accessibilityLabel(accessibilityLabel)
-                .onSubmit { model.commitCoalescedUndo() }
+                .onSubmit { model.history.commitCoalesced() }
             Text("s")
                 .font(.caption)
                 .foregroundStyle(.secondary)

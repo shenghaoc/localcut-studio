@@ -60,9 +60,9 @@ struct TimelineCaptionLane: View {
             .gesture(dragGesture(line: line))
             .contextMenu {
                 Button("Move to Playhead") {
-                    let start = CMTime(seconds: max(0, model.currentTime), preferredTimescale: 600)
+                    let start = CMTime(seconds: max(0, model.preview.currentTime), preferredTimescale: 600)
                     model.retimeCaptionLine(line.id, in: track.id, start: start)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 }
                 Divider()
                 Button("Remove Caption Line", role: .destructive) {
@@ -91,6 +91,6 @@ struct TimelineCaptionLane: View {
         guard let drag else { return }
         self.drag = nil
         model.retimeCaptionLine(drag.lineID, in: track.id, start: drag.candidateStart)
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
     }
 }

@@ -7,33 +7,33 @@ struct ColourInspectorSection: View {
 
     var body: some View {
         Section("Colour") {
-            LabeledSliderRow(label: "Exposure", display: String(format: "%+.2f", model.selectedClipGrade.exposure),
+            LabeledSliderRow(label: "Exposure", display: String(format: "%+.2f", model.effects.grade.exposure),
                              value: colourGradeBinding(\.exposure), range: -2...2, step: 0.05,
                              resetAction: resetColourGrade(\.exposure, to: 0))
-            LabeledSliderRow(label: "Contrast", display: String(format: "%.2f", model.selectedClipGrade.contrast),
+            LabeledSliderRow(label: "Contrast", display: String(format: "%.2f", model.effects.grade.contrast),
                              value: colourGradeBinding(\.contrast), range: 0.5...1.5, step: 0.05,
                              resetAction: resetColourGrade(\.contrast, to: 1))
-            LabeledSliderRow(label: "Saturation", display: String(format: "%.2f", model.selectedClipGrade.saturation),
+            LabeledSliderRow(label: "Saturation", display: String(format: "%.2f", model.effects.grade.saturation),
                              value: colourGradeBinding(\.saturation), range: 0...2, step: 0.05,
                              resetAction: resetColourGrade(\.saturation, to: 1))
             LabeledSliderRow(label: "Temp offset", spokenLabel: "Temperature Offset",
-                             display: "\(String(format: "%+.0f", model.selectedClipGrade.temperatureOffset))K",
+                             display: "\(String(format: "%+.0f", model.effects.grade.temperatureOffset))K",
                              value: colourGradeBinding(\.temperatureOffset), range: -4000...4000, step: 100,
                              resetAction: resetColourGrade(\.temperatureOffset, to: 0))
             LabeledSliderRow(label: "Tint offset", spokenLabel: "Tint Offset",
-                             display: String(format: "%+.0f", model.selectedClipGrade.tintOffset),
+                             display: String(format: "%+.0f", model.effects.grade.tintOffset),
                              value: colourGradeBinding(\.tintOffset), range: -150...150, step: 10,
                              resetAction: resetColourGrade(\.tintOffset, to: 0))
 
-            if model.selectedClipHasLUT {
+            if model.effects.hasLUT {
                 LabeledContent("LUT") {
                     HStack(spacing: 6) {
-                        Text(model.selectedClipLUTName ?? "Applied")
+                        Text(model.effects.lutName ?? "Applied")
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Button(role: .destructive) {
-                            model.removeLUT()
+                            model.effects.removeLUT()
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                         }
@@ -45,11 +45,11 @@ struct ColourInspectorSection: View {
             }
 
             HStack {
-                Button(model.selectedClipHasLUT ? "Replace LUT…" : "Import LUT…") { showLUTImporter = true }
+                Button(model.effects.hasLUT ? "Replace LUT…" : "Import LUT…") { showLUTImporter = true }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                 Spacer()
-                Button("Reset") { model.resetClipColourEffects() }
+                Button("Reset") { model.effects.resetColour() }
                     .controlSize(.small)
             }
         }
@@ -60,15 +60,15 @@ struct ColourInspectorSection: View {
     private func resetColourGrade(_ keyPath: WritableKeyPath<ColourGrade, Float>, to neutral: Float) -> () -> Void {
         {
             colourGradeBinding(keyPath).wrappedValue = neutral
-            model.commitCoalescedUndo()
+            model.history.commitCoalesced()
         }
     }
 
     private func colourGradeBinding(_ keyPath: WritableKeyPath<ColourGrade, Float>) -> Binding<Float> {
         Binding(
-            get: { model.selectedClipGrade[keyPath: keyPath] },
+            get: { model.effects.grade[keyPath: keyPath] },
             set: { newValue in
-                model.updateSelectedClipCoalesced("Adjust Colour") { clip in
+                model.timeline.updateSelectedClip("Adjust Colour") { clip in
                     if let effectIndex = clip.effects.firstIndex(where: {
                         if case .colourGrade = $0 { return true }; return false
                     }) {

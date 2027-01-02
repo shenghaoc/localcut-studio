@@ -134,7 +134,7 @@ struct TimelineTrackLane: View {
         .contextMenu {
             Button("Split at Playhead") {
                 model.selectClip(id: clip.id)
-                model.splitSelectedClipAtPlayhead()
+                model.timeline.splitSelectedClipAtPlayhead()
             }
             // Transitions are video-only — hide the entry on audio clips
             // rather than showing it greyed out (canAddTransition would
@@ -142,14 +142,14 @@ struct TimelineTrackLane: View {
             // misleading UX for a concept that never applies to audio).
             if track.kind == .video {
                 Button("Add Transition Before This Clip") {
-                    model.addTransition(toClipID: clip.id)
+                    model.timeline.addTransition(toClipID: clip.id)
                 }
-                .disabled(!model.canAddTransition(toClipID: clip.id))
+                .disabled(!model.timeline.canAddTransition(toClipID: clip.id))
             }
             Divider()
             Button("Delete Clip", role: .destructive) {
                 model.selectClip(id: clip.id)
-                model.deleteSelectedClip()
+                model.timeline.deleteSelectedClip()
             }
         }
         .gesture(bodyDragGesture(clip: clip, shift: shift))
@@ -165,11 +165,11 @@ struct TimelineTrackLane: View {
         }
         .accessibilityAction(named: "Split at Playhead") {
             model.selectClip(id: clip.id)
-            model.splitSelectedClipAtPlayhead()
+            model.timeline.splitSelectedClipAtPlayhead()
         }
         .accessibilityAction(named: "Delete Clip") {
             model.selectClip(id: clip.id)
-            model.deleteSelectedClip()
+            model.timeline.deleteSelectedClip()
         }
         .onHover { hovering in
             if !hovering { hoverEdge = nil }
@@ -181,7 +181,7 @@ struct TimelineTrackLane: View {
         .pointerStyle(isDragging(clip.id) ? .grabActive : .grabIdle)
     }
 
-    private func trimHandle(edge: EditorModel.TrimEdge, clip: Clip, shift: CMTime) -> some View {
+    private func trimHandle(edge: TimelineEditor.TrimEdge, clip: Clip, shift: CMTime) -> some View {
         let activeEdge: HoverEdge = edge == .left ? .left(clip.id) : .right(clip.id)
         let isHovered = hoverEdge == activeEdge
 
@@ -251,7 +251,7 @@ struct TimelineTrackLane: View {
         }
     }
 
-    private func trimDragGesture(clip: Clip, edge: EditorModel.TrimEdge, shift: CMTime) -> some Gesture {
+    private func trimDragGesture(clip: Clip, edge: TimelineEditor.TrimEdge, shift: CMTime) -> some Gesture {
         let shiftSeconds = shift.seconds
         return DragGesture(minimumDistance: 2)
             .onChanged { value in
@@ -266,7 +266,7 @@ struct TimelineTrackLane: View {
 
                 // Snap unless Option is held.
                 if !NSEvent.modifierFlags.contains(.option) {
-                    candidate = model.resolveSnap(candidate: candidate, excluding: clip.id)
+                    candidate = model.timeline.resolveSnap(candidate: candidate, excluding: clip.id)
                 }
 
                 switch edge {
@@ -300,7 +300,7 @@ struct TimelineTrackLane: View {
                 }) ?? trackIndex
 
                 if !NSEvent.modifierFlags.contains(.option) {
-                    candidateStart = model.resolveSnap(
+                    candidateStart = model.timeline.resolveSnap(
                         candidate: candidateStart, excluding: clip.id,
                         trailingEdgeOffset: clip.outputDuration)
                 }
@@ -318,14 +318,14 @@ struct TimelineTrackLane: View {
 
         switch mode {
         case .trimmingLeft(let id, let candidate):
-            model.trimClip(id: id, edge: .left, to: candidate)
+            model.timeline.trim(id: id, edge: .left, to: candidate)
 
         case .trimmingRight(let id, let candidate):
-            model.trimClip(id: id, edge: .right, to: candidate)
+            model.timeline.trim(id: id, edge: .right, to: candidate)
 
         case .moving(let id, let candidateStart, let targetIndex):
             let targetTrack = tracks[targetIndex]
-            model.moveClip(id: id, toTrack: targetTrack.id, start: candidateStart)
+            model.timeline.move(id: id, toTrack: targetTrack.id, start: candidateStart)
         }
     }
 }

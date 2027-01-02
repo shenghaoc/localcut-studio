@@ -209,7 +209,7 @@ struct ProgramRecoveryTests {
 
         model.take.importRecovered(session)
         await Task.yield()
-        model.sessionGeneration += 1
+        model.document.newDocument()
         try await finish()
         #expect(model.project.mediaItems.isEmpty)
         #expect(model.take.recoveredSessions.count == 1, "it can still be added")

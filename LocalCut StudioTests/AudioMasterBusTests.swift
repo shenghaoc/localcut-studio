@@ -39,14 +39,14 @@ enum UndoMutation: CaseIterable, Sendable, CustomTestStringConvertible {
 func undoableMutationsRestore(_ mutation: UndoMutation) {
     let model = EditorModel()
     #expect(model.project.masterGain == 1)
-    #expect(model.canUndo == false)
+    #expect(model.history.canUndo == false)
 
     switch mutation {
     case .masterGain:
         model.audio.setMasterGain(0.6)
         #expect(model.project.masterGain == 0.6)
-        #expect(model.canUndo == true)
-        model.undo()
+        #expect(model.history.canUndo == true)
+        model.history.undo()
         #expect(model.project.masterGain == 1)
 
     case .trackInput:
@@ -54,8 +54,8 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
         model.audio.setTrackInput(TrackInput(id: trackID, pan: -0.5, gain: 0.8))
         #expect(model.project.trackInputs.count == 1)
         #expect(model.project.trackInputs[0].pan == -0.5)
-        #expect(model.canUndo == true)
-        model.undo()
+        #expect(model.history.canUndo == true)
+        model.history.undo()
         #expect(model.project.trackInputs.isEmpty)
 
     case .clipVolumeEnvelope:
@@ -65,8 +65,8 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
         let envelope = VolumeEnvelope(fadeIn: cm(0.5), fadeOut: cm(0.5))
         model.audio.setVolumeEnvelope(envelope, clipID: clip.id)
         #expect(model.project.audioTracks[0].clips[0].volumeEnvelope.fadeIn == cm(0.5))
-        #expect(model.canUndo == true)
-        model.undo()
+        #expect(model.history.canUndo == true)
+        model.history.undo()
         #expect(model.project.audioTracks[0].clips[0].volumeEnvelope.isEmpty)
 
     case .voiceCleanup:
@@ -77,8 +77,8 @@ func undoableMutationsRestore(_ mutation: UndoMutation) {
         }
         #expect(model.project.voiceCleanup.gate.bypass == false)
         #expect(model.project.voiceCleanup.gate.thresholdDB == -35)
-        #expect(model.canUndo == true)
-        model.undo()
+        #expect(model.history.canUndo == true)
+        model.history.undo()
         #expect(model.project.voiceCleanup.gate.bypass == true)
     }
 }
@@ -120,11 +120,11 @@ func masterGainCoalescesAcrossDrag() {
     for step in stride(from: 0.95, through: 0.5, by: -0.05) {
         model.audio.setMasterGain(Float(step), coalesced: true)
     }
-    model.commitCoalescedUndo()
-    #expect(model.canUndo == true)
+    model.history.commitCoalesced()
+    #expect(model.history.canUndo == true)
     // One undo restores all the way back to the original (the coalesced
     // before-snapshot was captured at the start of the gesture).
-    model.undo()
+    model.history.undo()
     #expect(abs(model.project.masterGain - 1) < 1e-6)
 }
 
@@ -626,8 +626,8 @@ struct AudioBusRegressionTests {
         model.selectedClipID = clip.id
 
         // Park the playhead at 2 s and split.
-        model.currentTime = 2.0
-        model.splitSelectedClipAtPlayhead()
+        model.preview.currentTime = 2.0
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let clips = model.project.audioTracks[0].clips
         #expect(clips.count == 2)

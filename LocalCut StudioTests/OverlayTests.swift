@@ -62,7 +62,7 @@ func overlaySelectionClearsForOtherTargets() {
     #expect(model.selectedOverlayID == nil)
 
     model.selectOverlay(overlay.id)
-    model.documentController.newDocument(model: model)
+    model.document.newDocument()
     #expect(model.selectedOverlayID == nil)
     #expect(model.project.overlays.isEmpty)
     #expect(model.project.overlayBookmarks.isEmpty)

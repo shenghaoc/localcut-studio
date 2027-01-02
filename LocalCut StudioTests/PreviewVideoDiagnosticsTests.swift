@@ -116,7 +116,7 @@ struct PreviewVideoDiagnosticsTests {
         let model = EditorModel()
         let media = try await loadedMedia(from: url)
         model.project.mediaItems.append(media)
-        model.addToTimeline(mediaID: media.id)
+        model.timeline.append(mediaID: media.id)
         model.project.coverFrame = CoverFrameDoc(
             time: CMTimeCode(CMTime(seconds: 0.5, preferredTimescale: 600)),
             format: .png,
@@ -179,20 +179,20 @@ struct PreviewVideoDiagnosticsTests {
         let media = try await loadedMedia(from: url)
         model.project.mediaItems.append(media)
 
-        #expect(!model.hasPreviewItem)
-        #expect(model.player.currentItem == nil)
+        #expect(!model.preview.hasItem)
+        #expect(model.preview.player.currentItem == nil)
 
-        model.addToTimeline(mediaID: media.id)
+        model.timeline.append(mediaID: media.id)
         await model.rebuild()
 
-        #expect(model.hasPreviewItem)
-        #expect(model.player.currentItem != nil)
-        #expect(model.totalDuration > 0)
+        #expect(model.preview.hasItem)
+        #expect(model.preview.player.currentItem != nil)
+        #expect(model.preview.totalDuration > 0)
 
-        model.documentController.newDocument(model: model)
+        model.document.newDocument()
 
-        #expect(!model.hasPreviewItem)
-        #expect(model.player.currentItem == nil)
+        #expect(!model.preview.hasItem)
+        #expect(model.preview.player.currentItem == nil)
     }
 
     // MARK: - Helpers

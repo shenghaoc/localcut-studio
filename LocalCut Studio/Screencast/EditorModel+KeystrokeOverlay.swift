@@ -18,7 +18,7 @@ extension EditorModel {
             return
         }
 
-        performUndoable("Add Keystroke Overlay") {
+        history.perform("Add Keystroke Overlay") {
             project.keystrokeOverlayClips.append(clip)
             statusMessage = "Added keystroke overlay with \(clip.events.count) event(s)."
         }
@@ -27,7 +27,7 @@ extension EditorModel {
     /// Removes a keystroke overlay clip by ID.
     @MainActor
     func removeKeystrokeOverlay(id: KeystrokeOverlayClip.ID) {
-        performUndoable("Remove Keystroke Overlay") {
+        history.perform("Remove Keystroke Overlay") {
             project.keystrokeOverlayClips.removeAll { $0.id == id }
             statusMessage = "Removed keystroke overlay."
         }

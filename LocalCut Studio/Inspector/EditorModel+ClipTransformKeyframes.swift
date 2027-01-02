@@ -6,7 +6,7 @@ import LocalCutCore
 extension EditorModel {
     var selectedClipTransformAtPlayhead: Transform2D {
         guard let clip = selectedClip else { return .identity }
-        guard let localTime = selectedClipSourceLocalPlayheadTime,
+        guard let localTime = timeline.sourceTimeAtPlayhead,
               clip.transformKeyframes.isAnimated else {
             return clip.transformKeyframes.defaultValue
         }
@@ -15,7 +15,7 @@ extension EditorModel {
 
     var selectedClipTransformKeyframeAtPlayhead: Keyframe<Transform2D>? {
         guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime else { return nil }
+              let localTime = timeline.sourceTimeAtPlayhead else { return nil }
         return clip.transformKeyframes.keyframes.nearest(
             to: localTime, tolerance: keyframeTolerance, at: \.time)
     }
@@ -28,7 +28,7 @@ extension EditorModel {
     /// (same tolerance as `seekToPreviousSelectedClipTransformKeyframe`).
     var hasPreviousSelectedClipTransformKeyframe: Bool {
         guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+              let localTime = timeline.sourceTimeAtPlayhead else { return false }
         return clip.transformKeyframes.keyframes.last(
             before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
@@ -37,32 +37,28 @@ extension EditorModel {
     /// (same tolerance as `seekToNextSelectedClipTransformKeyframe`).
     var hasNextSelectedClipTransformKeyframe: Bool {
         guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+              let localTime = timeline.sourceTimeAtPlayhead else { return false }
         return clip.transformKeyframes.keyframes.first(
             after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
     }
 
     @MainActor
     func addOrUpdateSelectedClipTransformKeyframe() {
-        guard let clipID = selectedClipID,
-              let localTime = selectedClipSourceLocalPlayheadTime,
-              let (trackIndex, clipIndex) = selectedClipTrackAndIndex() else {
+        guard let clipID = selectedVideoClipID,
+              let localTime = timeline.sourceTimeAtPlayhead else {
             statusMessage = "Move the playhead over the selected clip to add a transform keyframe."
             return
         }
 
         let existingID = selectedClipTransformKeyframeAtPlayhead?.id
         let value = selectedClipTransformAtPlayhead
-        performUndoable(existingID == nil ? "Add Clip Transform Keyframe" : "Update Clip Transform Keyframe") {
-            if let existingID {
-                project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.updateKeyframe(
-                    id: existingID,
-                    time: localTime,
-                    value: value)
-            } else {
-                project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.addKeyframe(
-                    at: localTime,
-                    value: value)
+        history.perform(existingID == nil ? "Add Clip Transform Keyframe" : "Update Clip Transform Keyframe") {
+            timeline.updateClip(clipID) { clip in
+                if let existingID {
+                    clip.transformKeyframes.updateKeyframe(id: existingID, time: localTime, value: value)
+                } else {
+                    clip.transformKeyframes.addKeyframe(at: localTime, value: value)
+                }
             }
         }
         selectedClipID = clipID
@@ -73,13 +69,13 @@ extension EditorModel {
     @MainActor
     func removeSelectedClipTransformKeyframe() {
         guard let keyframe = selectedClipTransformKeyframeAtPlayhead,
-              let (trackIndex, clipIndex) = selectedClipTrackAndIndex() else {
+              let clipID = selectedVideoClipID else {
             statusMessage = "No clip transform keyframe at the playhead."
             return
         }
 
-        performUndoable("Remove Clip Transform Keyframe") {
-            project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.removeKeyframe(id: keyframe.id)
+        history.perform("Remove Clip Transform Keyframe") {
+            timeline.updateClip(clipID) { $0.transformKeyframes.removeKeyframe(id: keyframe.id) }
         }
         statusMessage = "Removed clip transform keyframe."
         Task { [weak self] in await self?.rebuild() }
@@ -88,21 +84,18 @@ extension EditorModel {
     @MainActor
     func updateSelectedClipTransformKeyframeValue(_ value: Transform2D) {
         guard let keyframe = selectedClipTransformKeyframeAtPlayhead,
-              let (trackIndex, clipIndex) = selectedClipTrackAndIndex() else { return }
+              let clipID = selectedVideoClipID else { return }
 
-        performCoalescedUndoable("Edit Clip Transform Keyframe", target: keyframe.id, rebuild: .immediate) {
-            project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes.updateKeyframe(
-                id: keyframe.id,
-                value: value)
+        history.performCoalesced("Edit Clip Transform Keyframe", target: keyframe.id, rebuild: .immediate) {
+            timeline.updateClip(clipID) { $0.transformKeyframes.updateKeyframe(id: keyframe.id, value: value) }
         }
     }
 
     @MainActor
     func clearClipTransformKeyframes(clipID: UUID) {
-        guard let (trackIndex, clipIndex) = trackAndClipIndex(of: clipID) else { return }
-        performUndoable("Clear Clip Transform Keyframes") {
-            project.videoTracks[trackIndex].clips[clipIndex].transformKeyframes =
-                Keyframed(defaultValue: .identity)
+        guard timeline.track(for: clipID)?.kind == .video else { return }
+        history.perform("Clear Clip Transform Keyframes") {
+            timeline.updateClip(clipID) { $0.transformKeyframes = Keyframed(defaultValue: .identity) }
         }
         statusMessage = "Cleared clip transform keyframes."
         Task { [weak self] in await self?.rebuild() }
@@ -111,7 +104,7 @@ extension EditorModel {
     @MainActor
     func seekToPreviousSelectedClipTransformKeyframe() {
         guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime,
+              let localTime = timeline.sourceTimeAtPlayhead,
               let previous = clip.transformKeyframes.keyframes.last(
                 before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
         seek(toSourceOffset: previous.time, in: clip)
@@ -120,24 +113,9 @@ extension EditorModel {
     @MainActor
     func seekToNextSelectedClipTransformKeyframe() {
         guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime,
+              let localTime = timeline.sourceTimeAtPlayhead,
               let next = clip.transformKeyframes.keyframes.first(
                 after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
         seek(toSourceOffset: next.time, in: clip)
-    }
-
-    private func selectedClipTrackAndIndex() -> (trackIndex: Int, clipIndex: Int)? {
-        guard let clipID = selectedClipID else { return nil }
-        return trackAndClipIndex(of: clipID)
-    }
-
-    private func trackAndClipIndex(of clipID: UUID) -> (trackIndex: Int, clipIndex: Int)? {
-        guard let trackIndex = project.videoTracks.firstIndex(where: {
-            $0.clips.contains(where: { $0.id == clipID })
-        }),
-              let clipIndex = project.videoTracks[trackIndex].clips.firstIndex(where: { $0.id == clipID }) else {
-            return nil
-        }
-        return (trackIndex, clipIndex)
     }
 }

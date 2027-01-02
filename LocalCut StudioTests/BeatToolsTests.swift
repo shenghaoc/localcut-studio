@@ -320,9 +320,9 @@ struct BeatToolsEditorTests {
     func snapTargetsIncludeBeatsWhenEnabled() {
         let (model, _, _, videoClip) = makeModel()
 
-        #expect(!model.snapTargets(excluding: videoClip.id).contains(time(2)))
+        #expect(!model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
         model.beats.isSnapping = true
-        #expect(model.snapTargets(excluding: videoClip.id).contains(time(2)))
+        #expect(model.timeline.snapTargets(excluding: videoClip.id).contains(time(2)))
     }
 
     @Test("resolveSnap (the actual drag path) snaps to beats when the toggle is on")
@@ -330,9 +330,9 @@ struct BeatToolsEditorTests {
         let (model, _, _, videoClip) = makeModel()
         let candidate = time(1.97) // 0.03 s from beat 2.0, inside the 0.1 s threshold
 
-        #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == candidate)
+        #expect(model.timeline.resolveSnap(candidate: candidate, excluding: videoClip.id) == candidate)
         model.beats.isSnapping = true
-        #expect(model.resolveSnap(candidate: candidate, excluding: videoClip.id) == time(2))
+        #expect(model.timeline.resolveSnap(candidate: candidate, excluding: videoClip.id) == time(2))
     }
 
     @Test("Cut at beats splits the selected clip in one undoable edit")
@@ -343,9 +343,9 @@ struct BeatToolsEditorTests {
         model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips.count == 5)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.videoTracks.first!.clips.count == 1)
         #expect(model.project.videoTracks.first!.clips[0].duration == time(5))
     }
@@ -387,7 +387,7 @@ struct BeatToolsEditorTests {
         model.beats.cutSelectedClip()
 
         #expect(model.project.videoTracks.first!.clips == [videoClip])
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
         #expect(model.statusMessage == "No analysed beats fall inside the selected clip.")
     }
 
@@ -492,7 +492,7 @@ struct BeatToolsEditorTests {
         let moverNow = try #require(model.project.videoTracks.first!.clips.first { $0.id == mover.id })
         #expect(moverNow.timelineStart == time(2.08)) // unchanged
         #expect(model.statusMessage.contains("blocked"))
-        #expect(!model.canUndo) // nothing was mutated
+        #expect(!model.history.canUndo) // nothing was mutated
     }
 
     @Test("Bundle cache persistence writes beat blobs under Caches/beats")
@@ -527,7 +527,7 @@ struct BeatToolsEditorTests {
         #expect(model.project.videoTracks.first!.clips.count == 5)
 
         // 3. Undo
-        model.undo()
+        model.history.undo()
         #expect(model.project.videoTracks.first!.clips.count == 1)
 
         // 4. Bundle save with beat caches
@@ -582,7 +582,7 @@ struct BeatToolsEditorTests {
         // Production open sets projectStorageKind from ProjectLocationInspector; this
         // partial fixture mirrors that session state so beat caches resolve under the bundle.
         let reopened = EditorModel()
-        reopened.projectSessionLocation = .saved(url: bundleURL, storageKind: .bundle)
+        reopened.document.location = .saved(url: bundleURL, storageKind: .bundle)
         let reopenedMedia = MediaItem(url: wav)
         reopenedMedia.hasAudio = true
         reopenedMedia.duration = time(4)

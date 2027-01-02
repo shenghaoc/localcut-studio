@@ -176,8 +176,8 @@ func captionStyleKeyframeAuthoringAtPlayhead() {
         text: "Animate me")
     track.addLine(line)
     model.project.captionTracks = [track]
-    model.currentTime = 3
-    model.totalDuration = 10
+    model.preview.currentTime = 3
+    model.preview.totalDuration = 10
 
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.4, offsetX: 24, opacity: 0.6),
@@ -191,7 +191,7 @@ func captionStyleKeyframeAuthoringAtPlayhead() {
     model.removeCaptionStyleKeyframeAtPlayhead(line.id, in: track.id)
     #expect(track.lines[0].styleKeyframes == nil)
 
-    model.undo()
+    model.history.undo()
     #expect(track.lines[0].styleKeyframes?.keyframeCount == 1)
 }
 
@@ -206,13 +206,13 @@ func captionStyleKeyframeAuthoringUsesTolerance() throws {
         text: "Animate me")
     track.addLine(line)
     model.project.captionTracks = [track]
-    model.currentTime = 3
+    model.preview.currentTime = 3
 
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.4),
         lineID: line.id, in: track.id, coalesced: false)
 
-    model.currentTime = 3 + (0.25 / Double(model.project.frameRate))
+    model.preview.currentTime = 3 + (0.25 / Double(model.project.frameRate))
     model.setCaptionStyleKeyframeValues(
         CaptionStyleKeyframeValues(scale: 1.8),
         lineID: line.id, in: track.id, coalesced: false)
@@ -232,35 +232,35 @@ func captionStyleKeyframeAuthoringUsesTolerance() throws {
 func skinSmoothStrengthKeyframeAuthoringAtPlayhead() {
     let (model, clipID) = makeSkinSmoothKeyframeModel(timelineStart: 2, duration: 8)
     model.selectedClipID = clipID
-    model.currentTime = 5
+    model.preview.currentTime = 5
 
-    model.updateSelectedClipSkinSmooth { smooth in
+    model.effects.updateSkinSmooth { smooth in
         smooth.strength.defaultValue = 0.4
     }
-    model.commitCoalescedUndo()
-    model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+    model.history.commitCoalesced()
+    model.effects.addOrUpdateSkinSmoothKeyframe()
 
-    #expect(model.selectedClipSourceLocalPlayheadTime?.seconds == 3)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].time.seconds == 3)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.4)
-    #expect(model.selectedClipSkinSmoothStrengthKeyframeAtPlayhead != nil)
+    #expect(model.timeline.sourceTimeAtPlayhead?.seconds == 3)
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].time.seconds == 3)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.4)
+    #expect(model.effects.skinSmoothKeyframeAtPlayhead != nil)
 
-    model.updateSelectedClipSkinSmooth { smooth in
+    model.effects.updateSkinSmooth { smooth in
         smooth.strength.defaultValue = 0.8
     }
-    model.commitCoalescedUndo()
-    model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+    model.history.commitCoalesced()
+    model.effects.addOrUpdateSkinSmoothKeyframe()
 
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.8)
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.8)
 
-    model.removeSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.isEmpty)
+    model.effects.removeSkinSmoothKeyframe()
+    #expect(model.effects.skinSmooth.strength.keyframes.isEmpty)
 
-    model.undo()
-    #expect(model.selectedClipSkinSmooth.strength.keyframes.count == 1)
-    #expect(model.selectedClipSkinSmooth.strength.keyframes[0].value == 0.8)
+    model.history.undo()
+    #expect(model.effects.skinSmooth.strength.keyframes.count == 1)
+    #expect(model.effects.skinSmooth.strength.keyframes[0].value == 0.8)
 }
 
 @MainActor
@@ -268,24 +268,24 @@ func skinSmoothStrengthKeyframeAuthoringAtPlayhead() {
 func skinSmoothStrengthKeyframeNavigation() {
     let (model, clipID) = makeSkinSmoothKeyframeModel(timelineStart: 2, duration: 8)
     model.selectedClipID = clipID
-    model.totalDuration = 12
+    model.preview.totalDuration = 12
 
     for (globalTime, value) in [(3.0, 0.2 as Float), (5.0, 0.5 as Float), (7.0, 0.9 as Float)] {
-        model.currentTime = globalTime
-        model.updateSelectedClipSkinSmooth { smooth in
+        model.preview.currentTime = globalTime
+        model.effects.updateSkinSmooth { smooth in
             smooth.strength.defaultValue = value
         }
-        model.commitCoalescedUndo()
-        model.addOrUpdateSelectedClipSkinSmoothStrengthKeyframe()
+        model.history.commitCoalesced()
+        model.effects.addOrUpdateSkinSmoothKeyframe()
     }
 
-    model.currentTime = 6
-    model.seekToPreviousSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.currentTime == 5)
+    model.preview.currentTime = 6
+    model.effects.seekToPreviousSkinSmoothKeyframe()
+    #expect(model.preview.currentTime == 5)
 
-    model.currentTime = 6
-    model.seekToNextSelectedClipSkinSmoothStrengthKeyframe()
-    #expect(model.currentTime == 7)
+    model.preview.currentTime = 6
+    model.effects.seekToNextSkinSmoothKeyframe()
+    #expect(model.preview.currentTime == 7)
 }
 
 @MainActor
@@ -533,9 +533,9 @@ func captionTextEditCoalesces() async {
     }
     // Commit any in-flight coalesced gesture and verify one — not five —
     // undo entries cover the whole typing burst.
-    model.commitCoalescedUndo()
+    model.history.commitCoalesced()
     #expect(track.lines[0].text == "hello")
-    model.undo()
+    model.history.undo()
     #expect(track.lines[0].text == "")
 }
 
@@ -561,7 +561,7 @@ func captionLineRetimingSortsAndUndo() {
     model.project.captionTracks = [track]
 
     model.retimeCaptionLine(late.id, in: track.id, start: time(0.5), duration: time(3))
-    model.commitCoalescedUndo()
+    model.history.commitCoalesced()
 
     #expect(track.lines.map(\.id) == [late.id, early.id])
     let retimed = track.lines[0]
@@ -569,7 +569,7 @@ func captionLineRetimingSortsAndUndo() {
     #expect(retimed.range.duration == time(3))
     #expect(retimed.words?.first?.range.start == time(1))
 
-    model.undo()
+    model.history.undo()
     let restoredLate = track.lines.first { $0.id == late.id }
     #expect(restoredLate?.range.start == time(5))
     #expect(restoredLate?.range.duration == time(2))
@@ -613,11 +613,11 @@ func captionMuteIsUndoable() {
     let model = EditorModel()
     let track = CaptionTrack(name: "T")
     model.project.captionTracks = [track]
-    #expect(model.canUndo == false)
+    #expect(model.history.canUndo == false)
     model.setCaptionTrackMuted(true, in: track.id)
     #expect(track.isMuted == true)
-    #expect(model.canUndo == true)
-    model.undo()
+    #expect(model.history.canUndo == true)
+    model.history.undo()
     #expect(track.isMuted == false)
 }
 
@@ -1122,10 +1122,10 @@ func captionTrackRename() {
     let original = model.project.captionTracks[0].name
 
     model.renameCaptionTrack("Lyrics", in: trackID)
-    model.commitCoalescedUndo()
+    model.history.commitCoalesced()
     #expect(model.project.captionTracks[0].name == "Lyrics")
 
-    model.undo()
+    model.history.undo()
     #expect(model.project.captionTracks[0].name == original)
 }
 

@@ -74,14 +74,14 @@ struct MediaBinView: View {
                                          onSelect: {
                                              selectMedia(item.id)
                                          },
-                                         onAdd: { model.addToTimeline(mediaID: item.id) },
-                                         onRemove: { model.removeMedia(itemID: item.id) })
+                                         onAdd: { model.timeline.append(mediaID: item.id) },
+                                         onRemove: { model.timeline.removeMedia(itemID: item.id) })
                                     .focusable()
                                     .focused($focusedMediaID, equals: item.id)
                                     .contextMenu {
-                                        Button("Add to Timeline") { model.addToTimeline(mediaID: item.id) }
+                                        Button("Add to Timeline") { model.timeline.append(mediaID: item.id) }
                                         Divider()
-                                        Button("Remove from Project", role: .destructive) { model.removeMedia(itemID: item.id) }
+                                        Button("Remove from Project", role: .destructive) { model.timeline.removeMedia(itemID: item.id) }
                                     }
                             }
                         }
@@ -161,7 +161,7 @@ struct MediaBinView: View {
 
     private func deleteFocusedMedia() {
         guard let id = focusedMediaID ?? model.selectedMediaID else { return }
-        model.removeMedia(itemID: id)
+        model.timeline.removeMedia(itemID: id)
     }
 }
 

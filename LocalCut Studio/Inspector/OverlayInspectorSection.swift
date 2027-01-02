@@ -8,8 +8,8 @@ struct OverlayInspectorSection: View {
 
     var body: some View {
         let frameStep = 1 / max(1, model.project.frameRate)
-        let timelineUpper = max(60, model.totalDuration, overlay.timelineEnd.seconds)
-        let durationUpper = max(frameStep, max(60, model.totalDuration, overlay.duration.seconds))
+        let timelineUpper = max(60, model.preview.totalDuration, overlay.timelineEnd.seconds)
+        let durationUpper = max(frameStep, max(60, model.preview.totalDuration, overlay.duration.seconds))
         Section("Overlay") {
             LabeledContent("Type") {
                 Text(overlay.sourceType.displayName)
@@ -27,7 +27,7 @@ struct OverlayInspectorSection: View {
                     }),
                 range: 0...timelineUpper,
                 step: frameStep,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
 
             LabeledSliderRow(
                 label: "Duration",
@@ -41,7 +41,7 @@ struct OverlayInspectorSection: View {
                     }),
                 range: frameStep...durationUpper,
                 step: frameStep,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
 
             LabeledSliderRow(
                 label: "Position X",
@@ -55,12 +55,12 @@ struct OverlayInspectorSection: View {
                     }),
                 range: -1...1,
                 step: 0.01,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.setOverlayPosition(
                         overlay.id,
                         to: CGSize(width: 0, height: overlay.positionOffset.height))
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
                 .help("Horizontal offset from centre. 0% = centred; ±100% = shifted by one full canvas width.")
 
@@ -76,12 +76,12 @@ struct OverlayInspectorSection: View {
                     }),
                 range: -1...1,
                 step: 0.01,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.setOverlayPosition(
                         overlay.id,
                         to: CGSize(width: overlay.positionOffset.width, height: 0))
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
                 .help("Vertical offset from centre. 0% = centred; ±100% = shifted by one full canvas height.")
 
@@ -92,10 +92,10 @@ struct OverlayInspectorSection: View {
                     get: { Double(overlay.opacity) },
                     set: { model.setOverlayOpacity(overlay.id, to: Float($0)) }),
                 range: 0...1,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.setOverlayOpacity(overlay.id, to: 1)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
 
             LabeledSliderRow(
@@ -105,10 +105,10 @@ struct OverlayInspectorSection: View {
                     get: { overlay.scale },
                     set: { model.setOverlayScale(overlay.id, to: $0) }),
                 range: 0.1...4.0,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.setOverlayScale(overlay.id, to: 1)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
                 .help("Uniform scale factor. 1× = original size.")
 
@@ -119,10 +119,10 @@ struct OverlayInspectorSection: View {
                     get: { overlay.rotation },
                     set: { model.setOverlayRotation(overlay.id, to: $0) }),
                 range: -CGFloat.pi...CGFloat.pi,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                 resetAction: {
                     model.setOverlayRotation(overlay.id, to: 0)
-                    model.commitCoalescedUndo()
+                    model.history.commitCoalesced()
                 })
                 .help("Rotation in degrees. Positive = clockwise.")
 
@@ -144,7 +144,7 @@ struct OverlayInspectorSection: View {
     }
 }
 
-/// Extracted view to isolate `@Observable` high-frequency updates (like `model.currentTime`)
+/// Extracted view to isolate `@Observable` high-frequency updates (like `model.preview.currentTime`)
 /// from `InspectorView.body`, preventing unnecessary re-renders of the inspector form
 /// during playback when an overlay is selected.
 private struct OverlayKeyframeSectionView: View {
@@ -205,7 +205,7 @@ private struct OverlayKeyframeSectionView: View {
     }
 
     private func overlayLocalPlayheadTime() -> CMTime? {
-        let playhead = CMTime(seconds: model.currentTime, preferredTimescale: 600)
+        let playhead = CMTime(seconds: model.preview.currentTime, preferredTimescale: 600)
         guard playhead >= overlay.timelineStart, playhead < overlay.timelineEnd else { return nil }
         return playhead - overlay.timelineStart
     }

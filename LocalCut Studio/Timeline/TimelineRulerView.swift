@@ -66,11 +66,11 @@ struct TimelineRulerView: View {
                 if model.selectedMarkerID != nil { model.selectedMarkerID = nil }
                 // Fast seek during drag; the playhead head's gesture handles
                 // the precise end-of-drag seek when the user scrubs there.
-                model.seek(toSeconds: Double(value.location.x / pps),
-                           tolerance: CMTime(seconds: 0.1, preferredTimescale: 600))
+                model.preview.seek(toSeconds: Double(value.location.x / pps),
+                                   tolerance: CMTime(seconds: 0.1, preferredTimescale: 600))
             }
             .onEnded { value in
-                model.seek(toSeconds: Double(value.location.x / pps))
+                model.preview.seek(toSeconds: Double(value.location.x / pps))
             }
     }
 
@@ -169,7 +169,7 @@ private struct RulerAccessibilityOverlay: View {
         Color.clear
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Timeline scrub ruler")
-            .accessibilityValue("Playhead \(TimeFormatting.timecode(model.currentTime)) of \(TimeFormatting.timecode(model.totalDuration))")
+            .accessibilityValue("Playhead \(TimeFormatting.timecode(model.preview.currentTime)) of \(TimeFormatting.timecode(model.preview.totalDuration))")
             .accessibilityHint("Adjust to scrub the playhead")
             .accessibilityAdjustableAction(adjustRulerPlayhead)
     }
@@ -182,11 +182,11 @@ private struct RulerAccessibilityOverlay: View {
         @unknown default: return
         }
         guard let target = TimelineScrollMath.rulerAdjustmentTarget(
-            currentTime: model.currentTime,
-            totalDuration: model.totalDuration,
+            currentTime: model.preview.currentTime,
+            totalDuration: model.preview.totalDuration,
             tickStep: tickStep,
             increment: increment) else { return }
-        model.seek(toSeconds: target)
+        model.preview.seek(toSeconds: target)
     }
 }
 

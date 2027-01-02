@@ -50,11 +50,11 @@ struct UserFacingFailureTests {
             "Could not import third.mov: Permission was denied. Choose another file.",
         ]
 
-        #expect(ImportService.combinedStatusMessage(
+        #expect(EditorModel.importStatusMessage(
             successMessage: "Imported usable.mov.",
             failureMessages: failures)
             == "Imported usable.mov. Could not import first.mov: The file is damaged. Choose another file. 2 more files could not be imported.")
-        #expect(ImportService.boundedFailureSummary(failures)
+        #expect(EditorModel.importFailureSummary(failures)
             == "Could not import first.mov: The file is damaged. Choose another file. 2 more files could not be imported.")
     }
 }

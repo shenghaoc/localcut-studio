@@ -597,7 +597,7 @@ struct ReplayBufferTimelineInsertionTests {
             in: directoryURL)
 
         let model = EditorModel()
-        model.currentTime = 4
+        model.preview.currentTime = 4
 
         await model.replay.insert([
             ReplayBufferSavedClip(
@@ -621,9 +621,9 @@ struct ReplayBufferTimelineInsertionTests {
         #expect(webcamClip.timelineStart == CMTime(seconds: 4.25, preferredTimescale: 600))
         #expect(model.statusMessage.contains("Inserted 2 replay clips"))
         #expect(model.statusMessage.contains("at playhead"))
-        #expect(model.undoTitle.contains("Insert Replay Clips"))
+        #expect(model.history.undoTitle.contains("Insert Replay Clips"))
 
-        model.undo()
+        model.history.undo()
 
         #expect(model.project.mediaItems.isEmpty)
         #expect(model.project.videoTracks.count == 1)
@@ -740,7 +740,7 @@ struct RecordingGapCollapseTests {
         model.take.collapseGaps()
 
         #expect(model.statusMessage == "No recording gaps to collapse.")
-        #expect(!model.canUndo)
+        #expect(!model.history.canUndo)
     }
 
     @Test("Retake availability requires a stored request and idle recorder")
@@ -901,22 +901,22 @@ struct RecordingGapCollapseTests {
 
         #expect(landed)
         #expect(model.statusMessage == "Retake added to timeline.")
-        #expect(model.undoTitle.contains("Retake Recording"))
+        #expect(model.history.undoTitle.contains("Retake Recording"))
         let replacementMediaID = try #require(model.project.mediaItems.first?.id)
         let replacementSlots = model.take.slots
         #expect(replacementSlots.count == 1)
         #expect(replacementSlots.first?.timelineStart == previousStart)
         #expect(model.project.videoTracks.first?.clips.first?.timelineStart == previousStart)
 
-        model.undo()
+        model.history.undo()
 
         #expect(model.project.mediaItems.map(\.id) == [previousMedia.id])
         #expect(model.project.videoTracks.first?.clips.map(\.id) == [previousClip.id])
         #expect(model.take.slots == [previousSlot])
         #expect(model.take.exists)
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
 
         #expect(model.project.mediaItems.map(\.id) == [replacementMediaID])
         #expect(model.take.slots == replacementSlots)

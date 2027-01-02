@@ -5,20 +5,70 @@ import AppKit
 import LocalCutCore
 import LocalCutPlatform
 
+/// The open document: where it is saved, whether it has changes, and the access
+/// to the files it names.
+@Observable
 @MainActor
 final class DocumentController {
+    @ObservationIgnored unowned let editor: EditorModel
+
+    var location: ProjectSessionLocation = .unsaved
+    var url: URL? { location.url }
+    var storageKind: ProjectStorageKind? { location.storageKind }
+    /// Drives the window's edited dot.
+    var isDirty = false
+    /// Media whose files couldn't be found on open; awaiting relink.
+    var unresolvedMedia: [MediaRef] = []
+
+    /// True while the Save choice of a closing window is still writing.
+    @ObservationIgnored var closeSaveInProgress = false
+    /// Event logs the open project names but whose files could not be read.
+    /// Saved back unchanged so the reference outlives a temporary problem.
+    @ObservationIgnored var unresolvedEventLogs: [EventLogRef] = []
+    /// SHA-256 of every bundled asset as of the last bundle read or write. The
+    /// next save skips media that hasn't changed since.
+    @ObservationIgnored var bundleFingerprints = FingerprintIndex()
+
+    /// Goes up on every edit, so that a save can tell whether the project
+    /// changed while it was writing.
+    @ObservationIgnored var revision = 0
+    /// Goes up on every New and Open. Asynchronous work compares it after each
+    /// wait, so work started for one document can't land in another.
+    @ObservationIgnored private(set) var generation = 0
+
+    /// Access to single files, never to the `.lcbundle` directory itself:
+    /// `reconcileAccess` compares this set with the media, and no media item has
+    /// the bundle's own URL, so an undo would give that access up.
+    @ObservationIgnored var accessedURLs: Set<URL> = []
+    /// Access to the `.lcbundle` directory of the open document.
+    @ObservationIgnored private(set) var bundleAccessURL: URL?
+
     /// Where flat projects keep their event logs. Replaceable for tests.
-    var flatEventLogStore = EventLogStore.application
+    @ObservationIgnored var flatEventLogStore = EventLogStore.application
 
     /// Runs after a save has captured the project and before it writes the file.
     /// Tests use it to hold a save open.
-    var didCaptureSave: (@MainActor () async -> Void)?
+    @ObservationIgnored var didCaptureSave: (@MainActor () async -> Void)?
 
     /// The most recently requested project write, while it is unfinished.
-    private var pendingWrite: Task<Void, Never>?
-    private(set) var writeCount = 0
+    @ObservationIgnored private var pendingWrite: Task<Void, Never>?
+    @ObservationIgnored private(set) var writeCount = 0
 
     var hasPendingWrite: Bool { pendingWrite != nil }
+
+    init(editor: EditorModel) {
+        self.editor = editor
+    }
+
+    isolated deinit {
+        for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
+        bundleAccessURL?.stopAccessingSecurityScopedResource()
+    }
+
+    func markDirty() {
+        isDirty = true
+        revision &+= 1
+    }
 
     /// Runs project writes one at a time, in the order they were requested, so
     /// an older snapshot can never land on top of a newer one.
@@ -57,87 +107,81 @@ final class DocumentController {
         }
     }
 
-    func newDocument(model: EditorModel) {
+    func newDocument() {
+        editor.audio.invalidateLoudnessMeasurement()
         // `releaseSession` already clears media, tracks, overlays, selections,
         // beat/silence state, access tokens, and preview. Only re-apply the
         // defaults that distinguish a fresh project from a released session.
-        releaseSession(model: model)
-        model.project.name = "Untitled"
-        model.project.aspect = .widescreen16x9
-        model.project.renderSize = CGSize(width: 1920, height: 1080)
-        model.project.frameRate = 30
-        model.project.workingColourSpace = .sRGB
-        model.isDirty = false
-        model.totalDuration = 0
-        model.currentTime = 0
-        model.refreshUndoFlags()
-        model.statusMessage = "New project."
+        releaseSession()
+        editor.project.name = "Untitled"
+        editor.project.aspect = .widescreen16x9
+        editor.project.renderSize = CGSize(width: 1920, height: 1080)
+        editor.project.frameRate = 30
+        editor.project.workingColourSpace = .sRGB
+        isDirty = false
+        editor.preview.totalDuration = 0
+        editor.preview.currentTime = 0
+        editor.statusMessage = "New project."
     }
 
-    func releaseSession(model: EditorModel) {
-        model.sessionGeneration &+= 1
-        model.projectSessionLocation = .unsaved
-        model.player.pause()
-        model.isPlaying = false
-        model.replacePreviewItem(with: nil)
-        for url in model.accessedURLs { url.stopAccessingSecurityScopedResource() }
-        model.accessedURLs.removeAll()
+    func releaseSession() {
+        generation &+= 1
+        location = .unsaved
+        editor.preview.unload()
+        for url in accessedURLs { url.stopAccessingSecurityScopedResource() }
+        accessedURLs.removeAll()
         PaddedBackgroundRenderer.purgeCache()
-        model.project.mediaItems.removeAll()
+        editor.project.mediaItems.removeAll()
         // Clear all tracks to prevent orphaned clips referencing deleted media.
-        model.project.videoTracks = [Track(name: "V1", kind: .video)]
-        model.project.audioTracks = [Track(name: "A1", kind: .audio)]
-        model.project.captionTracks.removeAll()
-        model.project.markers.removeAll()
-        model.project.overlays.removeAll()
-        model.project.overlayBookmarks.removeAll()
-        model.project.overlayBundlePaths.removeAll()
-        model.project.callouts.removeAll()
-        model.project.paddedBackground = nil
-        model.project.screencastEventLogs.removeAll()
-        model.project.keystrokeOverlayClips.removeAll()
-        model.project.sceneDoc = SceneDoc()
-        model.project.layoutTracks = []
-        model.programPanel.endForDocumentChange(model: model)
-        model.project.masterGain = 1
-        model.project.trackInputs = []
-        model.project.voiceCleanup = VoiceCleanupSettings()
-        model.project.coverFrame = nil
-        model.selectedClipID = nil
-        model.selectedMediaID = nil
-        model.selectedTransitionClipID = nil
-        model.selectedMarkerID = nil
-        model.selectedOverlayID = nil
-        model.selectedCalloutID = nil
-        model.autoZoomProposals.removeAll()
-        model.silence.reset()
-        model.autoCaptions.reset()
-        model.unresolvedMedia = []
-        model.unresolvedEventLogs = []
-        model.undoManager.removeAllActions()
-        model.coalescedCommitTask?.cancel()
-        model.cancelPreviewRebuilds()
-        model.beats.reset()
-        model.coalescedUndoBefore = nil
-        model.coalescedUndoName = nil
-        model.coalescedUndoTarget = nil
-        model.audioBus.teardownLive()
-        model.lastBundleFingerprints = FingerprintIndex()
-        if let bundleURL = model.bundleAccessURL {
+        editor.project.videoTracks = [Track(name: "V1", kind: .video)]
+        editor.project.audioTracks = [Track(name: "A1", kind: .audio)]
+        editor.project.captionTracks.removeAll()
+        editor.project.markers.removeAll()
+        editor.project.overlays.removeAll()
+        editor.project.overlayBookmarks.removeAll()
+        editor.project.overlayBundlePaths.removeAll()
+        editor.project.callouts.removeAll()
+        editor.project.paddedBackground = nil
+        editor.project.screencastEventLogs.removeAll()
+        editor.project.keystrokeOverlayClips.removeAll()
+        editor.project.sceneDoc = SceneDoc()
+        editor.project.layoutTracks = []
+        editor.programPanel.endForDocumentChange(model: editor)
+        editor.project.masterGain = 1
+        editor.project.trackInputs = []
+        editor.project.voiceCleanup = VoiceCleanupSettings()
+        editor.project.coverFrame = nil
+        editor.selectedClipID = nil
+        editor.selectedMediaID = nil
+        editor.selectedTransitionClipID = nil
+        editor.selectedMarkerID = nil
+        editor.selectedOverlayID = nil
+        editor.selectedCalloutID = nil
+        editor.autoZoomProposals.removeAll()
+        editor.silence.reset()
+        editor.autoCaptions.reset()
+        unresolvedMedia = []
+        unresolvedEventLogs = []
+        editor.history.removeAll()
+        editor.beats.reset()
+        editor.audioBus.teardownLive()
+        bundleFingerprints = FingerprintIndex()
+        if let bundleURL = bundleAccessURL {
             bundleURL.stopAccessingSecurityScopedResource()
-            model.bundleAccessURL = nil
+            bundleAccessURL = nil
         }
     }
 
-    func adoptBundleAccess(_ bundleURL: URL, didStart: Bool, model: EditorModel) {
+    /// Takes over a started access to the bundle for the open document.
+    func adoptBundleAccess(_ bundleURL: URL, didStart: Bool) {
         guard didStart else { return }
-        if let existing = model.bundleAccessURL, existing != bundleURL {
+        if let existing = bundleAccessURL, existing != bundleURL {
             existing.stopAccessingSecurityScopedResource()
         }
-        if model.bundleAccessURL == bundleURL {
+        if bundleAccessURL == bundleURL {
             bundleURL.stopAccessingSecurityScopedResource()
         } else {
-            model.bundleAccessURL = bundleURL
+            bundleAccessURL = bundleURL
         }
     }
 
@@ -165,7 +209,9 @@ final class DocumentController {
     }
 
     @discardableResult
-    func open(url: URL, model: EditorModel) async -> Bool {
+    func open(url: URL) async -> Bool {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
         let initialAccess = url.startAccessingSecurityScopedResource()
         var didTransferAccess = false
         defer {
@@ -175,7 +221,7 @@ final class DocumentController {
         }
         let descriptor = try? await readBetweenWrites { await Self.inspect(url) }
         guard let descriptor else {
-            model.statusMessage = String(localized: "Open failed: not a LocalCut project (.lcstudio or .lcbundle).")
+            editor.statusMessage = String(localized: "Open failed: not a LocalCut project (.lcstudio or .lcbundle).")
             return false
         }
         do {
@@ -186,14 +232,13 @@ final class DocumentController {
                     try await Self.readBundle(at: bundleURL)
                 }
                 // A recording can have started while the files were read.
-                guard !model.blockDocumentCommandWhileRecording() else { return false }
+                guard !editor.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: contents.document, from: descriptor.url, bundleURL: descriptor.url,
                            storageKind: .bundle,
                            bundleAccessDidStart: initialAccess,
                            bundleFingerprints: contents.fingerprints,
                            externallyEditedAssets: mismatches,
-                           eventLogs: eventLogs,
-                           model: model)
+                           eventLogs: eventLogs)
                 didTransferAccess = initialAccess
             case .singleFile:
                 let fileURL = descriptor.url
@@ -201,22 +246,21 @@ final class DocumentController {
                 let (document, eventLogs) = try await readBetweenWrites {
                     try await Self.readSingleFile(at: fileURL, eventLogStore: store)
                 }
-                guard !model.blockDocumentCommandWhileRecording() else { return false }
+                guard !editor.blockDocumentCommandWhileRecording() else { return false }
                 await load(document: document, from: fileURL, bundleURL: nil,
                            storageKind: .singleFile,
                            bundleFingerprints: FingerprintIndex(),
                            externallyEditedAssets: [],
-                           eventLogs: eventLogs,
-                           model: model)
+                           eventLogs: eventLogs)
             }
             return true
         } catch is CancellationError {
             return false
         } catch is DecodingError {
-            model.statusMessage = String(localized: "Open failed: this version of LocalCut Studio can't read the project. It may be damaged or saved by another build.")
+            editor.statusMessage = String(localized: "Open failed: this version of LocalCut Studio can't read the project. It may be damaged or saved by another build.")
             return false
         } catch {
-            model.statusMessage = EditorModel.failureStatusMessage(
+            editor.statusMessage = EditorModel.failureStatusMessage(
                 summary: "Open failed",
                 detail: error.localizedDescription,
                 recoverySuggestion: "Try reopening from File > Open Recent, or check that the project file hasn't been moved.")
@@ -231,13 +275,14 @@ final class DocumentController {
               bundleAccessDidStart: Bool = false,
               bundleFingerprints: FingerprintIndex = FingerprintIndex(),
               externallyEditedAssets: [String] = [],
-              eventLogs: EventLogContents? = nil,
-              model: EditorModel) async {
+              eventLogs: EventLogContents? = nil) async {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
         // Without the logs themselves, keep the references for the next save.
         let eventLogs = eventLogs ?? EventLogContents(unresolved: document.eventLogs)
-        releaseSession(model: model)
+        releaseSession()
 
-        model.lastBundleFingerprints = bundleFingerprints
+        self.bundleFingerprints = bundleFingerprints
         // Prefer the caller-supplied classification; fall back only when load
         // is used without a prior open descriptor (tests / internal paths).
         let resolvedStorageKind: ProjectStorageKind?
@@ -252,7 +297,7 @@ final class DocumentController {
         }
 
         if let bundleURL, bundleAccessDidStart {
-            adoptBundleAccess(bundleURL, didStart: true, model: model)
+            adoptBundleAccess(bundleURL, didStart: true)
         }
 
         EffectCompositor.purgeCaptionRasterCache()
@@ -260,42 +305,41 @@ final class DocumentController {
             document,
             sources: ProjectLoader.resolveSources(of: document, bundleURL: bundleURL),
             bundleURL: bundleURL,
-            into: model.project)
+            into: editor.project)
         for accessedURL in outcome.accessedURLs {
-            retainAccess(accessedURL, didStart: true, model: model)
+            retainAccess(accessedURL, didStart: true)
         }
         let unresolved = outcome.unresolvedMedia
         let refreshedBookmark = outcome.refreshedBookmarks
-        if let url { model.project.name = url.deletingPathExtension().lastPathComponent }
-        model.project.screencastEventLogs = eventLogs.logs
-        model.unresolvedEventLogs = eventLogs.unresolved
-        if let log = model.project.screencastEventLogs.last {
-            model.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
+        if let url { editor.project.name = url.deletingPathExtension().lastPathComponent }
+        editor.project.screencastEventLogs = eventLogs.logs
+        unresolvedEventLogs = eventLogs.unresolved
+        if let log = editor.project.screencastEventLogs.last {
+            editor.autoZoomProposals = AutoZoomProposalGenerator.generateProposals(
                 from: log)
         } else {
-            model.autoZoomProposals.removeAll()
+            editor.autoZoomProposals.removeAll()
         }
 
         if let url, let resolvedStorageKind {
-            model.projectSessionLocation = .saved(
+            location = .saved(
                 url: url,
                 storageKind: resolvedStorageKind)
         } else {
-            model.projectSessionLocation = .unsaved
+            location = .unsaved
         }
-        model.unresolvedMedia = unresolved
-        model.isDirty = refreshedBookmark
+        unresolvedMedia = unresolved
+        isDirty = refreshedBookmark
         if let url {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
         }
-        model.undoManager.removeAllActions()
-        model.refreshUndoFlags()
+        editor.history.removeAll()
 
-        await model.rebuild()
-        for item in model.project.mediaItems {
+        await editor.rebuild()
+        for item in editor.project.mediaItems {
             Task { await item.loadThumbnail() }
         }
-        model.beats.loadCaches()
+        editor.beats.loadCaches()
 
         var notes: [String] = []
         if refreshedBookmark { notes.append("media moved — save to update its location") }
@@ -306,14 +350,17 @@ final class DocumentController {
         if !externallyEditedAssets.isEmpty {
             notes.append("\(externallyEditedAssets.count) bundled asset(s) changed externally — re-import or accept on next save")
         }
-        notes.append(contentsOf: await lottieOverlayWarnings(model: model))
-        model.statusMessage = notes.isEmpty
-            ? "Opened \(model.project.name)."
-            : "Opened \(model.project.name) — " + notes.joined(separator: "; ") + "."
+        notes.append(contentsOf: await lottieOverlayWarnings())
+        editor.statusMessage = notes.isEmpty
+            ? "Opened \(editor.project.name)."
+            : "Opened \(editor.project.name) — " + notes.joined(separator: "; ") + "."
     }
 
-    func relinkNextMissingMedia(model: EditorModel) async {
-        guard let ref = model.unresolvedMedia.first else { return }
+    /// Asks for the first missing media file and puts it back.
+    func relinkNextMissingMedia() async {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
+        guard let ref = unresolvedMedia.first else { return }
 
         let panel = NSOpenPanel()
         panel.message = "Locate “\(ref.displayName)”."
@@ -323,13 +370,13 @@ final class DocumentController {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let generation = model.sessionGeneration
+        let session = generation
         let access = url.startAccessingSecurityScopedResource()
         guard let bookmark = try? url.bookmarkData(options: .withSecurityScope,
                                                    includingResourceValuesForKeys: nil,
                                                    relativeTo: nil) else {
             if access { url.stopAccessingSecurityScopedResource() }
-            model.statusMessage = "Could not access \(url.lastPathComponent)."
+            editor.statusMessage = "Could not access \(url.lastPathComponent)."
             return
         }
 
@@ -345,46 +392,73 @@ final class DocumentController {
             item.hasAudio = try await !item.asset.loadTracks(withMediaType: .audio).isEmpty
         } catch {
             if access { url.stopAccessingSecurityScopedResource() }
-            model.statusMessage = "Could not read \(url.lastPathComponent): \(error.localizedDescription)"
+            editor.statusMessage = "Could not read \(url.lastPathComponent): \(error.localizedDescription)"
             return
         }
-        guard model.sessionGeneration == generation else {
+        guard generation == session else {
             if access { url.stopAccessingSecurityScopedResource() }
             return
         }
-        retainAccess(url, didStart: access, model: model)
+        retainAccess(url, didStart: access)
         item.bookmark = bookmark
 
-        model.performUndoable("Relink Media") {
-            model.project.mediaItems.append(item)
-            model.unresolvedMedia.removeAll { $0.id == ref.id }
+        editor.history.perform("Relink Media") {
+            editor.project.mediaItems.append(item)
+            unresolvedMedia.removeAll { $0.id == ref.id }
         }
 
         let mismatched = (ref.hasVideo && !item.hasVideo) || (ref.hasAudio && !item.hasAudio)
         if mismatched {
-            model.statusMessage = "Relinked \(item.name), but its tracks differ from the original — some clips may not render."
+            editor.statusMessage = "Relinked \(item.name), but its tracks differ from the original — some clips may not render."
         } else {
-            model.statusMessage = model.unresolvedMedia.isEmpty
+            editor.statusMessage = unresolvedMedia.isEmpty
                 ? "Relinked \(item.name)."
-                : "Relinked \(item.name) — \(model.unresolvedMedia.count) remaining."
+                : "Relinked \(item.name) — \(unresolvedMedia.count) remaining."
         }
-        await model.rebuild()
+        await editor.rebuild()
         await item.loadThumbnail()
     }
 
-    func retainAccess(_ url: URL, didStart: Bool, model: EditorModel) {
+    /// Records a successful start of access, keeping one outstanding per URL.
+    func retainAccess(_ url: URL, didStart: Bool) {
         guard didStart else { return }
-        if model.accessedURLs.contains(url) {
+        if accessedURLs.contains(url) {
             url.stopAccessingSecurityScopedResource()
         } else {
-            model.accessedURLs.insert(url)
+            accessedURLs.insert(url)
         }
     }
 
-    private func lottieOverlayWarnings(model: EditorModel) async -> [String] {
-        let entries = model.project.overlays.compactMap { overlay -> (String, URL)? in
+    func releaseAccessIfUnused(_ url: URL) {
+        guard !editor.project.mediaItems.contains(where: { $0.url == url }) else { return }
+        if accessedURLs.remove(url) != nil {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    /// Keeps retained security-scoped access aligned with the restored media set:
+    /// releases files an undo dropped, and re-acquires files a redo brought back
+    /// (the restored items hold the same security-scoped URLs, which support
+    /// repeated start/stop), so undo neither leaks tokens nor breaks redo.
+    func reconcileAccess() {
+        var active = Set(editor.project.mediaItems.map(\.url))
+        for overlay in editor.project.overlays {
+            guard let url = editor.resolveOverlayURL(for: overlay) else { continue }
+            active.insert(url)
+        }
+        for url in accessedURLs.subtracting(active) {
+            url.stopAccessingSecurityScopedResource()
+            accessedURLs.remove(url)
+        }
+        for url in active.subtracting(accessedURLs) where url.startAccessingSecurityScopedResource() {
+            accessedURLs.insert(url)
+        }
+    }
+
+    private func lottieOverlayWarnings() async -> [String] {
+        let entries = editor.project.overlays.compactMap { overlay -> (String, URL)? in
             guard overlay.sourceType == .lottie,
-                  let url = model.resolveOverlayURL(for: overlay) else {
+                  let url = editor.resolveOverlayURL(for: overlay) else {
                 return nil
             }
             return (String(overlay.id.uuidString.prefix(8)), url)
@@ -396,5 +470,4 @@ final class DocumentController {
         }
         return warnings
     }
-
 }

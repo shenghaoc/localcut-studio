@@ -64,7 +64,7 @@ final class BeatTools {
 
     var canCutSelectedClip: Bool {
         guard let clipID = editor.selectedClipID,
-              let context = editor.trackAndIndex(of: clipID),
+              let context = editor.timeline.trackAndIndex(of: clipID),
               let media = editor.project.media(for: context.track.clips[context.index].mediaID)
         else { return false }
         return analyses[media.id] != nil
@@ -87,7 +87,7 @@ final class BeatTools {
     /// dedup/sort, so it's cheap to call on every inspector render.
     func hasProjectedTimes(excluding clipID: Clip.ID?) -> Bool {
         let offset = offsetTime
-        for track in editor.project.videoTracks + editor.project.audioTracks {
+        for track in editor.project.clipTracks {
             for clip in track.clips where clip.id != clipID {
                 guard let media = editor.project.media(for: clip.mediaID), media.hasAudio,
                       let analysis = analyses[media.id] else { continue }
@@ -183,7 +183,7 @@ final class BeatTools {
         let offset = offsetTime
         var times: [CMTime] = []
 
-        for track in editor.project.videoTracks + editor.project.audioTracks {
+        for track in editor.project.clipTracks {
             for clip in track.clips where clip.id != clipID {
                 guard let media = editor.project.media(for: clip.mediaID),
                       media.hasAudio,
@@ -202,7 +202,7 @@ final class BeatTools {
 
     func cutSelectedClip() {
         guard let id = editor.selectedClipID else { return }
-        guard let context = editor.trackAndIndex(of: id) else { return }
+        guard let context = editor.timeline.trackAndIndex(of: id) else { return }
         let clip = context.track.clips[context.index]
         let cutTimes = self.cutTimes(for: clip)
 
@@ -211,7 +211,7 @@ final class BeatTools {
             return
         }
 
-        editor.performUndoable("Cut at Beats") {
+        editor.history.perform("Cut at Beats") {
             let pieces = clip.cut(
                 atOutputOffsets: cutTimes.map { $0 - clip.timelineStart },
                 crossfades: TransitionLayout.crossfades(
@@ -235,7 +235,7 @@ final class BeatTools {
 
     func alignSelectedClip() {
         guard let id = editor.selectedClipID else { return }
-        guard let context = editor.trackAndIndex(of: id) else { return }
+        guard let context = editor.timeline.trackAndIndex(of: id) else { return }
         let clip = context.track.clips[context.index]
         let targets = projectedTimes(excluding: id)
         guard let target = nearestBeat(to: clip.timelineStart, targets: targets, window: alignWindowSeconds) else {
@@ -255,7 +255,7 @@ final class BeatTools {
             return
         }
 
-        editor.performUndoable("Align to Beat") {
+        editor.history.perform("Align to Beat") {
             var moved = context.track.clips.remove(at: context.index)
             if moved.transition != nil {
                 moved.transition = nil
@@ -266,7 +266,7 @@ final class BeatTools {
             context.track.clips.sort { $0.timelineStart < $1.timelineStart }
             // Drop transitions on neighbours the move pulled apart (a plain clip
             // move sanitises these too).
-            editor.sanitizeTransitions()
+            editor.timeline.sanitizeTransitions()
             editor.selectedClipID = moved.id
             editor.selectedTransitionClipID = nil
             editor.selectedOverlayID = nil
@@ -340,7 +340,7 @@ final class BeatTools {
     }
 
     func cacheDirectoryURL() -> URL {
-        if case .saved(let documentURL, .bundle) = editor.projectSessionLocation {
+        if case .saved(let documentURL, .bundle) = editor.document.location {
             return bundleCacheDirectoryURL(for: documentURL)
         }
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first

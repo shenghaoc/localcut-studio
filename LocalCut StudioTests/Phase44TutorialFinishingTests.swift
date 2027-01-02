@@ -57,12 +57,12 @@ struct Phase44TutorialFinishingTests {
         model.silence.proposals = proposals
         model.silence.applySelected()
 
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
         #expect(model.silence.proposals.isEmpty)
         #expect(approximatelyEqual(model.project.duration.seconds, 30))
         #expect(model.project.videoTracks[0].clips.count == 2)
 
-        model.undo()
+        model.history.undo()
         #expect(approximatelyEqual(model.project.duration.seconds, 31))
         #expect(model.project.videoTracks[0].clips.count == 1)
 

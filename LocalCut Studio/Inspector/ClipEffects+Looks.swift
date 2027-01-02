@@ -9,96 +9,88 @@ extension UTType {
                                           conformingTo: .json) ?? .json
 }
 
-extension EditorModel {
+/// Grain, halation and vignette, and the presets that combine them.
+extension ClipEffects {
     // MARK: - Look effects
 
-    var selectedClipHasLookEffects: Bool {
-        guard let clip = selectedClip else { return false }
-        return clip.effects.hasLookEffects || selectedClipLUT(clip) != nil
+    var hasLookEffects: Bool {
+        guard let clip = editor.selectedClip else { return false }
+        return clip.effects.hasLookEffects || lut(clip) != nil
     }
 
-    var selectedClipGrain: GrainEffect {
+    var grain: GrainEffect {
         get {
-            guard let clip = selectedClip else { return .neutral }
+            guard let clip = editor.selectedClip else { return .neutral }
             for effect in clip.effects {
                 if case .grain(let grain) = effect { return grain }
             }
             return .neutral
         }
         set {
-            updateSelectedClipLookEffect(.grain(newValue), actionName: "Adjust Grain")
+            updateLookEffect(.grain(newValue), actionName: "Adjust Grain")
         }
     }
 
-    var selectedClipHalation: HalationEffect {
+    var halation: HalationEffect {
         get {
-            guard let clip = selectedClip else { return .neutral }
+            guard let clip = editor.selectedClip else { return .neutral }
             for effect in clip.effects {
                 if case .halation(let halation) = effect { return halation }
             }
             return .neutral
         }
         set {
-            updateSelectedClipLookEffect(.halation(newValue), actionName: "Adjust Halation")
+            updateLookEffect(.halation(newValue), actionName: "Adjust Halation")
         }
     }
 
-    var selectedClipVignette: VignetteEffect {
+    var vignette: VignetteEffect {
         get {
-            guard let clip = selectedClip else { return .neutral }
+            guard let clip = editor.selectedClip else { return .neutral }
             for effect in clip.effects {
                 if case .vignette(let vignette) = effect { return vignette }
             }
             return .neutral
         }
         set {
-            updateSelectedClipLookEffect(.vignette(newValue), actionName: "Adjust Vignette")
+            updateLookEffect(.vignette(newValue), actionName: "Adjust Vignette")
         }
     }
 
-    func updateSelectedClipGrain(_ transform: @escaping (inout GrainEffect) -> Void) {
-        var grain = selectedClipGrain
+    func updateGrain(_ transform: @escaping (inout GrainEffect) -> Void) {
+        var grain = grain
         transform(&grain)
         grain.clamp()
-        selectedClipGrain = grain
+        self.grain = grain
     }
 
-    func updateSelectedClipHalation(_ transform: @escaping (inout HalationEffect) -> Void) {
-        var halation = selectedClipHalation
+    func updateHalation(_ transform: @escaping (inout HalationEffect) -> Void) {
+        var halation = halation
         transform(&halation)
         halation.clamp()
-        selectedClipHalation = halation
+        self.halation = halation
     }
 
-    func updateSelectedClipVignette(_ transform: @escaping (inout VignetteEffect) -> Void) {
-        var vignette = selectedClipVignette
+    func updateVignette(_ transform: @escaping (inout VignetteEffect) -> Void) {
+        var vignette = vignette
         transform(&vignette)
         vignette.clamp()
-        selectedClipVignette = vignette
+        self.vignette = vignette
     }
 
-    func resetClipLooks() {
-        guard let id = selectedVideoClipID else { return }
-        performUndoable("Reset Looks") {
-            for track in project.videoTracks {
-                guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
-                track.clips[index].effects = track.clips[index].effects.removingLookEffects()
-                statusMessage = "Reset look effects."
-                scheduleRebuild()
-                return
-            }
+    func resetLooks() {
+        guard let id = editor.selectedVideoClipID else { return }
+        editor.history.perform("Reset Looks") {
+            update(id) { $0 = $0.removingLookEffects() }
+            editor.statusMessage = "Reset look effects."
         }
     }
 
-    private func updateSelectedClipLookEffect(_ effect: Effect, actionName: String) {
-        guard let id = selectedVideoClipID,
+    private func updateLookEffect(_ effect: Effect, actionName: String) {
+        guard let id = editor.selectedVideoClipID,
               effect.isLookEffect else { return }
-        performCoalescedUndoable(actionName, target: id, rebuild: .debounced) {
-            for track in project.videoTracks {
-                guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
-                track.clips[index].effects = track.clips[index].effects.replacingLookEffect(effect)
-                return
-            }
+        editor.history.performCoalesced(actionName, target: id, rebuild: .debounced) {
+            editor.timeline.updateClip(id) { $0.effects = $0.effects.replacingLookEffect(effect) }
         }
     }
 
@@ -109,11 +101,13 @@ extension EditorModel {
     }
 
     func importLookPreset(url: URL) async {
+        let editor = editor
+        defer { withExtendedLifetime(editor) {} }
         // Capture the target clip now: the detached read below can take a while on
         // a slow location, and the user may select a different clip meanwhile. We
         // apply to the clip that was selected when the import started.
-        guard let targetID = selectedVideoClipID else {
-            statusMessage = "Select a video clip before importing a look preset."
+        guard let targetID = editor.selectedVideoClipID else {
+            editor.statusMessage = "Select a video clip before importing a look preset."
             return
         }
 
@@ -121,18 +115,18 @@ extension EditorModel {
             let (preset, lutBookmark) = try await Self.readLookPreset(at: url)
             applyLookPreset(preset, lutBookmark: lutBookmark, clipID: targetID)
         } catch {
-            statusMessage = "Could not import \(url.lastPathComponent)."
+            editor.statusMessage = "Could not import \(url.lastPathComponent)."
         }
     }
 
     func requestExportLookPreset() {
-        guard let clip = selectedClip,
-              selectedVideoClipID != nil else {
-            statusMessage = "Select a video clip before exporting a look preset."
+        guard let clip = editor.selectedClip,
+              editor.selectedVideoClipID != nil else {
+            editor.statusMessage = "Select a video clip before exporting a look preset."
             return
         }
-        guard selectedClipHasLookEffects else {
-            statusMessage = "The selected clip has no look effects to export."
+        guard hasLookEffects else {
+            editor.statusMessage = "The selected clip has no look effects to export."
             return
         }
 
@@ -145,9 +139,9 @@ extension EditorModel {
     }
 
     func exportLookPreset(to url: URL) {
-        guard let clip = selectedClip,
-              selectedVideoClipID != nil else {
-            statusMessage = "Select a video clip before exporting a look preset."
+        guard let clip = editor.selectedClip,
+              editor.selectedVideoClipID != nil else {
+            editor.statusMessage = "Select a video clip before exporting a look preset."
             return
         }
         let export = lookExportPreset(for: clip, to: url)
@@ -164,10 +158,10 @@ extension EditorModel {
         let nonLookEffects = clip.effects.filter { !$0.isLookEffect && !$0.isLUT }
         if !nonLookEffects.isEmpty {
             let names = nonLookEffects.map { $0.displayName }.joined(separator: ", ")
-            statusMessage = "Note: \(names) effect(s) are not included in look presets."
+            editor.statusMessage = "Note: \(names) effect(s) are not included in look presets."
         }
         var preset = LookPreset(name: defaultLookPresetName(for: clip), effects: clip.effects)
-        guard let lut = selectedClipLUT(clip) else { return (preset, nil) }
+        guard let lut = lut(clip) else { return (preset, nil) }
         let presetBase = url.deletingPathExtension().lastPathComponent
         let ext = (lut.displayName as NSString).pathExtension
         let lutFileName = "\(presetBase).\(ext.isEmpty ? "cube" : ext)"
@@ -178,7 +172,7 @@ extension EditorModel {
 
     /// The selected clip's LUT bookmark plus a display name. Reads only the cached
     /// name, so it never resolves the bookmark on the main actor.
-    private func selectedClipLUT(_ clip: Clip) -> (bookmark: Data, displayName: String)? {
+    private func lut(_ clip: Clip) -> (bookmark: Data, displayName: String)? {
         for effect in clip.effects {
             guard case .lut(let bookmark) = effect else { continue }
             return (bookmark, lutDisplayNames[bookmark] ?? "LUT.cube")
@@ -188,21 +182,21 @@ extension EditorModel {
 
     private func exportLookPreset(_ preset: LookPreset, to url: URL, lutBookmark: Data?) {
         guard !preset.nodes.isEmpty || preset.lut != nil else {
-            statusMessage = "The selected clip has no look effects to export."
+            editor.statusMessage = "The selected clip has no look effects to export."
             return
         }
         let withLUT = lutBookmark != nil && preset.lut != nil
         let fileName = url.lastPathComponent
-        Task { [weak self] in
+        Task { [weak editor] in
             do {
                 let copiedLUT = try await Self.write(preset, to: url, lutBookmark: lutBookmark)
-                self?.statusMessage = !withLUT
+                editor?.statusMessage = !withLUT
                     ? "Exported look preset \(fileName)."
                     : (copiedLUT
                         ? "Exported look preset \(fileName) with LUT."
                         : "Exported look preset \(fileName); LUT not copied.")
             } catch {
-                self?.statusMessage = "Could not export \(fileName)."
+                editor?.statusMessage = "Could not export \(fileName)."
             }
         }
     }
@@ -256,40 +250,35 @@ extension EditorModel {
     }
 
     private func applyLookPreset(_ preset: LookPreset, lutBookmark: Data?, clipID: Clip.ID? = nil) {
-        guard let id = clipID ?? selectedVideoClipID else {
-            statusMessage = "Select a video clip before applying a look preset."
+        guard let id = clipID ?? editor.selectedVideoClipID else {
+            editor.statusMessage = "Select a video clip before applying a look preset."
             return
         }
         // The target may have been deleted while an import read off the main actor.
-        guard track(for: id)?.kind == .video else {
-            statusMessage = "The clip is no longer available."
+        guard editor.timeline.track(for: id)?.kind == .video else {
+            editor.statusMessage = "The clip is no longer available."
             return
         }
 
-        performUndoable("Apply Look Preset") {
-            for track in project.videoTracks {
-                guard let index = track.clips.firstIndex(where: { $0.id == id }) else { continue }
-                var effects = preset.applying(to: track.clips[index].effects)
+        editor.history.perform("Apply Look Preset") {
+            update(id) { effects in
+                effects = preset.applying(to: effects)
                 if let lutBookmark {
                     effects = effects.replacingLUT(bookmark: lutBookmark)
                 } else if preset.lut != nil {
-                    // The preset declares a LUT we could not resolve. Drop any LUT
-                    // already on the clip so we render a neutral/relink state rather
-                    // than a stale LUT left over from the previous chain.
+                    // The preset names a LUT that can't be found. Show the clip
+                    // without one rather than with the LUT it had before.
                     effects = effects.removingLUT()
                 }
-                // Derive the grain seed from the target clip so the same preset
-                // applied to two clips does not produce identical procedural noise.
+                // Seed the grain from the clip, so that two clips with the same
+                // preset don't show the same noise.
                 effects = Self.seedingGrain(effects, for: id)
-                track.clips[index].effects = effects
-                pruneLUTDisplayNames()
-                if let lut = preset.lut, lutBookmark == nil {
-                    statusMessage = "Applied look preset \(preset.name); relink LUT \(lut.displayName)."
-                } else {
-                    statusMessage = "Applied look preset \(preset.name)."
-                }
-                scheduleRebuild()
-                return
+            }
+            pruneLUTDisplayNames()
+            if let lut = preset.lut, lutBookmark == nil {
+                editor.statusMessage = "Applied look preset \(preset.name); relink LUT \(lut.displayName)."
+            } else {
+                editor.statusMessage = "Applied look preset \(preset.name)."
             }
         }
     }
@@ -319,14 +308,8 @@ extension EditorModel {
         return hash
     }
 
-    private var selectedVideoClipID: Clip.ID? {
-        guard let id = selectedClipID,
-              track(for: id)?.kind == .video else { return nil }
-        return id
-    }
-
     private func defaultLookPresetName(for clip: Clip) -> String {
-        let mediaName = project.media(for: clip.mediaID)?.name ?? "Clip"
+        let mediaName = editor.project.media(for: clip.mediaID)?.name ?? "Clip"
         let stem = (mediaName as NSString).deletingPathExtension
         let base = stem.isEmpty ? "Clip" : stem
         return "\(base) Look"
@@ -379,12 +362,12 @@ extension EditorModel {
 
     // MARK: - Look strength keyframes
 
-    private func selectedClipLookEffect(_ kind: LookEffectKind) -> Effect? {
-        selectedClip?.effects.first { $0.lookKind == kind }
+    private func lookEffect(_ kind: LookEffectKind) -> Effect? {
+        editor.selectedClip?.effects.first { $0.lookKind == kind }
     }
 
-    private func selectedClipLookStrength(_ kind: LookEffectKind) -> Keyframed<Float> {
-        if let effect = selectedClipLookEffect(kind),
+    private func lookStrength(_ kind: LookEffectKind) -> Keyframed<Float> {
+        if let effect = lookEffect(kind),
            let track = effect.lookStrength {
             return track
         }
@@ -392,42 +375,42 @@ extension EditorModel {
     }
 
     func lookStrengthKeyframes(_ kind: LookEffectKind) -> [Keyframe<Float>] {
-        selectedClipLookStrength(kind).keyframes
+        lookStrength(kind).keyframes
     }
 
     func lookStrengthAtPlayhead(_ kind: LookEffectKind) -> Float {
-        selectedClipLookEffect(kind)?
-            .evaluatedLookStrength(at: selectedClipSourceLocalPlayheadTime) ?? 0
+        lookEffect(kind)?
+            .evaluatedLookStrength(at: editor.timeline.sourceTimeAtPlayhead) ?? 0
     }
 
     func lookStrengthKeyframeAtPlayhead(_ kind: LookEffectKind) -> Keyframe<Float>? {
-        guard let time = selectedClipSourceLocalPlayheadTime else { return nil }
-        return lookStrengthKeyframes(kind).nearest(to: time, tolerance: keyframeTolerance, at: \.time)
+        guard let time = editor.timeline.sourceTimeAtPlayhead else { return nil }
+        return lookStrengthKeyframes(kind).nearest(to: time, tolerance: editor.keyframeTolerance, at: \.time)
     }
 
     func hasPreviousLookStrengthKeyframe(_ kind: LookEffectKind) -> Bool {
-        guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        guard let localTime = editor.timeline.sourceTimeAtPlayhead else { return false }
         return lookStrengthKeyframes(kind).last(
-            before: localTime, tolerance: keyframeTolerance, at: \.time) != nil
+            before: localTime, tolerance: editor.keyframeTolerance, at: \.time) != nil
     }
 
     func hasNextLookStrengthKeyframe(_ kind: LookEffectKind) -> Bool {
-        guard let localTime = selectedClipSourceLocalPlayheadTime else { return false }
+        guard let localTime = editor.timeline.sourceTimeAtPlayhead else { return false }
         return lookStrengthKeyframes(kind).first(
-            after: localTime, tolerance: keyframeTolerance, at: \.time) != nil
+            after: localTime, tolerance: editor.keyframeTolerance, at: \.time) != nil
     }
 
     func addOrUpdateLookStrengthKeyframe(_ kind: LookEffectKind) {
-        guard let id = selectedVideoClipID,
-              let localTime = selectedClipSourceLocalPlayheadTime else {
-            statusMessage = "Move the playhead over the selected clip to add a keyframe."
+        guard let id = editor.selectedVideoClipID,
+              let localTime = editor.timeline.sourceTimeAtPlayhead else {
+            editor.statusMessage = "Move the playhead over the selected clip to add a keyframe."
             return
         }
         let existingID = lookStrengthKeyframeAtPlayhead(kind)?.id
         // Capture the interpolated value at the playhead, not the default.
         // This prevents a visible jump when adding a keyframe mid-animation.
         let value = lookStrengthAtPlayhead(kind)
-        performUndoable(existingID == nil ? "Add \(kind.displayName) Keyframe"
+        editor.history.perform(existingID == nil ? "Add \(kind.displayName) Keyframe"
                                           : "Update \(kind.displayName) Keyframe") {
             mutateLookStrength(kind, clipID: id) { track in
                 if let existingID {
@@ -436,55 +419,49 @@ extension EditorModel {
                     track.addKeyframe(at: localTime, value: value)
                 }
             }
-            statusMessage = "\(kind.displayName) keyframe set at \(TimeFormatting.timecode(localTime.seconds))."
+            editor.statusMessage = "\(kind.displayName) keyframe set at \(TimeFormatting.timecode(localTime.seconds))."
         }
     }
 
     func removeLookStrengthKeyframe(_ kind: LookEffectKind) {
-        guard let id = selectedVideoClipID,
+        guard let id = editor.selectedVideoClipID,
               let keyframe = lookStrengthKeyframeAtPlayhead(kind) else {
-            statusMessage = "No \(kind.displayName.lowercased()) keyframe at the playhead."
+            editor.statusMessage = "No \(kind.displayName.lowercased()) keyframe at the playhead."
             return
         }
-        performUndoable("Remove \(kind.displayName) Keyframe") {
+        editor.history.perform("Remove \(kind.displayName) Keyframe") {
             mutateLookStrength(kind, clipID: id) { track in
                 track.removeKeyframe(id: keyframe.id)
             }
-            statusMessage = "Removed \(kind.displayName.lowercased()) keyframe."
+            editor.statusMessage = "Removed \(kind.displayName.lowercased()) keyframe."
         }
     }
 
     func seekToPreviousLookStrengthKeyframe(_ kind: LookEffectKind) {
-        guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime,
+        guard let clip = editor.selectedClip,
+              let localTime = editor.timeline.sourceTimeAtPlayhead,
               let previous = lookStrengthKeyframes(kind).last(
-            before: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
-        seek(toSourceOffset: previous.time, in: clip)
+            before: localTime, tolerance: editor.keyframeTolerance, at: \.time) else { return }
+        editor.seek(toSourceOffset: previous.time, in: clip)
     }
 
     func seekToNextLookStrengthKeyframe(_ kind: LookEffectKind) {
-        guard let clip = selectedClip,
-              let localTime = selectedClipSourceLocalPlayheadTime,
+        guard let clip = editor.selectedClip,
+              let localTime = editor.timeline.sourceTimeAtPlayhead,
               let next = lookStrengthKeyframes(kind).first(
-            after: localTime, tolerance: keyframeTolerance, at: \.time) else { return }
-        seek(toSourceOffset: next.time, in: clip)
+            after: localTime, tolerance: editor.keyframeTolerance, at: \.time) else { return }
+        editor.seek(toSourceOffset: next.time, in: clip)
     }
 
     private func mutateLookStrength(_ kind: LookEffectKind, clipID: Clip.ID,
                                     _ transform: (inout Keyframed<Float>) -> Void) {
-        for track in project.videoTracks {
-            guard let index = track.clips.firstIndex(where: { $0.id == clipID }) else { continue }
-            // Reuse the existing look node if present, otherwise start from a
-            // neutral one so a keyframe can be authored before the slider is touched.
-            var effect = track.clips[index].effects.first { $0.lookKind == kind }
-                ?? Self.neutralLookEffect(kind)
+        update(clipID) { effects in
+            // Without the look, start from a neutral one so that a keyframe can be
+            // set before the slider is touched.
+            let effect = effects.first { $0.lookKind == kind } ?? Self.neutralLookEffect(kind)
             guard var strength = effect.lookStrength else { return }
             transform(&strength)
-            effect = effect.settingLookStrength(strength)
-            // replacingLookEffect keeps the stored chain in canonical look order.
-            track.clips[index].effects = track.clips[index].effects.replacingLookEffect(effect)
-            scheduleRebuild()
-            return
+            effects = effects.replacingLookEffect(effect.settingLookStrength(strength))
         }
     }
 

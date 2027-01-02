@@ -23,7 +23,7 @@ struct TransitionInspectorSection: View {
                 spokenValue: String(format: "%.2f seconds", min(transition.duration.seconds, maxTransitionSeconds)),
                 value: transitionDurationBinding,
                 range: minTransitionSeconds...maxTransitionSeconds,
-                onEditingChanged: { if !$0 { model.commitCoalescedUndo() } })
+                onEditingChanged: { if !$0 { model.history.commitCoalesced() } })
 
             if transition.type == .wipe {
                 LabeledSliderRow(
@@ -34,17 +34,17 @@ struct TransitionInspectorSection: View {
                     value: transitionWipeAngleBinding,
                     range: 0...360,
                     step: 1,
-                    onEditingChanged: { if !$0 { model.commitCoalescedUndo() } },
+                    onEditingChanged: { if !$0 { model.history.commitCoalesced() } },
                     resetAction: {
-                        model.updateSelectedTransition(coalesced: true) {
+                        model.timeline.updateSelectedTransition(coalesced: true) {
                             $0.wipeAngle = Transition.defaultWipeAngle
                         }
-                        model.commitCoalescedUndo()
+                        model.history.commitCoalesced()
                     })
             }
 
             Button(role: .destructive) {
-                model.removeSelectedTransition()
+                model.timeline.removeSelectedTransition()
             } label: {
                 Label("Delete Transition", systemImage: "trash")
             }
@@ -57,20 +57,20 @@ struct TransitionInspectorSection: View {
 
     /// Longest allowed transition: the available overlap, never below the min.
     private var maxTransitionSeconds: Double {
-        max(model.selectedTransitionMaxDuration.seconds, minTransitionSeconds + 0.01)
+        max(model.timeline.selectedTransitionMaxDuration.seconds, minTransitionSeconds + 0.01)
     }
 
     private var transitionTypeBinding: Binding<TransitionType> {
         Binding(
             get: { model.selectedTransition?.type ?? .crossDissolve },
-            set: { newValue in model.updateSelectedTransition { $0.type = newValue } })
+            set: { newValue in model.timeline.updateSelectedTransition { $0.type = newValue } })
     }
 
     private var transitionDurationBinding: Binding<Double> {
         Binding(
             get: { min(model.selectedTransition?.duration.seconds ?? 0, maxTransitionSeconds) },
             set: { newValue in
-                model.updateSelectedTransition(coalesced: true) {
+                model.timeline.updateSelectedTransition(coalesced: true) {
                     $0.duration = CMTime(seconds: newValue, preferredTimescale: 600)
                 }
             })
@@ -84,7 +84,7 @@ struct TransitionInspectorSection: View {
         Binding(
             get: { transitionWipeAngleDegrees },
             set: { newValue in
-                model.updateSelectedTransition(coalesced: true) {
+                model.timeline.updateSelectedTransition(coalesced: true) {
                     $0.wipeAngle = Transition.radians(fromDegrees: newValue)
                 }
             })

@@ -114,8 +114,8 @@ struct PreviewView: View {
     private var videoCanvas: some View {
         ZStack {
             Color.black
-            if model.hasPreviewItem {
-                PreviewPlayerView(player: model.player)
+            if model.preview.hasItem {
+                PreviewPlayerView(player: model.preview.player)
             }
             if model.showSafeZones,
                let profile = SafeZoneLibrary.validProfile(
@@ -131,7 +131,7 @@ struct PreviewView: View {
 
     @ViewBuilder
     private var emptyPreviewState: some View {
-        if !model.hasPreviewItem {
+        if !model.preview.hasItem {
             ContentUnavailableView {
                 Label("No Preview", systemImage: "film.stack")
                     .foregroundStyle(.secondary)
@@ -188,7 +188,7 @@ struct PreviewView: View {
         }
     }
 
-    /// Extracted view to isolate `@Observable` high-frequency updates (like `model.currentTime`)
+    /// Extracted view to isolate `@Observable` high-frequency updates (like `model.preview.currentTime`)
     /// from the main `PreviewView.body`, preventing unnecessary re-renders of the large
     /// canvas component during playback.
     @MainActor
@@ -197,17 +197,17 @@ struct PreviewView: View {
 
         var body: some View {
             TransportControls(
-                isPlaying: model.isPlaying,
-                current: TimeFormatting.timecode(model.currentTime),
-                duration: TimeFormatting.timecode(model.totalDuration),
-                hasContent: model.hasPreviewItem,
-                skipToStart: { model.seek(toSeconds: 0) },
-                togglePlayPause: { model.togglePlayPause() })
+                isPlaying: model.preview.isPlaying,
+                current: TimeFormatting.timecode(model.preview.currentTime),
+                duration: TimeFormatting.timecode(model.preview.totalDuration),
+                hasContent: model.preview.hasItem,
+                skipToStart: { model.preview.seek(toSeconds: 0) },
+                togglePlayPause: { model.preview.togglePlayPause() })
         }
     }
 
     private var previewAccessibilityValue: String {
-        if !model.hasPreviewItem {
+        if !model.preview.hasItem {
             return String(localized: "No preview. Import media, then drag a clip to the timeline.")
         }
         return String(localized: "Showing the current timeline frame.")

@@ -66,7 +66,7 @@ enum ProgramLanding: Sendable {
             } else {
                 audioTracks.append(track)
             }
-            model.retainAccess(fileURL, didStart: didAccess)
+            model.document.retainAccess(fileURL, didStart: didAccess)
         }
 
         // Build layout track from scene-switch records.
@@ -78,7 +78,7 @@ enum ProgramLanding: Sendable {
         layoutTrack.clips = layoutClips
 
         // Apply in one undoable transaction.
-        model.performUndoable("Land Program Session") {
+        model.history.perform("Land Program Session") {
             model.project.mediaItems.append(contentsOf: mediaItems)
             model.project.videoTracks.append(contentsOf: videoTracks)
             model.project.audioTracks.append(contentsOf: audioTracks)

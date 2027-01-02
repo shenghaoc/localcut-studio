@@ -14,10 +14,10 @@ struct KeyframeNavigationAvailabilityTests {
 
         verifyHalfFrameTolerance(
             in: model,
-            hasPrevious: { model.hasPreviousSelectedClipSpeedKeyframe },
-            hasNext: { model.hasNextSelectedClipSpeedKeyframe },
-            seekPrevious: { model.seekToPreviousSelectedClipSpeedKeyframe() },
-            seekNext: { model.seekToNextSelectedClipSpeedKeyframe() }
+            hasPrevious: { model.timeline.hasPreviousSpeedKeyframe },
+            hasNext: { model.timeline.hasNextSpeedKeyframe },
+            seekPrevious: { model.timeline.seekToPreviousSpeedKeyframe() },
+            seekNext: { model.timeline.seekToNextSpeedKeyframe() }
         )
     }
 
@@ -29,10 +29,10 @@ struct KeyframeNavigationAvailabilityTests {
 
         verifyHalfFrameTolerance(
             in: model,
-            hasPrevious: { model.hasPreviousLookStrengthKeyframe(.grain) },
-            hasNext: { model.hasNextLookStrengthKeyframe(.grain) },
-            seekPrevious: { model.seekToPreviousLookStrengthKeyframe(.grain) },
-            seekNext: { model.seekToNextLookStrengthKeyframe(.grain) }
+            hasPrevious: { model.effects.hasPreviousLookStrengthKeyframe(.grain) },
+            hasNext: { model.effects.hasNextLookStrengthKeyframe(.grain) },
+            seekPrevious: { model.effects.seekToPreviousLookStrengthKeyframe(.grain) },
+            seekNext: { model.effects.seekToNextLookStrengthKeyframe(.grain) }
         )
     }
 
@@ -53,11 +53,11 @@ struct KeyframeNavigationAvailabilityTests {
             clip.effects = [.grain(grain)]
         }
 
-        model.currentTime = 1
-        #expect(model.lookStrengthAtPlayhead(.grain) == 0)
+        model.preview.currentTime = 1
+        #expect(model.effects.lookStrengthAtPlayhead(.grain) == 0)
 
-        model.currentTime = 8
-        #expect(model.lookStrengthAtPlayhead(.grain) == 0)
+        model.preview.currentTime = 8
+        #expect(model.effects.lookStrengthAtPlayhead(.grain) == 0)
     }
 
     @Test("Skin-smoothing navigation availability matches seek tolerance")
@@ -70,10 +70,10 @@ struct KeyframeNavigationAvailabilityTests {
 
         verifyHalfFrameTolerance(
             in: model,
-            hasPrevious: { model.hasPreviousSelectedClipSkinSmoothStrengthKeyframe },
-            hasNext: { model.hasNextSelectedClipSkinSmoothStrengthKeyframe },
-            seekPrevious: { model.seekToPreviousSelectedClipSkinSmoothStrengthKeyframe() },
-            seekNext: { model.seekToNextSelectedClipSkinSmoothStrengthKeyframe() }
+            hasPrevious: { model.effects.hasPreviousSkinSmoothKeyframe },
+            hasNext: { model.effects.hasNextSkinSmoothKeyframe },
+            seekPrevious: { model.effects.seekToPreviousSkinSmoothKeyframe() },
+            seekNext: { model.effects.seekToNextSkinSmoothKeyframe() }
         )
     }
 
@@ -85,9 +85,9 @@ struct KeyframeNavigationAvailabilityTests {
             clip.effects = [.skinSmooth(smooth)]
         }
 
-        #expect(model.selectedClipSkinSmoothDefaultStrength == 0)
-        model.currentTime = 1
-        #expect(model.selectedClipSkinSmoothStrengthAtPlayhead == 0)
+        #expect(model.effects.skinSmoothDefaultStrength == 0)
+        model.preview.currentTime = 1
+        #expect(model.effects.skinSmoothStrengthAtPlayhead == 0)
     }
 
     private var navigationTrack: Keyframed<Float> {
@@ -112,7 +112,7 @@ struct KeyframeNavigationAvailabilityTests {
         configure(&clip)
         model.project.videoTracks[0].clips = [clip]
         model.selectedClipID = clip.id
-        model.totalDuration = clip.outputDuration.seconds
+        model.preview.totalDuration = clip.outputDuration.seconds
         return model
     }
 
@@ -127,29 +127,29 @@ struct KeyframeNavigationAvailabilityTests {
         let insideTolerance = frameDuration * 0.25
         let outsideTolerance = frameDuration * 0.75
 
-        model.currentTime = 1 + insideTolerance
-        let nearFirstKeyframe = model.currentTime
+        model.preview.currentTime = 1 + insideTolerance
+        let nearFirstKeyframe = model.preview.currentTime
         #expect(!hasPrevious())
         #expect(hasNext())
         seekPrevious()
-        #expect(approximatelyEqual(model.currentTime, nearFirstKeyframe))
+        #expect(approximatelyEqual(model.preview.currentTime, nearFirstKeyframe))
 
-        model.currentTime = 3 - insideTolerance
-        let nearLastKeyframe = model.currentTime
+        model.preview.currentTime = 3 - insideTolerance
+        let nearLastKeyframe = model.preview.currentTime
         #expect(hasPrevious())
         #expect(!hasNext())
         seekNext()
-        #expect(approximatelyEqual(model.currentTime, nearLastKeyframe))
+        #expect(approximatelyEqual(model.preview.currentTime, nearLastKeyframe))
 
-        model.currentTime = 1 + outsideTolerance
+        model.preview.currentTime = 1 + outsideTolerance
         #expect(hasPrevious())
         seekPrevious()
-        #expect(approximatelyEqual(model.currentTime, 1))
+        #expect(approximatelyEqual(model.preview.currentTime, 1))
 
-        model.currentTime = 3 - outsideTolerance
+        model.preview.currentTime = 3 - outsideTolerance
         #expect(hasNext())
         seekNext()
-        #expect(approximatelyEqual(model.currentTime, 3))
+        #expect(approximatelyEqual(model.preview.currentTime, 3))
     }
 
     private func time(_ seconds: Double) -> CMTime {

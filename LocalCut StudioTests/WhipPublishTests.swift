@@ -383,7 +383,7 @@ struct WhipPublishTests {
         let model = EditorModel()
         model.publishing.settings.bearerToken = "super-secret-stream-key"
 
-        let data = try model.makeDocumentForSave(forBundle: true).encoded()
+        let data = try model.document.makeDocument(forBundle: true).encoded()
         let json = try #require(String(data: data, encoding: .utf8))
 
         #expect(!json.contains("super-secret-stream-key"))

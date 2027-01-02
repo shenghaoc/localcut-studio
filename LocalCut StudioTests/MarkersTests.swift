@@ -12,7 +12,7 @@ struct MarkersModelTests {
     @Test("addMarkerAtPlayhead inserts a marker at the current playhead")
     func addMarkerAtPlayhead() {
         let model = EditorModel()
-        model.currentTime = 2.5
+        model.preview.currentTime = 2.5
         model.addMarkerAtPlayhead()
         #expect(model.project.markers.count == 1)
         #expect(abs(model.project.markers[0].time.seconds - 2.5) < 1e-6)
@@ -24,7 +24,7 @@ struct MarkersModelTests {
         let model = EditorModel()
         // Add at 5s, then 1s, then 3s.
         for seconds in [5.0, 1.0, 3.0] {
-            model.currentTime = seconds
+            model.preview.currentTime = seconds
             model.addMarkerAtPlayhead()
         }
         let times = model.project.markers.map { $0.time.seconds }
@@ -35,7 +35,7 @@ struct MarkersModelTests {
     @Test("Two markers requested at the exact same time are both kept, distinct by id")
     func sameTimeAllowed() {
         let model = EditorModel()
-        model.currentTime = 1.0
+        model.preview.currentTime = 1.0
         model.addMarkerAtPlayhead()
         model.addMarkerAtPlayhead()
         #expect(model.project.markers.count == 2)
@@ -46,7 +46,7 @@ struct MarkersModelTests {
     func defaultNameUnique() {
         let model = EditorModel()
         for seconds in [0.0, 1.0, 2.0] {
-            model.currentTime = seconds
+            model.preview.currentTime = seconds
             model.addMarkerAtPlayhead()
         }
         let names = Set(model.project.markers.map(\.name))
@@ -118,7 +118,7 @@ struct MarkersEditorTests {
 
     private func makeModelWithMarker(at seconds: Double = 1.0) -> (EditorModel, TimelineMarker.ID) {
         let model = EditorModel()
-        model.currentTime = seconds
+        model.preview.currentTime = seconds
         model.addMarkerAtPlayhead()
         return (model, model.project.markers[0].id)
     }
@@ -127,14 +127,14 @@ struct MarkersEditorTests {
     func deleteUndoRestoresMarker() {
         let (model, markerID) = makeModelWithMarker()
         #expect(model.project.markers.count == 1)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
         model.removeMarker(id: markerID)
         #expect(model.project.markers.isEmpty)
         #expect(model.selectedMarkerID == nil)
-        #expect(model.canUndo)
+        #expect(model.history.canUndo)
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers.count == 1)
         #expect(model.project.markers[0].id == markerID, "Undo must restore the original UUID")
     }
@@ -142,15 +142,15 @@ struct MarkersEditorTests {
     @Test("Add then undo removes the marker; redo brings it back")
     func addUndoRedo() {
         let model = EditorModel()
-        model.currentTime = 0.5
+        model.preview.currentTime = 0.5
         model.addMarkerAtPlayhead()
         let id = model.project.markers[0].id
 
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers.isEmpty)
-        #expect(model.canRedo)
+        #expect(model.history.canRedo)
 
-        model.redo()
+        model.history.redo()
         #expect(model.project.markers.count == 1)
         #expect(model.project.markers[0].id == id)
     }
@@ -164,10 +164,10 @@ struct MarkersEditorTests {
         for prefix in ["B", "Be", "Bea", "Beat"] {
             model.updateMarkerCoalesced(id: markerID, name: prefix)
         }
-        model.commitCoalescedUndo()
+        model.history.commitCoalesced()
 
         #expect(model.project.markers[0].name == "Beat")
-        model.undo()
+        model.history.undo()
         #expect(model.project.markers[0].name == originalName)
     }
 
@@ -176,69 +176,69 @@ struct MarkersEditorTests {
         let (model, markerID) = makeModelWithMarker()
         model.renameMarker(id: markerID, to: "Hook")
         #expect(model.project.markers[0].name == "Hook")
-        #expect(model.undoTitle.contains("Rename Marker"))
+        #expect(model.history.undoTitle.contains("Rename Marker"))
     }
 
     @Test("seekToMarker moves the playhead and selects the marker")
     func seekToMarkerSelects() {
         let model = EditorModel()
-        model.currentTime = 1.0
+        model.preview.currentTime = 1.0
         model.addMarkerAtPlayhead()
         let id = model.project.markers[0].id
         model.selectedMarkerID = nil
-        model.currentTime = 0
+        model.preview.currentTime = 0
         model.seekToMarker(id: id)
         #expect(model.selectedMarkerID == id)
-        #expect(abs(model.currentTime - 1.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
     }
 
     @Test("selectNextMarker / selectPreviousMarker seek to the neighbouring marker")
     func nextPrevMarkerNavigation() {
         let model = EditorModel()
         for seconds in [1.0, 3.0, 5.0] {
-            model.currentTime = seconds
+            model.preview.currentTime = seconds
             model.addMarkerAtPlayhead()
         }
         // From 2 s: next is 3 s, previous is 1 s.
-        model.currentTime = 2.0
+        model.preview.currentTime = 2.0
         model.selectNextMarker()
-        #expect(abs(model.currentTime - 3.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 3.0) < 1e-6)
 
-        model.currentTime = 2.0
+        model.preview.currentTime = 2.0
         model.selectPreviousMarker()
-        #expect(abs(model.currentTime - 1.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
     }
 
     @Test("Marker navigation past the ends is a no-op")
     func markerNavigationClampsAtEnds() {
         let model = EditorModel()
-        model.currentTime = 1.0
+        model.preview.currentTime = 1.0
         model.addMarkerAtPlayhead()
 
-        model.currentTime = 5.0          // past the only marker
+        model.preview.currentTime = 5.0          // past the only marker
         model.selectNextMarker()          // nothing ahead → no move
-        #expect(abs(model.currentTime - 5.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 5.0) < 1e-6)
 
-        model.currentTime = 0.0          // before the only marker
+        model.preview.currentTime = 0.0          // before the only marker
         model.selectPreviousMarker()      // nothing behind → no move
-        #expect(abs(model.currentTime - 0.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 0.0) < 1e-6)
     }
 
     @Test("Marker navigation moves off a marker when the playhead is exactly on it")
     func markerNavigationMovesOffCurrentMarker() {
         let model = EditorModel()
         for seconds in [1.0, 3.0, 5.0] {
-            model.currentTime = seconds
+            model.preview.currentTime = seconds
             model.addMarkerAtPlayhead()
         }
 
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
         model.selectNextMarker()
-        #expect(abs(model.currentTime - 5.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 5.0) < 1e-6)
 
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
         model.selectPreviousMarker()
-        #expect(abs(model.currentTime - 1.0) < 1e-6)
+        #expect(abs(model.preview.currentTime - 1.0) < 1e-6)
     }
 
     @Test("seekToMarker bypasses the totalDuration clamp for markers past project end (Codex review #5)")
@@ -252,7 +252,7 @@ struct MarkersEditorTests {
             name: "Tail")]
         let id = model.project.markers[0].id
         model.seekToMarker(id: id)
-        #expect(abs(model.currentTime - 12) < 1e-6)
+        #expect(abs(model.preview.currentTime - 12) < 1e-6)
         #expect(model.selectedMarkerID == id)
     }
 
@@ -295,7 +295,7 @@ struct MarkersEditorTests {
         model.selectedClipID = clip.id
         model.selectedMediaID = media.id
 
-        model.currentTime = 1
+        model.preview.currentTime = 1
         model.addMarkerAtPlayhead()
 
         // After the add, only the marker should be selected.
@@ -308,7 +308,7 @@ struct MarkersEditorTests {
     @Test("ProjectState snapshot survives applyState restore with identity intact")
     func snapshotRoundTrip() {
         let model = EditorModel()
-        model.currentTime = 2
+        model.preview.currentTime = 2
         model.addMarkerAtPlayhead()
         let originalID = model.project.markers[0].id
         let snapshot = model.captureState()

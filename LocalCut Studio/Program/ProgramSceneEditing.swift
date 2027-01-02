@@ -5,7 +5,7 @@ import LocalCutCore
 
 extension EditorModel {
     func addProgramScene(_ scene: SceneDefinition) {
-        performUndoable("Add Program Scene") {
+        history.perform("Add Program Scene") {
             var doc = project.sceneDoc
             doc.scenes.append(scene)
             project.sceneDoc = doc
@@ -14,7 +14,7 @@ extension EditorModel {
     }
 
     func updateProgramScene(_ scene: SceneDefinition) {
-        performUndoable("Edit Program Scene") {
+        history.perform("Edit Program Scene") {
             var doc = project.sceneDoc
             guard let index = doc.scenes.firstIndex(where: { $0.id == scene.id }) else { return }
             doc.scenes[index] = scene
@@ -24,7 +24,7 @@ extension EditorModel {
     }
 
     func deleteProgramScene(id: UUID) {
-        performUndoable("Delete Program Scene") {
+        history.perform("Delete Program Scene") {
             var doc = project.sceneDoc
             guard let scene = doc.scenes.first(where: { $0.id == id }) else { return }
             doc.scenes.removeAll { $0.id == id }

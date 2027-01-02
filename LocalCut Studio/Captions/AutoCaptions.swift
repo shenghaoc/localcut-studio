@@ -116,7 +116,7 @@ final class AutoCaptions {
                 editor.statusMessage = "No speech was found in the clip."
                 return
             }
-            guard editor.clip(for: clipID) != nil else {
+            guard editor.timeline.clip(for: clipID) != nil else {
                 editor.statusMessage = Self.clipDeletedMessage
                 return
             }
@@ -158,7 +158,7 @@ final class AutoCaptions {
     /// the clip is gone.
     var mapper: ClipTimelineMapper? {
         guard let proposal,
-              let clip = editor.clip(for: proposal.clipID) else { return nil }
+              let clip = editor.timeline.clip(for: proposal.clipID) else { return nil }
         return ClipTimelineMapper(
             clip: clip, cuts: TransitionLayout.cuts(videoTracks: editor.project.videoTracks.map(\.clips)),
             sourceSampleDuration: proposal.sourceSampleDuration)
@@ -206,7 +206,7 @@ final class AutoCaptions {
             editor.statusMessage = "The clip no longer contains the transcribed audio. No captions were added."
             return
         }
-        editor.performUndoable("Add Auto Captions") {
+        editor.history.perform("Add Auto Captions") {
             for track in editor.project.captionTracks where track.lines.contains(where: { replaced.contains($0.id) }) {
                 track.replaceLines(track.lines.filter { !replaced.contains($0.id) })
             }

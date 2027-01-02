@@ -26,13 +26,13 @@ final class AudioEditing {
     func setMasterGain(_ linear: Float, coalesced: Bool = false) {
         let clamped = max(0, min(2, linear))
         if coalesced {
-            editor.performCoalescedUndoable("Adjust Master Gain",
-                                     target: AnyHashable("audio.master.gain"),
-                                     rebuild: .debounced) {
+            editor.history.performCoalesced("Adjust Master Gain",
+                                            target: AnyHashable("audio.master.gain"),
+                                            rebuild: .debounced) {
                 editor.project.masterGain = clamped
             }
         } else {
-            editor.performUndoable("Adjust Master Gain") {
+            editor.history.perform("Adjust Master Gain") {
                 editor.project.masterGain = clamped
                 editor.scheduleRebuild()
             }
@@ -45,13 +45,13 @@ final class AudioEditing {
         clamped.clamp()
         let target = AnyHashable("audio.trackInput.\(clamped.id.uuidString)")
         if coalesced {
-            editor.performCoalescedUndoable("Adjust Track Audio",
-                                     target: target,
-                                     rebuild: .debounced) {
+            editor.history.performCoalesced("Adjust Track Audio",
+                                            target: target,
+                                            rebuild: .debounced) {
                 applyTrackInput(clamped)
             }
         } else {
-            editor.performUndoable("Adjust Track Audio") {
+            editor.history.perform("Adjust Track Audio") {
                 applyTrackInput(clamped)
                 editor.scheduleRebuild()
             }
@@ -90,9 +90,9 @@ final class AudioEditing {
             }
         }
         if coalesced {
-            editor.performCoalescedUndoable(name, target: target, rebuild: .skip, mutate: apply)
+            editor.history.performCoalesced(name, target: target, rebuild: .skip, mutate: apply)
         } else {
-            editor.performUndoable(name, mutate: apply)
+            editor.history.perform(name, mutate: apply)
         }
     }
 
@@ -145,7 +145,7 @@ final class AudioEditing {
             do {
                 guard let built = try await CompositionBuilder.build(
                     project: editor.project,
-                    showSkinMask: editor.showSkinMask,
+                    showSkinMask: editor.effects.showSkinMask,
                     includeLoudnessGainInAudioMix: false) else {
                     guard token == measurementToken else { return }
                     applyLoudnessAnalysis(LoudnessAnalysisResult(
@@ -190,22 +190,18 @@ final class AudioEditing {
     /// Replaces the volume envelope on a clip. Drag gestures fold via the
     /// coalesced path; discrete edits (preset / reset) take the immediate path.
     func setVolumeEnvelope(_ envelope: VolumeEnvelope, clipID: Clip.ID,
-                               coalesced: Bool = false) {
+                           coalesced: Bool = false) {
         let target = AnyHashable("audio.clip.envelope.\(clipID.uuidString)")
         let mutate: () -> Void = { [self] in
-            for track in editor.project.videoTracks + editor.project.audioTracks {
-                guard let i = track.clips.firstIndex(where: { $0.id == clipID }) else { continue }
-                track.clips[i].volumeEnvelope = envelope
-                return
-            }
+            editor.timeline.updateClip(clipID) { $0.volumeEnvelope = envelope }
         }
         if coalesced {
-            editor.performCoalescedUndoable("Adjust Clip Volume",
-                                     target: target,
-                                     rebuild: .debounced,
-                                     mutate: mutate)
+            editor.history.performCoalesced("Adjust Clip Volume",
+                                            target: target,
+                                            rebuild: .debounced,
+                                            mutate: mutate)
         } else {
-            editor.performUndoable("Adjust Clip Volume") {
+            editor.history.perform("Adjust Clip Volume") {
                 mutate()
                 editor.scheduleRebuild()
             }

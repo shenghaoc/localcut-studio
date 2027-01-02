@@ -160,9 +160,9 @@ struct ViewCommands: Commands {
             // The focused timeline handles Space with SwiftUI `onKeyPress`.
             // A bare menu key equivalent would be global in AppKit and swallow
             // spaces typed into text fields (e.g. the marker-rename popover).
-            Button(model.isPlaying ? "Pause" : "Play") { model.togglePlayPause() }
+            Button(model.preview.isPlaying ? "Pause" : "Play") { model.preview.togglePlayPause() }
                 .disabled((timelineDuration ?? 0) <= 0)
-            Button("Go to Start") { model.seek(toSeconds: 0) }
+            Button("Go to Start") { model.preview.seek(toSeconds: 0) }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 .disabled((timelineDuration ?? 0) <= 0)
         }
@@ -212,7 +212,7 @@ struct DocumentCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             Divider()
             Button("Convert to Bundle…") { model.requestConvertToBundle() }
-                .disabled(!model.canConvertToBundle)
+                .disabled(!model.document.canConvertToBundle)
             Divider()
             // Mirror the toolbar's primary output action so Export has a menu home
             // and a standard shortcut.
@@ -239,7 +239,7 @@ struct DocumentCommands: Commands {
         // inside Edit (after pasteboard) keeps the menu bar conventional.
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("Split at Playhead") { model.splitSelectedClipAtPlayhead() }
+            Button("Split at Playhead") { model.timeline.splitSelectedClipAtPlayhead() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.selectedClipID == nil)
             Button("Analyse Beats for Selection") { model.beats.analyzeSelection() }
@@ -248,18 +248,18 @@ struct DocumentCommands: Commands {
                 .disabled(!model.beats.canCutSelectedClip)
             Button("Align Selected Clip to Beat") { model.beats.alignSelectedClip() }
                 .disabled(!model.beats.canAlignSelectedClip)
-            Button("Add Transition at Selected Cut") { model.addTransitionToSelectedClip() }
+            Button("Add Transition at Selected Cut") { model.timeline.addTransitionToSelectedClip() }
                 .keyboardShortcut("t", modifiers: .command)
-                .disabled(!model.canAddTransitionAtSelection)
-            Button("Delete Transition") { model.removeSelectedTransition() }
+                .disabled(!model.timeline.canAddTransitionAtSelection)
+            Button("Delete Transition") { model.timeline.removeSelectedTransition() }
                 .disabled(model.selectedTransitionClipID == nil)
             // Mirror the destructive toolbar button so deleting a clip/transition
             // has a menu home; the scoped timeline handler owns the Delete key.
             Button("Delete Selected Clip") {
                 if model.selectedTransitionClipID != nil {
-                    model.removeSelectedTransition()
+                    model.timeline.removeSelectedTransition()
                 } else {
-                    model.deleteSelectedClip()
+                    model.timeline.deleteSelectedClip()
                 }
             }
             .disabled(model.selectedClipID == nil && model.selectedTransitionClipID == nil)
@@ -345,7 +345,7 @@ struct EditorView: View {
         }
         .onDisappear {
             editorRegistry.markUnavailable(model)
-            model.teardownAudioMetering()
+            model.audioBus.teardownLive()
             // The model outlives the window, which held the progress and Cancel.
             model.autoCaptions.reset()
         }
@@ -353,7 +353,7 @@ struct EditorView: View {
         .focusedSceneValue(\.localCutInterchangeExport, InterchangeExportAction { kind in
             beginInterchangeExport(kind)
         })
-        .focusedSceneValue(\.localCutTimelineDuration, model.totalDuration)
+        .focusedSceneValue(\.localCutTimelineDuration, model.preview.totalDuration)
         .fileExporter(
             isPresented: $isInterchangeExporterPresented,
             document: pendingInterchangeExport?.document,
@@ -447,7 +447,7 @@ struct EditorView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup {
             Button {
-                model.splitSelectedClipAtPlayhead()
+                model.timeline.splitSelectedClipAtPlayhead()
             } label: {
                 Label("Split", systemImage: "scissors")
             }
@@ -457,20 +457,20 @@ struct EditorView: View {
             .accessibilityLabel("Split clip at playhead")
 
             Button {
-                model.addTransitionToSelectedClip()
+                model.timeline.addTransitionToSelectedClip()
             } label: {
                 Label("Add Transition", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
             }
             .labelStyle(.iconOnly)
-            .disabled(!model.canAddTransitionAtSelection)
+            .disabled(!model.timeline.canAddTransitionAtSelection)
             .help("Add transition at selected cut")
             .accessibilityLabel("Add transition at selected cut")
 
             Button(role: .destructive) {
                 if model.selectedTransitionClipID != nil {
-                    model.removeSelectedTransition()
+                    model.timeline.removeSelectedTransition()
                 } else {
-                    model.deleteSelectedClip()
+                    model.timeline.deleteSelectedClip()
                 }
             } label: {
                 Label("Delete", systemImage: "trash")
@@ -568,7 +568,7 @@ struct EditorView: View {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
             .labelStyle(.iconOnly)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Queue an export with the default preset")
             .accessibilityLabel("Queue an export with the default preset")
         }
@@ -577,7 +577,7 @@ struct EditorView: View {
     @ViewBuilder
     private var statusBar: some View {
         HStack {
-            if !model.unresolvedMedia.isEmpty {
+            if !model.document.unresolvedMedia.isEmpty {
                 relinkBanner
                 Spacer()
             }
@@ -654,10 +654,10 @@ struct EditorView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text("\(model.unresolvedMedia.count) media file(s) need relinking.")
+            Text("\(model.document.unresolvedMedia.count) media file(s) need relinking.")
                 .font(.caption)
             Button("Relink…") { [weak model] in
-                Task { [weak model] in await model?.relinkNextMissingMedia() }
+                Task { [weak model] in await model?.document.relinkNextMissingMedia() }
             }
                 .controlSize(.small)
         }
@@ -784,8 +784,8 @@ struct WindowConfigurator: NSViewRepresentable {
 
         /// Mirrors the model's edited/URL state onto the window chrome.
         func sync() {
-            window?.isDocumentEdited = model.isDirty
-            window?.representedURL = model.documentURL
+            window?.isDocumentEdited = model.document.isDirty
+            window?.representedURL = model.document.url
         }
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {

@@ -39,7 +39,7 @@ struct TrimAndDragTests {
         let (model, clipID) = makeModel()
         let originalEnd = model.project.videoTracks.first!.clips[0].timelineEnd
 
-        model.trimClip(id: clipID, edge: .left, to: time(3))
+        model.timeline.trim(id: clipID, edge: .left, to: time(3))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.timelineStart.seconds == 3)
@@ -51,7 +51,7 @@ struct TrimAndDragTests {
     func trimLeftClampsToSourceStart() {
         let (model, clipID) = makeModel()
 
-        model.trimClip(id: clipID, edge: .left, to: time(-5))
+        model.timeline.trim(id: clipID, edge: .left, to: time(-5))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.timelineStart.seconds == 0)
@@ -62,7 +62,7 @@ struct TrimAndDragTests {
     func trimLeftClampsToMinDuration() {
         let (model, clipID) = makeModel(clipDuration: 10)
 
-        model.trimClip(id: clipID, edge: .left, to: time(100))
+        model.timeline.trim(id: clipID, edge: .left, to: time(100))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.duration == Self.oneFrame)
@@ -83,7 +83,7 @@ struct TrimAndDragTests {
                          duration: time(5), timelineStart: time(5))
         track.clips = [clip1, clip2]
 
-        model.trimClip(id: clip2.id, edge: .left, to: time(3))
+        model.timeline.trim(id: clip2.id, edge: .left, to: time(3))
 
         let trimmed = try #require(track.clips.first { $0.id == clip2.id })
         #expect(trimmed.timelineStart == time(5))
@@ -95,7 +95,7 @@ struct TrimAndDragTests {
     func trimRightBasic() {
         let (model, clipID) = makeModel()
 
-        model.trimClip(id: clipID, edge: .right, to: time(5))
+        model.timeline.trim(id: clipID, edge: .right, to: time(5))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.duration.seconds == 5)
@@ -107,7 +107,7 @@ struct TrimAndDragTests {
     func trimRightClampsToSource() {
         let (model, clipID) = makeModel(clipDuration: 10)
 
-        model.trimClip(id: clipID, edge: .right, to: time(20))
+        model.timeline.trim(id: clipID, edge: .right, to: time(20))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.duration.seconds == 10)
@@ -117,7 +117,7 @@ struct TrimAndDragTests {
     func trimRightClampsToMinDuration() {
         let (model, clipID) = makeModel()
 
-        model.trimClip(id: clipID, edge: .right, to: time(-5))
+        model.timeline.trim(id: clipID, edge: .right, to: time(-5))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.duration == Self.oneFrame)
@@ -138,7 +138,7 @@ struct TrimAndDragTests {
                          duration: time(5), timelineStart: time(5))
         track.clips = [clip1, clip2]
 
-        model.trimClip(id: clip1.id, edge: .right, to: time(8))
+        model.timeline.trim(id: clip1.id, edge: .right, to: time(8))
 
         let trimmed = try #require(track.clips.first { $0.id == clip1.id })
         #expect(trimmed.duration == time(5))
@@ -151,7 +151,7 @@ struct TrimAndDragTests {
         let (model, clipID) = makeModel()
 
         let trackID = model.project.videoTracks.first!.id
-        model.moveClip(id: clipID, toTrack: trackID, start: time(5))
+        model.timeline.move(id: clipID, toTrack: trackID, start: time(5))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.timelineStart.seconds == 5)
@@ -162,7 +162,7 @@ struct TrimAndDragTests {
         let (model, clipID) = makeModel()
 
         let trackID = model.project.videoTracks.first!.id
-        model.moveClip(id: clipID, toTrack: trackID, start: time(-3))
+        model.timeline.move(id: clipID, toTrack: trackID, start: time(-3))
 
         let clip = model.project.videoTracks.first!.clips[0]
         #expect(clip.timelineStart.seconds == 0)
@@ -173,7 +173,7 @@ struct TrimAndDragTests {
         let (model, clipID) = makeModel()
         let audioTrackID = model.project.audioTracks.first!.id
 
-        model.moveClip(id: clipID, toTrack: audioTrackID, start: time(0))
+        model.timeline.move(id: clipID, toTrack: audioTrackID, start: time(0))
 
         #expect(model.project.videoTracks.first!.clips.count == 1)
         #expect(model.project.audioTracks.first!.clips.isEmpty)
@@ -195,7 +195,7 @@ struct TrimAndDragTests {
                          duration: time(5), timelineStart: time(5))
         track.clips = [clip1, clip2]
 
-        model.moveClip(id: clip2.id, toTrack: track.id, start: time(2))
+        model.timeline.move(id: clip2.id, toTrack: track.id, start: time(2))
 
         let moved = try #require(track.clips.first { $0.id == clip2.id })
         #expect(moved.timelineStart == time(5))
@@ -206,9 +206,9 @@ struct TrimAndDragTests {
     @Test("Snap targets include zero, playhead, and clip boundaries")
     func snapTargetsContents() {
         let (model, _) = makeModel(clipDuration: 10)
-        model.currentTime = 3.0
+        model.preview.currentTime = 3.0
 
-        let targets = model.snapTargets()
+        let targets = model.timeline.snapTargets()
 
         #expect(targets.contains(.zero))
         #expect(targets.contains(time(3)))
@@ -232,7 +232,7 @@ struct TrimAndDragTests {
         track.clips = [clip1, clip2]
 
         // Excluding clip2 should keep clip1's end at 5s (shared boundary).
-        let targets = model.snapTargets(excluding: clip2.id)
+        let targets = model.timeline.snapTargets(excluding: clip2.id)
         #expect(targets.contains(time(5)))
     }
 
@@ -253,26 +253,26 @@ struct TrimAndDragTests {
         track.clips = [clip1, clip2]
 
         // After the one-second transition ripple, effective 6s is authored 7s.
-        model.currentTime = 6
-        #expect(model.resolveSnap(candidate: time(6.96), excluding: clip2.id, threshold: 0.1) == time(7))
+        model.preview.currentTime = 6
+        #expect(model.timeline.resolveSnap(candidate: time(6.96), excluding: clip2.id, threshold: 0.1) == time(7))
 
         // Inside the transition window, the same effective playhead exposes
         // both authored sides so each neighbour can snap to what the user sees.
-        model.currentTime = 4.5
-        let targets = model.snapTargets()
+        model.preview.currentTime = 4.5
+        let targets = model.timeline.snapTargets()
         #expect(targets.contains(time(4.5)))
         #expect(targets.contains(time(5.5)))
-        #expect(model.resolveSnap(candidate: time(5.46), excluding: clip2.id, threshold: 0.1) == time(5.5))
-        #expect(model.resolveSnap(candidate: time(4.54), excluding: clip1.id, threshold: 0.1) == time(4.5))
+        #expect(model.timeline.resolveSnap(candidate: time(5.46), excluding: clip2.id, threshold: 0.1) == time(5.5))
+        #expect(model.timeline.resolveSnap(candidate: time(4.54), excluding: clip1.id, threshold: 0.1) == time(4.5))
     }
 
     @Test("Resolve snap returns candidate when nothing is close")
     func resolveSnapNoMatch() {
         let (model, clipID) = makeModel(clipDuration: 10)
-        model.pixelsPerSecond = 80
+        model.timeline.pixelsPerSecond = 80
 
         let candidate = time(5.5)
-        let result = model.resolveSnap(candidate: candidate, excluding: clipID)
+        let result = model.timeline.resolveSnap(candidate: candidate, excluding: clipID)
 
         #expect(result == candidate)
     }
@@ -280,7 +280,7 @@ struct TrimAndDragTests {
     @Test("Resolve snap snaps to nearby target")
     func resolveSnapMatch() {
         let (model, clipID) = makeModel(clipDuration: 10)
-        model.pixelsPerSecond = 80
+        model.timeline.pixelsPerSecond = 80
 
         let media = model.project.mediaItems[0]
         let track = model.project.videoTracks.first!
@@ -288,7 +288,7 @@ struct TrimAndDragTests {
                          duration: time(3), timelineStart: time(15))
         track.clips.append(clip2)
 
-        let result = model.resolveSnap(candidate: time(14.95), excluding: clipID, threshold: 0.1)
+        let result = model.timeline.resolveSnap(candidate: time(14.95), excluding: clipID, threshold: 0.1)
         #expect(result == time(15))
     }
 
@@ -309,7 +309,7 @@ struct TrimAndDragTests {
 
         // Drag clip2 so its trailing edge (start+3) is near clip1's end (5).
         // candidate=1.96 → trailing=4.96, within 0.1s of 5 → snaps start to 2.
-        let result = model.resolveSnap(
+        let result = model.timeline.resolveSnap(
             candidate: time(1.96), excluding: clip2.id,
             trailingEdgeOffset: time(3), threshold: 0.1)
         #expect(result == time(2))

@@ -4,7 +4,7 @@ import AVFoundation
 import LocalCutCore
 
 /// The multi-track timeline: a time ruler, one lane per track, clip blocks, and a
-/// draggable playhead. Zoom is controlled by `model.pixelsPerSecond`.
+/// draggable playhead. Zoom is controlled by `model.timeline.pixelsPerSecond`.
 struct TimelineView: View {
     @Bindable var model: EditorModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,18 +33,18 @@ struct TimelineView: View {
     /// buttons, or the inspector.
     @State private var didRequestInitialTimelineFocus = false
 
-    private var pps: CGFloat { CGFloat(model.pixelsPerSecond) }
+    private var pps: CGFloat { CGFloat(model.timeline.pixelsPerSecond) }
 
     /// Content width in points, with headroom past the last clip *or* the
     /// last marker — markers don't extend `Project.duration`, but they still
     /// have to be visible on the scrollable ruler (Codex review #3).
     private var contentWidth: CGFloat {
-        let tail = max(model.totalDuration, model.project.markers.last?.time.seconds ?? 0)
+        let tail = max(model.preview.totalDuration, model.project.markers.last?.time.seconds ?? 0)
         return max(CGFloat(tail) + 4, 10) * pps
     }
 
     private var tracks: [Track] {
-        model.project.videoTracks + model.project.audioTracks
+        model.project.clipTracks
     }
 
     private var captionTracks: [CaptionTrack] {
@@ -95,7 +95,7 @@ struct TimelineView: View {
             case .ignore:
                 return .ignored
             case .togglePlay:
-                model.togglePlayPause()
+                model.preview.togglePlayPause()
             case .addMarker:
                 model.addMarkerAtPlayhead()
             case .renameMarker:
@@ -158,11 +158,11 @@ struct TimelineView: View {
     @discardableResult
     private func deleteSelectedClipOrTransitionIfAny() -> Bool {
         if model.selectedTransitionClipID != nil {
-            model.removeSelectedTransition()
+            model.timeline.removeSelectedTransition()
             return true
         }
         guard model.selectedClipID != nil else { return false }
-        model.deleteSelectedClip()
+        model.timeline.deleteSelectedClip()
         return true
     }
 
@@ -177,18 +177,18 @@ struct TimelineView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Scroll timeline left")
             .accessibilityLabel("Scroll timeline left")
 
             Button {
-                requestTimelineScroll(to: model.currentTime)
+                requestTimelineScroll(to: model.preview.currentTime)
             } label: {
                 Image(systemName: "smallcircle.filled.circle")
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Center playhead in timeline")
             .accessibilityLabel("Center playhead in timeline")
 
@@ -199,14 +199,14 @@ struct TimelineView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .disabled(model.totalDuration <= 0)
+            .disabled(model.preview.totalDuration <= 0)
             .help("Scroll timeline right")
             .accessibilityLabel("Scroll timeline right")
 
             Image(systemName: "minus.magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Slider(value: $model.pixelsPerSecond, in: 20...300)
+            Slider(value: Bindable(model.timeline).pixelsPerSecond, in: 20...300)
                 .frame(width: zoomSliderWidth)
                 .help("Zoom timeline")
                 .accessibilityLabel("Timeline zoom")
@@ -397,7 +397,7 @@ struct TimelineView: View {
 
     private func requestTimelineScroll(to seconds: Double) {
         timelineScrollTargetSeconds = TimelineScrollMath.clampedTarget(
-            seconds, totalDuration: model.totalDuration)
+            seconds, totalDuration: model.preview.totalDuration)
         timelineScrollRequest += 1
     }
 }

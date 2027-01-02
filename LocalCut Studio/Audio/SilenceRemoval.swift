@@ -121,7 +121,7 @@ final class SilenceRemoval {
         // Apply in reverse time order so earlier offsets remain valid.
         let reversed = coalesced.sorted { $0.silenceRange.start > $1.silenceRange.start }
 
-        editor.performUndoable("Remove Silences") {
+        editor.history.perform("Remove Silences") {
             for proposal in reversed {
                 editor.project.rippleDelete(proposal.silenceRange)
             }
@@ -156,7 +156,7 @@ final class SilenceRemoval {
         // Prefer the selected clip if it has audio (works for both audio-track
         // clips and video clips whose media carries an audio stream).
         if let selectedClipID = editor.selectedClipID,
-           let clip = editor.clip(for: selectedClipID),
+           let clip = editor.timeline.clip(for: selectedClipID),
            let media = editor.project.media(for: clip.mediaID),
            media.hasAudio {
             return (clip, media)

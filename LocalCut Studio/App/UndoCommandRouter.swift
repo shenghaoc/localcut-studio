@@ -6,7 +6,7 @@ import Observation
 /// The focused text view owns both commands for as long as its undo manager has
 /// any history, not only while it has something left to undo. A field with no
 /// history at all leaves the commands to the timeline. Fields bound to the
-/// project also record their edits on the timeline; `EditorModel.isEditingText`
+/// project also record their edits on the timeline; `EditHistory.isEditingText`
 /// keeps those one step until the field is left, so the two never disagree.
 @MainActor
 @Observable
@@ -45,10 +45,10 @@ final class UndoCommandRouter {
         refresh()
     }
 
-    var canUndo: Bool { textState?.canUndo ?? model.canUndo }
-    var canRedo: Bool { textState?.canRedo ?? model.canRedo }
-    var undoTitle: String { textState?.undoTitle ?? model.undoTitle }
-    var redoTitle: String { textState?.redoTitle ?? model.redoTitle }
+    var canUndo: Bool { textState?.canUndo ?? model.history.canUndo }
+    var canRedo: Bool { textState?.canRedo ?? model.history.canRedo }
+    var undoTitle: String { textState?.undoTitle ?? model.history.undoTitle }
+    var redoTitle: String { textState?.redoTitle ?? model.history.redoTitle }
 
     func undo() {
         if let text = focusedTextUndoManager() {
@@ -57,7 +57,7 @@ final class UndoCommandRouter {
                 announceTextChange()
             }
         } else {
-            model.undo()
+            model.history.undo()
         }
         refresh()
     }
@@ -69,7 +69,7 @@ final class UndoCommandRouter {
                 announceTextChange()
             }
         } else {
-            model.redo()
+            model.history.redo()
         }
         refresh()
     }
@@ -88,7 +88,7 @@ final class UndoCommandRouter {
 
     private func focusedTextUndoManager() -> UndoManager? {
         guard let manager = focusedText()?.undoManager,
-              manager !== model.undoManager,
+              manager !== model.history.undoManager,
               manager.canUndo || manager.canRedo else { return nil }
         return manager
     }
@@ -102,7 +102,7 @@ final class UndoCommandRouter {
 
     private func refresh() {
         observeFirstResponder(of: keyWindow())
-        model.isEditingText = focusedText() != nil
+        model.history.isEditingText = focusedText() != nil
         let state = focusedTextUndoManager().map {
             TextState(canUndo: $0.canUndo, canRedo: $0.canRedo,
                       undoTitle: $0.undoMenuItemTitle, redoTitle: $0.redoMenuItemTitle)

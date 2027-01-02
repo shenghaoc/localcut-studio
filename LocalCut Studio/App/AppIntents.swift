@@ -217,7 +217,7 @@ final class LocalCutAppIntentRouter {
         case .importMedia:
             try throwIfNeeded(await model.performImportMediaCommand())
         case .exportProject:
-            guard model.totalDuration > 0 else {
+            guard model.preview.totalDuration > 0 else {
                 model.statusMessage = RouterError.emptyTimeline.errorDescription ?? ""
                 throw RouterError.emptyTimeline
             }

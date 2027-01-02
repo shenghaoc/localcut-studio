@@ -112,8 +112,8 @@ struct TransitionsIntegrationTests {
         // B is authored [5,10]; the 1s transition ripples it to effective [4,9].
         // A playhead at effective 6s corresponds to authored 7s inside B.
         model.selectedClipID = b.id
-        model.currentTime = 6
-        model.splitSelectedClipAtPlayhead()
+        model.preview.currentTime = 6
+        model.timeline.splitSelectedClipAtPlayhead()
 
         let ordered = track.clips.sorted { $0.timelineStart < $1.timelineStart }
         #expect(ordered.count == 3)

@@ -52,7 +52,7 @@ extension EditorModel {
             return
         }
 
-        let generation = sessionGeneration
+        let generation = document.generation
         let access = url.startAccessingSecurityScopedResource()
 
         guard let bookmark = try? url.bookmarkData(options: .withSecurityScope,
@@ -62,19 +62,19 @@ extension EditorModel {
             statusMessage = "Could not save access permission for \(url.lastPathComponent)."
             return
         }
-        guard sessionGeneration == generation else {
+        guard document.generation == generation else {
             if access { url.stopAccessingSecurityScopedResource() }
             return
         }
-        retainAccess(url, didStart: access)
+        document.retainAccess(url, didStart: access)
 
         let defaultDuration = CMTime(seconds: 5, preferredTimescale: 600)
         let overlay = OverlayClip(
             sourceType: sourceType,
-            timelineStart: CMTime(seconds: currentTime, preferredTimescale: 600),
+            timelineStart: CMTime(seconds: preview.currentTime, preferredTimescale: 600),
             duration: defaultDuration)
 
-        performUndoable("Add Overlay") {
+        history.perform("Add Overlay") {
             project.overlays.append(overlay)
             project.overlayBookmarks[overlay.id] = bookmark
         }
@@ -91,14 +91,14 @@ extension EditorModel {
     @MainActor
     func removeOverlay(id: UUID) {
         guard project.overlays.contains(where: { $0.id == id }) else { return }
-        performUndoable("Remove Overlay") {
+        history.perform("Remove Overlay") {
             project.overlays.removeAll { $0.id == id }
             if selectedOverlayID == id {
                 selectedOverlayID = nil
             }
             if let bookmark = project.overlayBookmarks[id],
                let url = resolveBookmark(bookmark) {
-                if let removed = accessedURLs.remove(url) {
+                if let removed = document.accessedURLs.remove(url) {
                     removed.stopAccessingSecurityScopedResource()
                 }
             }
@@ -113,7 +113,7 @@ extension EditorModel {
     @MainActor
     func setOverlayStart(_ id: UUID, to start: CMTime) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Move Overlay", target: id, rebuild: .immediate) {
+        history.performCoalesced("Move Overlay", target: id, rebuild: .immediate) {
             project.overlays[index].timelineStart = start
         }
     }
@@ -122,7 +122,7 @@ extension EditorModel {
     @MainActor
     func setOverlayDuration(_ id: UUID, to duration: CMTime) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Resize Overlay", target: id, rebuild: .immediate) {
+        history.performCoalesced("Resize Overlay", target: id, rebuild: .immediate) {
             project.overlays[index].duration = max(CMTime(value: 1, timescale: 600), duration)
         }
     }
@@ -131,7 +131,7 @@ extension EditorModel {
     @MainActor
     func setOverlayPosition(_ id: UUID, to offset: CGSize) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Move Overlay", target: id, rebuild: .debounced) {
+        history.performCoalesced("Move Overlay", target: id, rebuild: .debounced) {
             project.overlays[index].positionOffset = offset
         }
     }
@@ -140,7 +140,7 @@ extension EditorModel {
     @MainActor
     func setOverlayScale(_ id: UUID, to scale: CGFloat) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Scale Overlay", target: id, rebuild: .debounced) {
+        history.performCoalesced("Scale Overlay", target: id, rebuild: .debounced) {
             project.overlays[index].scale = max(0.1, scale)
         }
     }
@@ -149,7 +149,7 @@ extension EditorModel {
     @MainActor
     func setOverlayRotation(_ id: UUID, to rotation: CGFloat) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Rotate Overlay", target: id, rebuild: .debounced) {
+        history.performCoalesced("Rotate Overlay", target: id, rebuild: .debounced) {
             project.overlays[index].rotation = rotation
         }
     }
@@ -158,7 +158,7 @@ extension EditorModel {
     @MainActor
     func setOverlayOpacity(_ id: UUID, to opacity: Float) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performCoalescedUndoable("Overlay Opacity", target: id, rebuild: .debounced) {
+        history.performCoalesced("Overlay Opacity", target: id, rebuild: .debounced) {
             project.overlays[index].opacity = max(0, min(1, opacity))
         }
     }
@@ -167,7 +167,7 @@ extension EditorModel {
     @MainActor
     func setOverlayEndAction(_ id: UUID, to action: OverlayEndAction) {
         guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
-        performUndoable("Overlay End Action") {
+        history.perform("Overlay End Action") {
             project.overlays[index].endAction = action
         }
         Task { [weak self] in await self?.rebuild() }
@@ -187,7 +187,7 @@ extension EditorModel {
                                      rotation: Float,
                                      opacity: Float) {
         guard let index = project.overlays.firstIndex(where: { $0.id == overlayID }) else { return }
-        performUndoable("Add Overlay Keyframe") {
+        history.perform("Add Overlay Keyframe") {
             project.overlays[index].positionXKeyframes.addKeyframe(at: localTime, value: positionX)
             project.overlays[index].positionYKeyframes.addKeyframe(at: localTime, value: positionY)
             project.overlays[index].scaleKeyframes.addKeyframe(at: localTime, value: scale)
@@ -202,7 +202,7 @@ extension EditorModel {
     @MainActor
     func removeOverlayKeyframes(at overlayID: UUID, localTime: CMTime?) {
         guard let localTime, let index = project.overlays.firstIndex(where: { $0.id == overlayID }) else { return }
-        performUndoable("Remove Overlay Keyframe") {
+        history.perform("Remove Overlay Keyframe") {
             project.overlays[index].positionXKeyframes.removeKeyframe(at: localTime)
             project.overlays[index].positionYKeyframes.removeKeyframe(at: localTime)
             project.overlays[index].scaleKeyframes.removeKeyframe(at: localTime)
@@ -217,7 +217,7 @@ extension EditorModel {
     @MainActor
     func clearOverlayKeyframes(_ overlayID: UUID) {
         guard let index = project.overlays.firstIndex(where: { $0.id == overlayID }) else { return }
-        performUndoable("Clear Overlay Keyframes") {
+        history.perform("Clear Overlay Keyframes") {
             let overlay = project.overlays[index]
             project.overlays[index].positionXKeyframes = Keyframed(defaultValue: Float(overlay.positionOffset.width))
             project.overlays[index].positionYKeyframes = Keyframed(defaultValue: Float(overlay.positionOffset.height))
@@ -234,7 +234,7 @@ extension EditorModel {
         // Try bundle-relative path first.
         if let relativePath = project.overlayBundlePaths[overlay.id],
            ProjectBundleLayout.isSafeAssetRelativePath(relativePath),
-           let bundleURL = documentURL {
+           let bundleURL = document.url {
             let url = bundleURL.appendingPathComponent(relativePath)
             if FileManager.default.fileExists(atPath: url.path) {
                 return url
