@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Security
 
 nonisolated enum PublishEndpointType: String, Hashable, Sendable, CaseIterable, Identifiable {
     case twitch, cloudflare, mediaMTX, custom
@@ -33,52 +32,66 @@ nonisolated enum PublishEndpointType: String, Hashable, Sendable, CaseIterable, 
 @MainActor
 final class PublishSettings {
     var endpointURL: String {
-        didSet { UserDefaults.standard.set(endpointURL, forKey: Keys.endpointURL) }
+        didSet { defaults.set(endpointURL, forKey: Keys.endpointURL) }
     }
     var endpointType: PublishEndpointType {
-        didSet { UserDefaults.standard.set(endpointType.rawValue, forKey: Keys.endpointType) }
+        didSet { defaults.set(endpointType.rawValue, forKey: Keys.endpointType) }
     }
-    var rememberToken: Bool {
-        didSet {
-            UserDefaults.standard.set(rememberToken, forKey: Keys.rememberToken)
-            if rememberToken { saveTokenToKeychain() } else { removeTokenFromKeychain() }
-        }
-    }
+    /// The stream key that the next session sends. It is never saved here.
     var bearerToken: String?
 
-    init() {
-        let defaults = UserDefaults.standard
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let keys: StreamKeyStore
+    /// Keychain calls block while macOS asks the user. One queue keeps them in
+    /// order and off the shared threads.
+    @ObservationIgnored private let keychainQueue = DispatchQueue(label: "com.localcut.studio.stream-key")
+
+    init(defaults: UserDefaults = .standard, keys: StreamKeyStore = .keychain) {
+        self.defaults = defaults
+        self.keys = keys
         let savedType = defaults.string(forKey: Keys.endpointType)
             .flatMap(PublishEndpointType.init(rawValue:)) ?? .twitch
         self.endpointType = savedType
         self.endpointURL = defaults.string(forKey: Keys.endpointURL) ?? savedType.defaultEndpointURL
-        self.rememberToken = defaults.bool(forKey: Keys.rememberToken)
-        if rememberToken { self.bearerToken = KeychainHelper.load(key: keychainKey) }
     }
 
     func tokenForCurrentEndpoint() -> String? {
-        guard endpointType.requiresToken else { return nil }
-        if rememberToken { return KeychainHelper.load(key: keychainKey) ?? bearerToken }
-        return bearerToken
+        endpointType.requiresToken ? bearerToken : nil
     }
 
-    func saveTokenToKeychain() {
-        guard endpointType.requiresToken else { return }
-        guard let token = bearerToken, !token.isEmpty else { return }
-        KeychainHelper.save(key: keychainKey, data: token)
+    /// Each service has its own choice and its own saved key.
+    func remembersKey(for type: PublishEndpointType) -> Bool {
+        type.requiresToken && defaults.bool(forKey: Keys.remembersKey + type.rawValue)
     }
 
-    func removeTokenFromKeychain() { KeychainHelper.delete(key: keychainKey) }
+    func setRemembersKey(_ remembers: Bool, for type: PublishEndpointType) {
+        defaults.set(remembers, forKey: Keys.remembersKey + type.rawValue)
+    }
+
+    /// Can make macOS ask the user, so call it only when the key is needed.
+    func savedKey(for type: PublishEndpointType) async throws -> String? {
+        try await onKeychainQueue { [keys] in try keys.load(type) }
+    }
+
+    func saveKey(_ key: String, for type: PublishEndpointType) async throws {
+        try await onKeychainQueue { [keys] in try keys.save(key, type) }
+    }
+
+    func removeKey(for type: PublishEndpointType) async throws {
+        try await onKeychainQueue { [keys] in try keys.remove(type) }
+    }
+
+    private func onKeychainQueue<Value: Sendable>(
+        _ work: @escaping @Sendable () throws -> Value
+    ) async throws -> Value {
+        try await withCheckedThrowingContinuation { continuation in
+            keychainQueue.async { continuation.resume(with: Result(catching: work)) }
+        }
+    }
 
     private enum Keys {
         static let endpointURL = "publish.endpointURL"
         static let endpointType = "publish.endpointType"
-        static let rememberToken = "publish.rememberToken"
-    }
-
-    private var keychainKey: String {
-        let base = "com.localcut.studio.publish.\(endpointType.rawValue)"
-        let hash = endpointURL.utf8.reduce(0) { ($0 &* 31 &+ UInt($1)) & 0xFFFF }
-        return "\(base).\(String(hash, radix: 16))"
+        static let remembersKey = "publish.remembersKey."
     }
 }

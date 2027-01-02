@@ -152,9 +152,11 @@ The stream has the picture of the live scene as H.264 and the sound of the maste
 The panel shows the state of the connection and its statistics. The session continues
 when you open another tab.
 
-The app keeps the stream key in memory. If you select **Remember on this device**,
-it goes in the macOS Keychain. Clear the option to delete it. The app sends a key
-only over HTTPS, or to a server on your Mac.
+The app keeps the stream key in memory. If you select **Remember in Keychain**, it
+also goes in your login keychain, for each service separately. Clear the option to
+delete it. A backup or a move to another Mac can copy that keychain. After an update of
+the app, macOS can ask for your password before the app reads the key. If you refuse,
+type the key again. The app sends a key only over HTTPS, or to a server on your Mac.
 
 For a service that accepts only RTMP, use a gateway such as MediaMTX.
 

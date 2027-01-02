@@ -206,8 +206,9 @@ fails without it.
   LocalCut Studio itself. Keep these logs out of `project.json`.
 - Never save face points, in a project, a log or Diagnostics.
 - A stream key goes only over HTTPS or to this Mac. Never put it in a project file or
-  a log. If the user asks the app to remember it, it goes in the data-protection
-  Keychain of this device.
+  a log. If the user asks the app to remember it, it goes in the login keychain. Read
+  it only when the Publish panel needs it, because macOS can ask the user first. See
+  [decisions](decisions.md#the-stream-key-is-in-the-login-keychain).
 - Put no secret in source or configuration.
 
 ## Resource lifetime

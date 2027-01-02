@@ -56,6 +56,7 @@ struct LiveSessionOwnershipTests {
 
     private func modelWithProgram(in directory: URL) async throws -> EditorModel {
         let model = EditorModel()
+        model.publishing.settings = PublishSettings(defaults: temporaryDefaults(), keys: .refusing)
         model.programPanel.sourceBindings = [
             ProgramCaptureSource(descriptor: CaptureTestMedia.videoSource()),
         ]

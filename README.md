@@ -70,7 +70,7 @@ The [user guide](docs/USER-GUIDE.md) explains each part, and
 - The app can open only the files that you choose. macOS asks you before it
   permits a recording of the screen, camera or microphone.
 - A stream key is not in your project. The app keeps it only until you quit, or
-  in the macOS Keychain if you choose to remember it.
+  in your login keychain if you choose to remember it.
 - A screen recording also saves your clicks and scrolling, for the tutorial tools.
   While you record another app, it does not save the keys that you press.
 - **A recording of LocalCut Studio itself also saves the keys that you press.** They
