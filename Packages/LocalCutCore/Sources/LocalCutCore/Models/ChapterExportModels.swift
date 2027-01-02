@@ -84,27 +84,6 @@ public enum ChapterShortSpanRepairStrategy: String, Hashable, Codable, Sendable,
     }
 }
 
-// MARK: - Chapter Export Result
-
-/// The result of exporting chapter metadata.
-public struct ChapterExportResult: Hashable, Sendable {
-    /// Path to the written YouTube `.txt` sidecar, if written.
-    public var sidecarPath: String?
-    /// A note about embedded chapter support (e.g. "container does not support
-    /// embedded chapters; sidecar written instead").
-    public var embeddedChapterNote: String?
-    /// Validation issues found, if any.
-    public var issues: [ChapterExportIssue]
-
-    public init(sidecarPath: String? = nil,
-                embeddedChapterNote: String? = nil,
-                issues: [ChapterExportIssue] = []) {
-        self.sidecarPath = sidecarPath
-        self.embeddedChapterNote = embeddedChapterNote
-        self.issues = issues
-    }
-}
-
 // MARK: - YouTube Chapter Validator
 
 /// Validates and formats timeline markers for YouTube chapter sidecar export.
@@ -236,7 +215,7 @@ public enum YouTubeChapterValidator: Sendable {
                 } else if shortSpan.index + 1 < chapterMarkers.count {
                     removeIndex = shortSpan.index + 1
                 } else {
-                    removeIndex = shortSpan.index
+                    removeIndex = nil  // The only chapter.
                 }
             }
 

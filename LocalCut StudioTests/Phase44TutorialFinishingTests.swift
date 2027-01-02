@@ -78,10 +78,6 @@ struct Phase44TutorialFinishingTests {
         let chapters = YouTubeChapterValidator.chapters(
             from: model.project.markers)
         #expect(YouTubeChapterValidator.validate(chapters, projectDuration: model.project.duration).isEmpty)
-        #expect(ChapterExporter.chapterTimedMetadataGroups(
-            from: model.project.markers,
-            projectDuration: model.project.duration).count == 3)
-        #expect(ChapterExporter.chapterMetadataFormatDescription() != nil)
 
         let built = try #require(try await CompositionBuilder.build(project: model.project))
         let outputURL = tmp.appendingPathComponent("phase44-smoke.mov")
@@ -89,23 +85,19 @@ struct Phase44TutorialFinishingTests {
             asset: built.composition,
             presetName: AVAssetExportPresetHighestQuality))
         session.videoComposition = built.videoComposition
-        session.metadata = ChapterExporter.chapterMetadataItems(
-            from: model.project.markers,
-            projectDuration: model.project.duration)
         try await session.export(to: outputURL, as: .mov)
 
-        let sidecar = ChapterExporter.writeYouTubeSidecar(
+        try ChapterExporter.writeSidecar(
             markers: model.project.markers,
             projectDuration: model.project.duration,
             outputURL: outputURL)
-        let sidecarPath = try #require(sidecar.sidecarPath)
+        let sidecarPath = tmp.appendingPathComponent("phase44-smoke.chapters.txt").path
         let sidecarText = try String(contentsOfFile: sidecarPath, encoding: .utf8)
         let exported = AVURLAsset(url: outputURL)
         let exportedTracks = try await exported.loadTracks(withMediaType: .video)
 
         #expect(FileManager.default.fileExists(atPath: outputURL.path))
         #expect(!exportedTracks.isEmpty)
-        #expect(sidecar.issues.isEmpty)
         #expect(sidecarText == """
         00:00 Intro
         00:10 Demo

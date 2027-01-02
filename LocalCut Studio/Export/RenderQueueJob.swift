@@ -33,13 +33,8 @@ nonisolated enum QueueEnqueueOutcome: Equatable, Sendable {
 ///
 /// The job is the persistence unit: `queue.json` is an array of jobs.
 ///
-/// Implicitly MainActor (no `nonisolated` marker) to match the surrounding
-/// document model — `ProjectDocument`'s Codable methods are MainActor, so
-/// `QueueJob.init(from:)` has to be MainActor too to nest the decode.
-/// MainActor structs are Sendable in Swift 6, so cross-task passing still
-/// compiles. Equatable rather than Hashable because `ProjectDocument` is only
-/// Equatable; nothing in the queue needs a `Set<QueueJob>`.
-struct QueueJob: Codable, Equatable, Sendable, Identifiable {
+/// Equatable rather than Hashable because `ProjectDocument` is only Equatable.
+nonisolated struct QueueJob: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     var preset: ExportPreset
     /// Security-scoped bookmark to the selected output file, or to its
@@ -122,7 +117,6 @@ nonisolated enum RenderQueueError: Error, LocalizedError {
     case outputDestinationUnavailable
     case compositionEmpty
     case chapterValidationFailed(String)
-    case chapterSidecarWriteFailed(String)
     case exportSessionCreationFailed
     case writerInitializationFailed(String)
     case outputProtectionPersistenceFailed
@@ -139,8 +133,6 @@ nonisolated enum RenderQueueError: Error, LocalizedError {
             "Nothing to export — the project's timeline is empty."
         case .chapterValidationFailed(let detail):
             "Fix chapter markers before export: \(detail)"
-        case .chapterSidecarWriteFailed(let detail):
-            "Chapter sidecar was not written: \(detail)"
         case .exportSessionCreationFailed:
             "Could not create an export session for this preset."
         case .writerInitializationFailed(let detail):

@@ -586,6 +586,92 @@ struct RenderQueueTests {
         #expect(queue.statusMessage?.contains("Injected queue write failure") == true)
     }
 
+    @Test("A queue file that can't be read is kept beside the new one")
+    func unreadableQueueFileIsKept() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("queue.json")
+        try Data("not a queue".utf8).write(to: file)
+        let queue = RenderQueue(persistsToDisk: true, queueFileURLProvider: { file })
+
+        await queue.load()?.value
+        queue.enqueue(makeJob(name: "A"), autoStart: false)
+        await queue.waitForPendingPersistenceForTesting()
+
+        #expect(try String(contentsOf: folder.appendingPathComponent("queue-unreadable.json"), encoding: .utf8)
+                == "not a queue")
+        #expect(try JSONDecoder().decode([QueueJob].self, from: Data(contentsOf: file)) == queue.jobs)
+        #expect(queue.statusMessage?.contains("queue-unreadable.json") == true)
+    }
+
+    @Test("A job added while the queue file is read joins the saved jobs")
+    func enqueueDuringLoadKeepsSavedJobs() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var saved = makeJob(name: "Saved")
+        saved.status = .completed
+        try JSONEncoder().encode([saved]).write(to: file)
+        let queue = RenderQueue(persistsToDisk: true, outputBookmarkResolver: { _ in nil },
+                                queueFileURLProvider: { file })
+
+        let load = queue.load()
+        let added = makeJob(name: "Added")
+        queue.enqueue(added, autoStart: false)
+        await load?.value
+        await queue.waitForPendingPersistenceForTesting()
+
+        #expect(queue.jobs.map(\.id) == [saved.id, added.id])
+        #expect(try JSONDecoder().decode([QueueJob].self, from: Data(contentsOf: file)).map(\.id)
+                == [saved.id, added.id])
+    }
+
+    @Test("A chapter file that can't be written leaves the export completed")
+    func unwritableChapterFileKeepsExport() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chapters-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // A folder with the name of the chapter file blocks the write.
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("movie.chapters.txt/x"),
+                                                withIntermediateDirectories: true)
+        let output = folder.appendingPathComponent("movie.mov")
+        let media = MediaItem(url: try await makeVideoFixture(
+            seconds: 31, fps: 2, size: CGSize(width: 64, height: 36), in: folder))
+        media.duration = CMTime(value: 31, timescale: 1)
+        media.naturalSize = CGSize(width: 64, height: 36)
+        media.hasVideo = true
+        media.bookmark = try media.url.bookmarkData(options: .withSecurityScope)
+        let project = Project()
+        project.mediaItems = [media]
+        project.videoTracks[0].clips = [
+            Clip(mediaID: media.id, sourceStart: .zero, duration: media.duration, timelineStart: .zero)]
+        project.markers = [0, 10, 20].map {
+            TimelineMarker(time: CMTime(value: $0, timescale: 1), name: "Part \($0)", kind: .chapter)
+        }
+        let preset = ExportPreset(
+            name: "Small", containerFormat: AVFileType.mov.rawValue, videoCodec: AVVideoCodecType.h264.rawValue,
+            aspect: .widescreen, targetSize: CGSize(width: 64, height: 36), bitrate: .max, frameRate: 2,
+            audioConfig: .aac192k)
+        let queue = RenderQueue(persistsToDisk: false, outputBookmarkResolver: { _ in
+            BookmarkResolution(url: output, refreshedBookmark: nil)
+        })
+
+        queue.enqueue(QueueJob(preset: preset, outputBookmark: Data([1]), outputDisplayName: "movie.mov",
+                               projectSnapshot: ProjectDocument(project: project)))
+        // The export takes a while on a busy CI machine.
+        try await waitForQueueToSettle(queue, expectedCount: 1, timeout: 120)
+
+        #expect(queue.jobs[0].status == .completed, "\(queue.jobs[0].errorMessage ?? "")")
+        #expect(queue.jobs[0].errorMessage?.contains("chapter text file") == true)
+        // The movie itself has the chapters, where players look for them.
+        let movie = AVURLAsset(url: output)
+        let locale = try #require(try await movie.load(.availableChapterLocales).first)
+        let chapters = try await movie.loadChapterMetadataGroups(
+            withTitleLocale: locale, containingItemsWithCommonKeys: [])
+        #expect(chapters.map(\.timeRange.start.seconds) == [0, 10, 20])
+        #expect(try await chapters[1].items.first?.load(.stringValue) == "Part 10")
+    }
+
     @Test("Runner cleanup restarts when a job is enqueued after drain")
     func runnerCleanupRestartsAfterDrainEnqueue() async throws {
         let queue = RenderQueue(persistsToDisk: false, outputBookmarkResolver: { _ in nil })

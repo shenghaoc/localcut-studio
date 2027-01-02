@@ -2,7 +2,6 @@ import AVFoundation
 import CoreMedia
 import LocalCutCore
 import LocalCutPlatform
-import os
 
 /// Renders a composition to a movie file with `AVAssetReader` and
 /// `AVAssetWriter`, for the exports that `AVAssetExportSession` can't do:
@@ -19,11 +18,9 @@ enum MovieWriter {
 
     /// `@unchecked Sendable`: only the one task that feeds this input uses it.
     private nonisolated struct Chapters: @unchecked Sendable {
-        let groups: [AVTimedMetadataGroup]
-        let receiver: AVAssetWriterInput.MetadataReceiver
+        let samples: [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>]
+        let receiver: AVAssetWriterInput.SampleBufferReceiver
     }
-
-    private nonisolated static let logger = Logger(subsystem: "com.shenghaoc.LocalCutStudio", category: "movieWriter")
 
     /// Cancelling the calling task stops the export, deletes the partial movie
     /// and throws `CancellationError`.
@@ -37,13 +34,20 @@ enum MovieWriter {
         } catch {
             throw RenderQueueError.writerInitializationFailed(error.localizedDescription)
         }
-        // Asset-level chapters are a hint for players that ignore the timed ones.
-        writer.metadata = ChapterExporter.chapterMetadataItems(from: chapterMarkers, projectDuration: chapterDuration)
         let reader = try AVAssetReader(asset: built.composition)
 
-        let video = try makeVideo(preset: preset, built: built, writer: writer, reader: reader)
-        let audio = try makeAudio(preset: preset, built: built, writer: writer, reader: reader)
-        let chapters = makeChapters(markers: chapterMarkers, duration: chapterDuration, writer: writer)
+        let chapterInput = try chapterMarkers.isEmpty ? nil : makeChapterInput()
+        let video = try makeVideo(preset: preset, built: built, chapters: chapterInput, writer: writer, reader: reader)
+        let audio = try makeAudio(preset: preset, built: built, chapters: video == nil ? chapterInput : nil,
+                                  writer: writer, reader: reader)
+        let chapters = try chapterInput.map { input in
+            guard writer.canAdd(input) else {
+                throw RenderQueueError.writerInitializationFailed("The chapters were rejected.")
+            }
+            return Chapters(
+                samples: try ChapterExporter.chapterSamples(from: chapterMarkers, projectDuration: chapterDuration),
+                receiver: writer.inputReceiver(for: input))
+        }
 
         do {
             try reader.start()
@@ -85,7 +89,7 @@ enum MovieWriter {
                     }
                 }
                 if let chapters {
-                    group.addTask { await write(chapters) }
+                    group.addTask { try await write(chapters) }
                 }
                 try await group.waitForAll()
             }
@@ -110,7 +114,7 @@ enum MovieWriter {
     // `outputProvider(for:)` and `inputReceiver(for:)` also add the output or the
     // input. Adding it beforehand as well makes the writer hang.
 
-    private static func makeVideo(preset: ExportPreset, built: BuiltComposition,
+    private static func makeVideo(preset: ExportPreset, built: BuiltComposition, chapters: AVAssetWriterInput?,
                                   writer: AVAssetWriter, reader: AVAssetReader) throws -> Connection? {
         let tracks = built.composition.tracks(withMediaType: .video)
         guard !tracks.isEmpty else { return nil }
@@ -138,10 +142,11 @@ enum MovieWriter {
         guard writer.canAdd(input), reader.canAdd(output) else {
             throw RenderQueueError.writerInitializationFailed("Video input rejected for codec \(preset.videoCodec).")
         }
+        link(input, to: chapters)
         return Connection(provider: reader.outputProvider(for: output), receiver: writer.inputReceiver(for: input))
     }
 
-    private static func makeAudio(preset: ExportPreset, built: BuiltComposition,
+    private static func makeAudio(preset: ExportPreset, built: BuiltComposition, chapters: AVAssetWriterInput?,
                                   writer: AVAssetWriter, reader: AVAssetReader) throws -> Connection? {
         let tracks = built.composition.tracks(withMediaType: .audio)
         guard !tracks.isEmpty else { return nil }
@@ -171,22 +176,23 @@ enum MovieWriter {
         guard writer.canAdd(input), reader.canAdd(output) else {
             throw RenderQueueError.writerInitializationFailed("The audio format was rejected.")
         }
+        link(input, to: chapters)
         return Connection(provider: reader.outputProvider(for: output), receiver: writer.inputReceiver(for: input))
     }
 
-    /// `nil` when there are no chapters or the container can't hold them. The
-    /// chapter file next to the movie has them in any case.
-    private static func makeChapters(
-        markers: [TimelineMarker], duration: CMTime, writer: AVAssetWriter
-    ) -> Chapters? {
-        let groups = ChapterExporter.chapterTimedMetadataGroups(from: markers, projectDuration: duration)
-        guard !groups.isEmpty, let format = ChapterExporter.chapterMetadataFormatDescription() else { return nil }
-        let input = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: format)
-        guard writer.canAdd(input) else {
-            logger.warning("This container can't hold chapters; they are only in the chapter file.")
-            return nil
-        }
-        return Chapters(groups: groups, receiver: writer.inputMetadataReceiver(for: input))
+    private static func makeChapterInput() throws -> AVAssetWriterInput {
+        let input = AVAssetWriterInput(mediaType: .text, outputSettings: nil,
+                                       sourceFormatHint: try ChapterExporter.textFormat())
+        // A player looks for the chapters in the language of its Mac.
+        input.languageCode = Locale.current.language.languageCode?.identifier(.alpha3)
+        input.marksOutputTrackAsEnabled = false
+        return input
+    }
+
+    /// Players find a chapter track through the track that it belongs to.
+    private static func link(_ input: AVAssetWriterInput, to chapters: AVAssetWriterInput?) {
+        guard let chapters else { return }
+        input.addTrackAssociation(withTrackOf: chapters, type: AVAssetTrack.AssociationType.chapterList.rawValue)
     }
 
     // MARK: - Feeding the writer
@@ -236,16 +242,11 @@ enum MovieWriter {
         }
     }
 
-    private nonisolated static func write(_ chapters: Chapters) async {
+    private nonisolated static func write(_ chapters: Chapters) async throws {
         defer { chapters.receiver.finish() }
-        do {
-            for group in chapters.groups {
-                try Task.checkCancellation()
-                try await chapters.receiver.append(group)
-            }
-        } catch is CancellationError {
-        } catch {
-            logger.warning("Chapters are only in the chapter file: \(error.localizedDescription)")
+        for sample in chapters.samples {
+            try Task.checkCancellation()
+            try await chapters.receiver.append(sample)
         }
     }
 }

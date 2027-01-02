@@ -1,4 +1,5 @@
 import Testing
+import AppKit
 import Foundation
 import CoreMedia
 import LocalCutCore
@@ -119,5 +120,29 @@ struct ScreencastEventLogWriterTests {
         let data = try Data(contentsOf: eventsURL)
         let log = try JSONDecoder().decode(ScreencastEventLog.self, from: data)
         #expect(log.events.isEmpty)
+    }
+}
+
+@Suite("Screencast event log of LocalCut itself")
+@MainActor
+struct OwnAppEventLogTests {
+    @Test("A click has no key code and a key press has one")
+    func recordsClicksAndKeys() throws {
+        let writer = ScreencastEventLogWriter(
+            sessionID: UUID(), startHostTimeUs: 0, directoryURL: .temporaryDirectory,
+            target: .application(processID: 1, bundleIdentifier: Bundle.main.bundleIdentifier ?? "",
+                                 name: "LocalCut Studio", displayID: 1, width: 1920, height: 1080))
+        let click = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: .shift, timestamp: 0, windowNumber: 0,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let key = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+            context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+
+        writer.record(click, from: .ownAppLocal)
+        writer.record(key, from: .ownAppLocal)
+
+        #expect(writer.snapshotEvents().map(\.keyCode) == [nil, 40])
+        #expect(writer.snapshotEvents().map(\.kind) == [.mouseDown, .key])
     }
 }
