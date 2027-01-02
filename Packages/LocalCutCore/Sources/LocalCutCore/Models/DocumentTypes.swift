@@ -366,6 +366,8 @@ public struct ClipDoc: Codable, Equatable, Sendable {
     public var speedCurve: Keyframed<Float>
     public var preservePitch: Bool
     public var pitchAlgorithm: TimePitchAlgorithm
+    /// Left out when it is off.
+    public var smoothMotion: Bool?
     /// Phase 43: keyframed transform for zoom-n-pan animation.
     public var transformKeyframes: Keyframed<Transform2D>
 
@@ -382,6 +384,7 @@ public struct ClipDoc: Codable, Equatable, Sendable {
                 speedCurve: Keyframed<Float> = TimeRemapping.identitySpeedCurve,
                 preservePitch: Bool = true,
                 pitchAlgorithm: TimePitchAlgorithm = .timeDomain,
+                smoothMotion: Bool? = nil,
                 transformKeyframes: Keyframed<Transform2D> = Keyframed(defaultValue: .identity)) {
         self.id = id
         self.mediaID = mediaID
@@ -396,6 +399,7 @@ public struct ClipDoc: Codable, Equatable, Sendable {
         self.speedCurve = speedCurve
         self.preservePitch = preservePitch
         self.pitchAlgorithm = pitchAlgorithm
+        self.smoothMotion = smoothMotion
         self.transformKeyframes = transformKeyframes
     }
 
@@ -413,7 +417,8 @@ public struct ClipDoc: Codable, Equatable, Sendable {
              transformKeyframes: transformKeyframes,
              speedCurve: speedCurve,
              preservePitch: preservePitch,
-             pitchAlgorithm: pitchAlgorithm)
+             pitchAlgorithm: pitchAlgorithm,
+             smoothMotion: smoothMotion ?? false)
     }
 }
 
@@ -475,6 +480,7 @@ extension ClipDoc {
             speedCurve: clip.speedCurve,
             preservePitch: clip.preservePitch,
             pitchAlgorithm: clip.pitchAlgorithm,
+            smoothMotion: clip.smoothMotion ? true : nil,
             transformKeyframes: clip.transformKeyframes)
     }
 }

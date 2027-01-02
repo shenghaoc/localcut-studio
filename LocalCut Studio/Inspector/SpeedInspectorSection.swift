@@ -1,10 +1,14 @@
 import CoreMedia
 import SwiftUI
 import LocalCutCore
+import LocalCutPlatform
 
 struct SpeedInspectorSection: View {
     let model: EditorModel
     let clip: Clip
+
+    /// Nil until this Mac was asked.
+    @State private var canAddFrames: Bool?
 
     var body: some View {
         Section("Speed") {
@@ -54,6 +58,10 @@ struct SpeedInspectorSection: View {
             }
             .disabled(!clip.preservePitch)
 
+            if let media = model.project.media(for: clip.mediaID), media.hasVideo {
+                smoothMotion(of: media)
+            }
+
             KeyframeTrackGroup(
                 title: "Speed Keyframes",
                 timeTitle: "Source Time",
@@ -78,6 +86,26 @@ struct SpeedInspectorSection: View {
                     .controlSize(.small)
                 Spacer()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func smoothMotion(of media: MediaItem) -> some View {
+        Toggle("Smooth Motion", isOn: Binding(
+            get: { model.selectedClip?.smoothMotion ?? false },
+            set: { model.timeline.setSmoothMotion($0) }))
+            .toggleStyle(.checkbox)
+            .disabled(canAddFrames != true)
+            .help("Adds frames in slow motion, and when the project has a higher frame rate than the video.")
+            .task(id: media.naturalSize) { canAddFrames = await FrameInterpolator.supports(media.naturalSize) }
+        if canAddFrames == false {
+            Text("This Mac can't add frames to this video. The clip plays without them.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if clip.smoothMotion {
+            Text("The preview can skip frames, above all with 4K video. An export has them all.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

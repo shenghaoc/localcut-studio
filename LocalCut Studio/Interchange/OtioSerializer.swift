@@ -369,6 +369,7 @@ private func serializeClip(_ ic: InterchangeClip,
         }
 
         localcut["preservePitch"] = ic.doc.preservePitch
+        localcut["smoothMotion"] = ic.doc.smoothMotion
 
         // Geometry.
         let geo = ic.doc.geometry

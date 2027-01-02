@@ -1,4 +1,5 @@
 import Foundation
+import LocalCutPlatform
 import os
 import Synchronization
 
@@ -51,6 +52,7 @@ nonisolated final class MemoryPressureHandler: Sendable {
 
         // EffectCompositor: evict CIContext cache.
         EffectCompositor.purgeContextCache()
+        FrameInterpolator.purge()
 
         // EffectCompositor: evict caption raster cache.
         EffectCompositor.purgeCaptionRasterCache()
