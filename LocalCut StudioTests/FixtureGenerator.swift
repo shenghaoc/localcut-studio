@@ -139,6 +139,11 @@ enum GoldenFixture: String, CaseIterable {
                                                              temperatureOffset: 100, tintOffset: -20)),
                                     .grain(GrainEffect(amount: Keyframed<Float>(defaultValue: 0.3),
                                                        size: 2.0, monochrome: true, seed: 42)),
+                                    .skinSmooth({
+                                        var skin = SkinSmoothEffect()
+                                        skin.bypass = true
+                                        return skin
+                                    }()),
                                 ],
                                 opacity: 0.8),
                 ])],

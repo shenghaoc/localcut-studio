@@ -88,6 +88,24 @@ struct DiagnosticsTests {
         #expect(agent.cpuUtilisation <= 1)
     }
 
+    @Test("CPU utilisation counts one busy thread as one core")
+    func cpuCountsABusyThread() {
+        let cores = Double(ProcessInfo.processInfo.activeProcessorCount)
+        let elapsed = Mutex<Double>(0)
+        let agent = DiagnosticsAgent(bridge: DiagnosticsBridge(), now: { elapsed.withLock { $0 } })
+        agent.start()
+        defer { agent.stop() }
+        agent.tickForTesting()
+
+        // Uses 0.2 seconds of this thread, so the app uses at least that.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        while clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start < 200_000_000 {}
+        elapsed.withLock { $0 = 0.2 * 100 / cores }  // One core at 1% of the total.
+        agent.tickForTesting()
+
+        #expect(agent.cpuUtilisation >= 0.0099)
+    }
+
     // MARK: - Frame-drop delta
 
     @Test("Dropped-frame metric reports the per-tick delta, not the cumulative count")

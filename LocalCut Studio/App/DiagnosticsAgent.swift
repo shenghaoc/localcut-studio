@@ -259,28 +259,10 @@ final class DiagnosticsAgent {
 
     // MARK: - Probes
 
-    /// Total live + terminated thread CPU time, in seconds. `nil` if the
-    /// `proc_pidinfo` call fails.
-    ///
-    /// We deliberately go through libproc rather than `task_info` here. The
-    /// Mach interface splits the same number across two flavors —
-    /// `TASK_THREAD_TIMES_INFO` for live threads and `MACH_TASK_BASIC_INFO`
-    /// for the time terminated threads contributed on exit — which means
-    /// querying only one half undercounts whichever side the workload happens
-    /// to land on (Gemini high). On macOS 26 the SDK also marks
-    /// `MACH_TASK_BASIC_INFO_COUNT` unavailable, so the two-step Mach query
-    /// won't compile. `proc_pidinfo(PROC_PIDTASKINFO)` returns
-    /// `pti_total_user` + `pti_total_system` in nanoseconds covering both
-    /// live and terminated threads in one call, works on the own-process pid
-    /// without entitlements, and avoids the deprecated Mach surface entirely.
+    /// CPU time of all threads of the app, also the finished ones, in seconds.
     nonisolated private func currentCPUSeconds() -> Double? {
-        var info = proc_taskinfo()
-        let size = Int32(MemoryLayout<proc_taskinfo>.size)
-        let result = proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &info, size)
-        guard result == size else { return nil }
-        let user = Double(info.pti_total_user) / 1_000_000_000
-        let system = Double(info.pti_total_system) / 1_000_000_000
-        return user + system
+        let nanoseconds = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+        return nanoseconds == 0 ? nil : Double(nanoseconds) / 1_000_000_000
     }
 
     private func sampleCPU(now wallNow: TimeInterval) -> Double {

@@ -239,30 +239,24 @@ struct ZoomPanPresetGeneratorTests {
         #expect(keyframes[0].value.tx != keyframes[1].value.tx)
     }
 
-    @Test("Snap zoom produces four keyframes")
-    func snapZoomKeyframes() {
-        let preset = ZoomPanPreset(kind: .snapZoomOnClick, endScale: 2.5, duration: clipDuration)
-        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration)
-        #expect(keyframes.count == 4)
-        // Start and end at identity
-        #expect(keyframes[0].value == .identity)
+    @Test("A snap zoom reaches its full size within 0.3 seconds, holds and ends at the start", arguments: [0.2, 5.0])
+    func snapZoomKeyframes(duration: Double) {
+        let length = CMTime(seconds: duration, preferredTimescale: 600)
+        let preset = ZoomPanPreset(kind: .snapZoomOnClick, targetPoint: CGPoint(x: 0.25, y: 0.25),
+                                   endScale: 2.5, duration: length)
+        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: length)
+        #expect(keyframes.map(\.value.decomposedScale) == [1, 2.5, 2.5, 1])
+        #expect(keyframes[1].time.seconds <= 0.301)
         #expect(keyframes[3].value == .identity)
-        // Middle two at zoomed scale
-        #expect(keyframes[1].value.decomposedScale > 1)
-        #expect(keyframes[2].value.decomposedScale > 1)
         #expect(zip(keyframes, keyframes.dropFirst()).allSatisfy { $0.time < $1.time })
     }
 
-    @Test("Snap zoom preserves terminal identity on short clips")
-    func shortSnapZoomEndsAtIdentity() {
-        let shortDuration = CMTime(seconds: 0.2, preferredTimescale: 600)
-        let preset = ZoomPanPreset(
-            kind: .snapZoomOnClick,
-            targetPoint: CGPoint(x: 0.25, y: 0.25),
-            endScale: 4,
-            duration: shortDuration)
-        let keyframes = ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: shortDuration)
-        #expect(keyframes.last?.value == .identity)
+    @Test("A pan never shows the edge of the picture")
+    func panCoversTheFrame() {
+        let preset = ZoomPanPreset(kind: .pan, endScale: 1.5, duration: clipDuration)
+        for keyframe in ZoomPanPresetGenerator.generateKeyframes(for: preset, clipDuration: clipDuration) {
+            #expect(abs(keyframe.value.tx) <= 0.25)
+        }
     }
 
     @Test("Velocity bounds are enforced")
@@ -349,21 +343,23 @@ struct AutoZoomProposalGeneratorTests {
         #expect(proposals.allSatisfy { $0.keyframes.count == 4 })
     }
 
-    @Test("Deterministic output for same fixture log")
-    func determinism() {
-        let events = [
-            ScreencastEvent(time: CMTime(seconds: 1, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5)),
-            ScreencastEvent(time: CMTime(seconds: 1.2, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.51, y: 0.51)),
-            ScreencastEvent(time: CMTime(seconds: 1.4, preferredTimescale: 600),
-                            kind: .mouseDown, position: CGPoint(x: 0.505, y: 0.505)),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let proposals1 = AutoZoomProposalGenerator.generateProposals(from: log)
-        let proposals2 = AutoZoomProposalGenerator.generateProposals(from: log)
-        #expect(proposals1.count == 1)
-        #expect(proposals1.map(\.id) == proposals2.map(\.id))
+    @Test("A proposal has the same ID on every launch")
+    func stableID() {
+        let id = ZoomPanProposal.deterministicID(
+            timeRange: CMTimeRange(start: CMTime(value: 1, timescale: 1), duration: CMTime(value: 2, timescale: 1)),
+            targetPoint: CGPoint(x: 0.5, y: 0.25), clickCount: 3)
+        #expect(id.uuidString == "184A2957-8DA6-8FDF-8FC2-43C4EF7BFAE0")
+    }
+
+    @Test("A proposal zooms in at once")
+    func proposalSnaps() throws {
+        let clicks = [1.0, 1.2].map {
+            ScreencastEvent(time: CMTime(seconds: $0, preferredTimescale: 600),
+                            kind: .mouseDown, position: CGPoint(x: 0.5, y: 0.5))
+        }
+        let proposal = try #require(AutoZoomProposalGenerator.generateProposals(
+            from: ScreencastEventLog(sessionID: UUID(), events: clicks)).first)
+        #expect(proposal.keyframes.map(\.value.decomposedScale) == [1, 2, 2, 1])
     }
 }
 
@@ -416,19 +412,12 @@ struct KeystrokeOverlayGeneratorTests {
         #expect(clip.events.map(\.displayText) == ["B"])
     }
 
-    @Test("Minus key maps to correct character")
-    func minusKeyMapsCorrectly() throws {
-        let events = [
-            ScreencastEvent(
-                time: CMTime(seconds: 6, preferredTimescale: 600),
-                kind: .key,
-                keyCode: 0x1B,
-                modifierFlagsRaw: 0,
-                keyPhase: .down),
-        ]
-        let log = ScreencastEventLog(sessionID: UUID(), events: events)
-        let clip = try #require(KeystrokeOverlayGenerator.generate(from: log))
-
-        #expect(clip.events.map(\.displayText) == ["-"])
+    @Test("Punctuation keys show their character", arguments: [
+        (0x1B as UInt16, "-"), (0x18, "="), (0x21, "["), (0x1E, "]"), (0x29, ";")])
+    func punctuation(keyCode: UInt16, text: String) throws {
+        let log = ScreencastEventLog(sessionID: UUID(), events: [
+            ScreencastEvent(time: .zero, kind: .key, keyCode: keyCode, modifierFlagsRaw: 0, keyPhase: .down),
+        ])
+        #expect(KeystrokeOverlayGenerator.generate(from: log)?.events.map(\.displayText) == [text])
     }
 }

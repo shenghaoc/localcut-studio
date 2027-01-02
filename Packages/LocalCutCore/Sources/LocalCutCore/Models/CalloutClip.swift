@@ -156,4 +156,11 @@ public struct CalloutClip: Hashable, Codable, Identifiable, Sendable {
         self.spotlightStyle = spotlightStyle
         self.blurRegionStyle = blurRegionStyle
     }
+
+    /// The static position, scale and rotation as a keyframe value.
+    public func staticTransform(in size: CGSize) -> Transform2D {
+        Transform2D(translateX: Float(positionOffset.width / max(1, size.width)),
+                    translateY: Float(positionOffset.height / max(1, size.height)),
+                    scale: scale, rotation: rotation)
+    }
 }

@@ -796,12 +796,12 @@ final class RenderQueue {
         var sources: [UUID: any OverlayFrameSource] = [:]
         for overlay in project.overlays {
             guard let bookmark = project.overlayBookmarks[overlay.id], !bookmark.isEmpty else { continue }
+            // A stale bookmark still finds the file, for example after a move.
             var stale = false
             guard let url = try? URL(resolvingBookmarkData: bookmark,
                                      options: [.withSecurityScope],
                                      relativeTo: nil,
-                                     bookmarkDataIsStale: &stale),
-                  !stale else { continue }
+                                     bookmarkDataIsStale: &stale) else { continue }
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             guard let source = await OverlayFrameSourceFactory.makeSource(for: overlay, sourceURL: url) else {

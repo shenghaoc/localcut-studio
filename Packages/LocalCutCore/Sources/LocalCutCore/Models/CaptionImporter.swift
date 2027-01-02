@@ -70,11 +70,8 @@ public enum CaptionImporter: Sendable {
             let stripped = block.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !stripped.isEmpty else { continue }
 
-            let upper = stripped.uppercased()
-            if upper.hasPrefix("NOTE") || upper.hasPrefix("STYLE") || upper.hasPrefix("REGION") {
-                continue
-            }
-
+            // A comment, style or region has no timing line, so it ends at the
+            // guard below. Its first word can also be the name of a cue.
             var blockLines = stripped.components(separatedBy: "\n")
             if let first = blockLines.first, !first.contains("-->") {
                 blockLines.removeFirst()
